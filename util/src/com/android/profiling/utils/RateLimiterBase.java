@@ -56,6 +56,8 @@ public abstract class RateLimiterBase {
 
     private volatile long mLastPersistedTimestampMs = 0L;
 
+    @VisibleForTesting public Injector mInjector;
+
     protected final Object mLock = new Object();
     /**
      * Lock used specifically for serializing disk I/O operations to prevent concurrent writes to
@@ -89,6 +91,7 @@ public abstract class RateLimiterBase {
      */
     public RateLimiterBase(HandlerCallback handlerCallback) {
         mHandlerCallback = handlerCallback;
+        mInjector = new Injector();
     }
 
     /**
@@ -118,7 +121,7 @@ public abstract class RateLimiterBase {
                 lastTimeBucketSizeMs = currentTimeBucketSizeMs;
             }
 
-            mLastPersistedTimestampMs = System.currentTimeMillis();
+            mLastPersistedTimestampMs = mInjector.getCurrentTimeMillis();
 
             setupFromPersistedData();
         }
@@ -153,7 +156,7 @@ public abstract class RateLimiterBase {
             return RATE_LIMIT_RESULT_BLOCKED_SYSTEM;
         }
 
-        final long currentTimeMillis = System.currentTimeMillis();
+        final long currentTimeMillis = mInjector.getCurrentTimeMillis();
         int status = RATE_LIMIT_RESULT_ALLOWED;
         synchronized (mLock) {
             for (int i = 0; i < mPastRuns.size(); i++) {
@@ -193,8 +196,7 @@ public abstract class RateLimiterBase {
 
         long frequency = getPersistToDiskFrequencyMs();
         if (frequency != 0
-                && (System.currentTimeMillis() - mLastPersistedTimestampMs < frequency)) {
-
+                && (mInjector.getCurrentTimeMillis() - mLastPersistedTimestampMs < frequency)) {
             if (!mPersistScheduled.compareAndSet(false, true)) {
                 // Someone else scheduled it while we were checking.
                 return;
@@ -211,7 +213,8 @@ public abstract class RateLimiterBase {
                             }
                         };
             }
-            long persistDelay = mLastPersistedTimestampMs + frequency - System.currentTimeMillis();
+            long persistDelay =
+                    mLastPersistedTimestampMs + frequency - mInjector.getCurrentTimeMillis();
             mHandlerCallback.obtainHandler().postDelayed(mPersistRunnable, persistDelay);
             return;
         }
@@ -234,20 +237,23 @@ public abstract class RateLimiterBase {
                     // Try again to create the necessary files.
                     if (!setupPersistDir()) {
                         // No file, nowhere to save.
-                        if (DEBUG) {
-                            Log.d(TAG, "Failed setting up persist files so nowhere to save to.");
-                        }
+                        Log.e(TAG, "Failed setting up persist files so nowhere to save to.");
                         return;
                     }
                 }
 
                 if (!mPersistFile.exists()) {
                     // File doesn't exist, try to create it.
-                    mPersistFile.createNewFile();
+                    if (DEBUG) {
+                        Log.d(TAG, "Failed to find existing persist file, create it.");
+                    }
+                    if (!mPersistFile.createNewFile()) {
+                        Log.e(TAG, "Failed to create persist file.");
+                    }
                 }
             }
         } catch (Exception e) {
-            if (DEBUG) Log.d(TAG, "Exception accessing persisted records", e);
+            Log.e(TAG, "Exception accessing persisted records", e);
             return;
         }
 
@@ -274,6 +280,7 @@ public abstract class RateLimiterBase {
             AtomicFile persistFile;
             synchronized (mLock) {
                 if (mPersistFile == null) {
+                    Log.e(TAG, "No file found to serialize rate limiter data.");
                     return;
                 }
                 persistFile = new AtomicFile(mPersistFile);
@@ -284,10 +291,13 @@ public abstract class RateLimiterBase {
                 out.write(protoBytes);
                 persistFile.finishWrite(out);
                 synchronized (mLock) {
-                    mLastPersistedTimestampMs = System.currentTimeMillis();
+                    mLastPersistedTimestampMs = mInjector.getCurrentTimeMillis();
+                }
+                if (DEBUG) {
+                    Log.d(TAG, "Wrote rate limiter data to file=" + mPersistFile.getAbsolutePath());
                 }
             } catch (IOException e) {
-                if (DEBUG) Log.d(TAG, "Exception writing records", e);
+                Log.e(TAG, "Exception writing records", e);
                 persistFile.failWrite(out);
             }
         }
@@ -305,17 +315,13 @@ public abstract class RateLimiterBase {
                 if (!setupPersistDir()) {
                     // If setup directory and file was unsuccessful then we won't be able to persist
                     // records, return and leave feature disabled entirely.
-                    if (DEBUG) {
-                        Log.d(TAG, "Failed to setup persist directory/files. Feature disabled.");
-                    }
+                    Log.e(TAG, "Failed to setup persist directory/files. Feature disabled.");
                     mDataLoaded.set(false);
                     return;
                 }
             } catch (SecurityException e) {
                 // Can't access files.
-                if (DEBUG) {
-                    Log.d(TAG, "Failed to setup persist directory/files. Feature disabled.", e);
-                }
+                Log.e(TAG, "Failed to setup persist directory/files. Feature disabled.", e);
                 mDataLoaded.set(false);
                 return;
             }
@@ -331,7 +337,7 @@ public abstract class RateLimiterBase {
                 }
             } catch (SecurityException e) {
                 // Can't access file.
-                if (DEBUG) Log.d(TAG, "Exception accessing persist file", e);
+                Log.e(TAG, "Exception accessing persist file", e);
                 mDataLoaded.set(false);
                 return;
             }
@@ -342,7 +348,7 @@ public abstract class RateLimiterBase {
             try {
                 bytes = persistFile.readFully();
             } catch (IOException e) {
-                if (DEBUG) Log.d(TAG, "Exception reading persist file", e);
+                Log.e(TAG, "Exception reading persist file", e);
                 // We already handled no file case above and empty file would not result in
                 // exception so this is a problem reading the file. Attempt remediation.
                 if (handleBadFile()) {
@@ -370,7 +376,7 @@ public abstract class RateLimiterBase {
                 outerWrapper = RateLimiterRecordsWrapper.parseFrom(bytes);
             } catch (Exception e) {
                 // Failed to parse. Attempt remediation.
-                if (DEBUG) Log.d(TAG, "Error parsing proto from persisted bytes", e);
+                Log.e(TAG, "Error parsing proto from persisted bytes", e);
                 if (handleBadFile()) {
                     // Successfully remediated bad state! Mark ready to use.
                     mDataLoaded.set(true);
@@ -386,7 +392,7 @@ public abstract class RateLimiterBase {
             // Populate in memory records stores
             RateLimiterRecordsWrapper.EntryGroupWrapper weekGroupWrapper =
                     outerWrapper.getRecords();
-            final long currentTimeMillis = System.currentTimeMillis();
+            final long currentTimeMillis = mInjector.getCurrentTimeMillis();
             for (int i = 0; i < weekGroupWrapper.getEntriesCount(); i++) {
                 RateLimiterRecordsWrapper.EntryGroupWrapper.Entry entry =
                         weekGroupWrapper.getEntries(i);
@@ -421,9 +427,7 @@ public abstract class RateLimiterBase {
             if (mPersistFile == null) {
                 // This should not happen, if there is no file how can it have been determined to
                 // be bad?
-                if (DEBUG) {
-                    Log.d(TAG, "Attempted to remediate a bad file but the file doesn't exist.");
-                }
+                Log.e(TAG, "Attempted to remediate a bad file but the file doesn't exist.");
                 return false;
             }
 
@@ -433,29 +437,25 @@ public abstract class RateLimiterBase {
                 if (DEBUG) Log.d(TAG, "Deleted persist file which could not be parsed.");
             } catch (SecurityException e) {
                 // Can't delete file so we can't recover from this state.
-                if (DEBUG) Log.d(TAG, "Failed to delete persist file", e);
+                Log.e(TAG, "Failed to delete persist file", e);
                 return false;
             }
 
             try {
                 if (!setupPersistDir()) {
                     // If setup files was unsuccessful then we won't be able to persist files.
-                    if (DEBUG) {
-                        Log.d(TAG, "Failed to setup persist directory/files. Feature disabled.");
-                    }
+                    Log.e(TAG, "Failed to setup persist directory/files. Feature disabled.");
                     return false;
                 }
                 mPersistFile.createNewFile();
                 if (!mPersistFile.exists()) {
                     // If creating the file failed then we won't be able to persist.
-                    if (DEBUG) Log.d(TAG, "Failed to create persist file. Feature disabled.");
+                    Log.e(TAG, "Failed to create persist file. Feature disabled.");
                     return false;
                 }
             } catch (SecurityException | IOException e) {
                 // Can't access/setup files.
-                if (DEBUG) {
-                    Log.d(TAG, "Failed to setup persist directory/files. Feature disabled.", e);
-                }
+                Log.e(TAG, "Failed to setup persist directory/files. Feature disabled.", e);
                 return false;
             }
 
@@ -465,7 +465,7 @@ public abstract class RateLimiterBase {
             // for the current time with a very high cost, this effectively disables the feature
             // for the duration of rate limiting (1 week) to err on the cautious side regarding the
             // potentially lost records.
-            final long timestamp = System.currentTimeMillis();
+            final long timestamp = mInjector.getCurrentTimeMillis();
             for (int i = 0; i < mPastRuns.size(); i++) {
                 mPastRuns.get(i).add(-1 /*fake uid*/, Integer.MAX_VALUE, timestamp);
             }
@@ -529,7 +529,7 @@ public abstract class RateLimiterBase {
         return false;
     }
 
-    public static final class EntryGroupWrapper {
+    public final class EntryGroupWrapper {
         private final Object mLock;
 
         @GuardedBy("mLock")
@@ -582,7 +582,7 @@ public abstract class RateLimiterBase {
 
         /** Clean up the queue by removing entries that are too old. */
         public void cleanUpOldRecords() {
-            removeOlderThan(System.currentTimeMillis() - mTimeRangeMs);
+            removeOlderThan(mInjector.getCurrentTimeMillis() - mTimeRangeMs);
         }
 
         /**
@@ -651,7 +651,7 @@ public abstract class RateLimiterBase {
 
         void populateFromProto(RateLimiterRecordsWrapper.EntryGroupWrapper group) {
             synchronized (mLock) {
-                final long currentTimeMillis = System.currentTimeMillis();
+                final long currentTimeMillis = mInjector.getCurrentTimeMillis();
                 for (int i = 0; i < group.getEntriesCount(); i++) {
                     RateLimiterRecordsWrapper.EntryGroupWrapper.Entry entry = group.getEntries(i);
                     if (entry.getTimestamp() > currentTimeMillis - mTimeRangeMs) {
@@ -707,5 +707,12 @@ public abstract class RateLimiterBase {
 
         /** Obtain a handler to schedule persisting records to disk. */
         Handler obtainHandler();
+    }
+
+    @VisibleForTesting
+    public static class Injector {
+        public long getCurrentTimeMillis() {
+            return System.currentTimeMillis();
+        }
     }
 }
