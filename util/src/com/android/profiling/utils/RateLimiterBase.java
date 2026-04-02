@@ -17,9 +17,12 @@
 package android.profiling.utils;
 
 import android.annotation.IntDef;
+import android.os.Binder;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.RateLimiterRecordsWrapper;
+import android.os.SystemClock;
+import android.os.profiling.ProfilingStatsLog;
 import android.util.AtomicFile;
 import android.util.Log;
 import android.util.SparseIntArray;
@@ -76,6 +79,8 @@ public abstract class RateLimiterBase {
 
     @VisibleForTesting public AtomicBoolean mDataLoaded = new AtomicBoolean();
 
+    protected boolean mHadStorageFailures;
+
     @IntDef(
             value = {
                 RATE_LIMIT_RESULT_ALLOWED,
@@ -116,7 +121,7 @@ public abstract class RateLimiterBase {
                 if (currentTimeBucketSizeMs <= lastTimeBucketSizeMs) {
                     throw new IllegalArgumentException(
                             "Time buckets must be provided with times ordered smallest to"
-                                + " largest.");
+                                    + " largest.");
                 }
                 lastTimeBucketSizeMs = currentTimeBucketSizeMs;
             }
@@ -153,6 +158,16 @@ public abstract class RateLimiterBase {
         if (!mDataLoaded.get()) {
             // Requests are rejected before rate limiter data is loaded or if data load fails.
             Log.e(TAG, "Data loading in progress or failed, request denied.");
+            StatsLogger.logProfilingRateLimiterCheck(
+                    isRateLimiterDisabled(),
+                    uid,
+                    StatsLogger.PROFILING_RATE_LIMITER_RESULT_DENIED_DATA_LOAD_FAILED,
+                    mHadStorageFailures,
+                    /* timeBucketId */ StatsLogger.UNSPECIFIED_FIELD,
+                    /* timeBucketUidMaxCost */ StatsLogger.UNSPECIFIED_FIELD,
+                    /* timeBucketSystemMaxCost */ StatsLogger.UNSPECIFIED_FIELD,
+                    /* timeBucketUidConsumed */ StatsLogger.UNSPECIFIED_FIELD,
+                    /* timeBucketSystemConsumed */ StatsLogger.UNSPECIFIED_FIELD);
             return RATE_LIMIT_RESULT_BLOCKED_SYSTEM;
         }
 
@@ -160,7 +175,28 @@ public abstract class RateLimiterBase {
         int status = RATE_LIMIT_RESULT_ALLOWED;
         synchronized (mLock) {
             for (int i = 0; i < mPastRuns.size(); i++) {
-                status = mPastRuns.get(i).isProfilingAllowed(uid, cost, currentTimeMillis);
+                EntryGroupWrapper timeBucket = mPastRuns.get(i);
+                status = timeBucket.isProfilingAllowed(uid, cost, currentTimeMillis);
+                int resultStat =
+                        switch (status) {
+                            case RATE_LIMIT_RESULT_BLOCKED_SYSTEM ->
+                                    StatsLogger.PROFILING_RATE_LIMITER_RESULT_DENIED_SYSTEM;
+                            case RATE_LIMIT_RESULT_BLOCKED_PROCESS ->
+                                    StatsLogger.PROFILING_RATE_LIMITER_RESULT_DENIED_PROCESS;
+                            case RATE_LIMIT_RESULT_ALLOWED ->
+                                    StatsLogger.PROFILING_RATE_LIMITER_RESULT_ALLOWED;
+                            default -> StatsLogger.PROFILING_RATE_LIMITER_RESULT_UNSPECIFIED;
+                        };
+                StatsLogger.logProfilingRateLimiterCheck(
+                        isRateLimiterDisabled(),
+                        uid,
+                        resultStat,
+                        mHadStorageFailures,
+                        /* timeBucketId */ i,
+                        /* timeBucketUidMaxCost */ timeBucket.mMaxCostPerUid,
+                        /* timeBucketSystemMaxCost */ timeBucket.mMaxCost,
+                        /* timeBucketUidConsumed */ timeBucket.mPerUidCost.get(uid, 0),
+                        /* timeBucketSystemConsumed */ timeBucket.mTotalCost);
                 if (status != RATE_LIMIT_RESULT_ALLOWED) {
                     return status;
                 }
@@ -173,6 +209,11 @@ public abstract class RateLimiterBase {
         }
         maybePersistToDisk();
         return status;
+    }
+
+    /** Whether rate limiter is currently disabled. */
+    public boolean isRateLimiterDisabled() {
+        return false;
     }
 
     /**
@@ -316,12 +357,18 @@ public abstract class RateLimiterBase {
                     // If setup directory and file was unsuccessful then we won't be able to persist
                     // records, return and leave feature disabled entirely.
                     Log.e(TAG, "Failed to setup persist directory/files. Feature disabled.");
+                    mHadStorageFailures = true;
                     mDataLoaded.set(false);
+                    StatsLogger.logStorageFailure(
+                            StatsLogger.STORAGE_FAILURE_CREATE_PERSIST_DIR_ON_SETUP);
                     return;
                 }
             } catch (SecurityException e) {
                 // Can't access files.
-                Log.e(TAG, "Failed to setup persist directory/files. Feature disabled.", e);
+                Log.wtf(TAG, "Failed to setup persist directory/files. Feature disabled.", e);
+                StatsLogger.logStorageFailure(
+                        StatsLogger.STORAGE_FAILURE_CREATE_PERSIST_DIR_SECURITY_EXCEPTION);
+                mHadStorageFailures = true;
                 mDataLoaded.set(false);
                 return;
             }
@@ -332,12 +379,18 @@ public abstract class RateLimiterBase {
                     // No file, nothing to load. This is an expected state for before the feature
                     // has ever been used so mark ready to use and return.
                     if (DEBUG) Log.d(TAG, "Persist file does not exist, skipping load from disk.");
+                    StatsLogger.logStorageFailure(
+                            StatsLogger.STORAGE_FAILURE_PERSIST_FILE_NOT_FOUND_ON_SETUP);
+                    mHadStorageFailures = true;
                     mDataLoaded.set(true);
                     return;
                 }
             } catch (SecurityException e) {
                 // Can't access file.
-                Log.e(TAG, "Exception accessing persist file", e);
+                Log.wtf(TAG, "Exception accessing persist file", e);
+                StatsLogger.logStorageFailure(
+                        StatsLogger.STORAGE_FAILURE_ACCESS_PERSIST_FILE_SECURITY_EXCEPTION);
+                mHadStorageFailures = true;
                 mDataLoaded.set(false);
                 return;
             }
@@ -348,7 +401,11 @@ public abstract class RateLimiterBase {
             try {
                 bytes = persistFile.readFully();
             } catch (IOException e) {
-                Log.e(TAG, "Exception reading persist file", e);
+                Log.wtf(TAG, "Exception reading persist file", e);
+                StatsLogger.logStorageFailure(
+                        StatsLogger.STORAGE_FAILURE_READ_PERSIST_FILE_IO_EXCEPTION);
+                mHadStorageFailures = true;
+
                 // We already handled no file case above and empty file would not result in
                 // exception so this is a problem reading the file. Attempt remediation.
                 if (handleBadFile()) {
@@ -377,6 +434,7 @@ public abstract class RateLimiterBase {
             } catch (Exception e) {
                 // Failed to parse. Attempt remediation.
                 Log.e(TAG, "Error parsing proto from persisted bytes", e);
+                mHadStorageFailures = true;
                 if (handleBadFile()) {
                     // Successfully remediated bad state! Mark ready to use.
                     mDataLoaded.set(true);
@@ -437,7 +495,7 @@ public abstract class RateLimiterBase {
                 if (DEBUG) Log.d(TAG, "Deleted persist file which could not be parsed.");
             } catch (SecurityException e) {
                 // Can't delete file so we can't recover from this state.
-                Log.e(TAG, "Failed to delete persist file", e);
+                Log.wtf(TAG, "Failed to delete persist file", e);
                 return false;
             }
 
@@ -455,7 +513,7 @@ public abstract class RateLimiterBase {
                 }
             } catch (SecurityException | IOException e) {
                 // Can't access/setup files.
-                Log.e(TAG, "Failed to setup persist directory/files. Feature disabled.", e);
+                Log.wtf(TAG, "Failed to setup persist directory/files. Feature disabled.", e);
                 return false;
             }
 
@@ -472,6 +530,8 @@ public abstract class RateLimiterBase {
 
             // Now persist the fake records.
             maybePersistToDisk();
+
+            StatsLogger.logStorageFailure(StatsLogger.STORAGE_FAILURE_HANDLE_BAD_FILE);
 
             // Finally, return true as we successfully remediated the bad file state.
             return true;
@@ -707,6 +767,110 @@ public abstract class RateLimiterBase {
 
         /** Obtain a handler to schedule persisting records to disk. */
         Handler obtainHandler();
+    }
+
+    /**
+     * TODO b/502223780: Remove ProfilingManager dep from LoggingHelper move to utils dir and have
+     * refactor this class inside there.
+     */
+    public static final class StatsLogger {
+        public static final int PROFILING_RATE_LIMITER_RESULT_UNSPECIFIED = 0;
+        public static final int PROFILING_RATE_LIMITER_RESULT_ALLOWED = 1;
+        public static final int PROFILING_RATE_LIMITER_RESULT_DENIED_PROCESS = 2;
+        public static final int PROFILING_RATE_LIMITER_RESULT_DENIED_SYSTEM = 3;
+        public static final int PROFILING_RATE_LIMITER_RESULT_DENIED_DATA_LOAD_FAILED = 4;
+
+        public static final int STORAGE_FAILURE_UNSPECIFIED = 0;
+        public static final int STORAGE_FAILURE_CREATE_PERSIST_DIR_ON_SETUP = 1;
+        public static final int STORAGE_FAILURE_CREATE_PERSIST_DIR_SECURITY_EXCEPTION = 2;
+        public static final int STORAGE_FAILURE_PERSIST_FILE_NOT_FOUND_ON_SETUP = 3;
+        public static final int STORAGE_FAILURE_ACCESS_PERSIST_FILE_SECURITY_EXCEPTION = 4;
+        public static final int STORAGE_FAILURE_READ_PERSIST_FILE_IO_EXCEPTION = 5;
+        public static final int STORAGE_FAILURE_HANDLE_BAD_FILE = 6;
+
+        public static final int UNSPECIFIED_FIELD = -1;
+
+        @IntDef(
+                prefix = {"STORAGE_FAILURE_"},
+                value = {
+                    STORAGE_FAILURE_UNSPECIFIED,
+                    STORAGE_FAILURE_CREATE_PERSIST_DIR_ON_SETUP,
+                    STORAGE_FAILURE_CREATE_PERSIST_DIR_SECURITY_EXCEPTION,
+                    STORAGE_FAILURE_PERSIST_FILE_NOT_FOUND_ON_SETUP,
+                    STORAGE_FAILURE_ACCESS_PERSIST_FILE_SECURITY_EXCEPTION,
+                    STORAGE_FAILURE_READ_PERSIST_FILE_IO_EXCEPTION,
+                    STORAGE_FAILURE_HANDLE_BAD_FILE
+                })
+        @Retention(RetentionPolicy.SOURCE)
+        public @interface RateLimitStorageFailure {}
+
+        @IntDef(
+                prefix = {"PROFILING_RATE_LIMITER_RESULT_"},
+                value = {
+                    PROFILING_RATE_LIMITER_RESULT_UNSPECIFIED,
+                    PROFILING_RATE_LIMITER_RESULT_ALLOWED,
+                    PROFILING_RATE_LIMITER_RESULT_DENIED_PROCESS,
+                    PROFILING_RATE_LIMITER_RESULT_DENIED_SYSTEM,
+                    PROFILING_RATE_LIMITER_RESULT_DENIED_DATA_LOAD_FAILED
+                })
+        @Retention(RetentionPolicy.SOURCE)
+        public @interface ProfilingRateLimiterResult {}
+
+        /**
+         * Log storage failure stats for the rate limiter.
+         *
+         * @param storageFailureType the type of storage failure.
+         */
+        public static void logStorageFailure(@RateLimitStorageFailure int storageFailureType) {
+            int uid = Binder.getCallingUid();
+            ProfilingStatsLog.write(
+                    ProfilingStatsLog.PROFILING_RATE_LIMITER_STORAGE_FAILURE,
+                    uid,
+                    storageFailureType);
+        }
+
+        /**
+         * Log stats for rate limiter checks. The stat logging could occur on a per-bucket basis, so
+         * a single request that checks every bucket may have one stat emitted per bucket. However,
+         * it can lead to a failure before even checking buckets.
+         *
+         * @param isRateLimiterDisabled Whether the rate limiter has been disabled via adb.
+         * @param uid The uid that performs the rate limiter check
+         * @param rateLimiterResult The result for the current bucket, if no bucket is specified
+         *     then its assumed as a global result.
+         * @param hadStorageFailures Whether the rate limiter had any storage failures since boot.
+         * @param timeBucketId This is the bucket whose stats are being logged. May be {@link
+         *     #UNSPECIFIED_FIELD} if no bucket is logged.
+         * @param timeBucketUidMaxCost Max cost allowed per-UID for {@code timeBucketId}
+         * @param timeBucketSystemMaxCost Max cost allowed for all processes combined for {@code
+         *     timeBucketId}
+         * @param timeBucketUidConsumed Consumed cost for {@code uid} within {@code timeBucketId}
+         * @param timeBucketSystemConsumed Consumed cost for all processes combined within {@code
+         *     timeBucketId}
+         */
+        public static void logProfilingRateLimiterCheck(
+                boolean isRateLimiterDisabled,
+                int uid,
+                @ProfilingRateLimiterResult int rateLimiterResult,
+                boolean hadStorageFailures,
+                int timeBucketId,
+                int timeBucketUidMaxCost,
+                int timeBucketSystemMaxCost,
+                int timeBucketUidConsumed,
+                int timeBucketSystemConsumed) {
+            ProfilingStatsLog.write(
+                    ProfilingStatsLog.PROFILING_RATE_LIMITER_CHECK,
+                    uid,
+                    isRateLimiterDisabled,
+                    rateLimiterResult,
+                    SystemClock.elapsedRealtime(),
+                    timeBucketId,
+                    timeBucketUidMaxCost,
+                    timeBucketSystemMaxCost,
+                    timeBucketUidConsumed,
+                    timeBucketSystemConsumed,
+                    hadStorageFailures);
+        }
     }
 
     @VisibleForTesting

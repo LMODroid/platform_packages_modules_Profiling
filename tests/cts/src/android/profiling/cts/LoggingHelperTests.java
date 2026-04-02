@@ -44,10 +44,12 @@ import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 
 import android.os.Bundle;
 import android.os.profiling.LoggingHelper;
 import android.os.profiling.ProfilingStatsLog;
+import android.profiling.utils.RateLimiterBase;
 
 import androidx.test.runner.AndroidJUnit4;
 
@@ -275,5 +277,50 @@ public class LoggingHelperTests {
                                 TEST_UID,
                                 LOG_ENUM_TRIGGER_KILL_FORCE_STOP,
                                 TRIGGER_CALLBACK_STATUS_SUCCESS));
+    }
+
+    @Test
+    public void testLogProfilingRateLimiterCheck() {
+        RateLimiterBase.StatsLogger.logProfilingRateLimiterCheck(
+                /* isRateLimiterDisabled */ false,
+                TEST_UID,
+                RateLimiterBase.StatsLogger.PROFILING_RATE_LIMITER_RESULT_ALLOWED,
+                /* hadStorageFailures */ false,
+                /* timeBucketId */ 0,
+                /* timeBucketUidMaxCost */ 1,
+                /* timeBucketSystemMaxCost */ 2,
+                /* timeBucketUidConsumed */ 3,
+                /* timeBucketSystemConsumed */ 4);
+
+        verify(
+                () ->
+                        ProfilingStatsLog.write(
+                                eq(ProfilingStatsLog.PROFILING_RATE_LIMITER_CHECK),
+                                eq(TEST_UID),
+                                eq(false),
+                                eq(
+                                        RateLimiterBase.StatsLogger
+                                                .PROFILING_RATE_LIMITER_RESULT_ALLOWED),
+                                anyLong(),
+                                eq(0),
+                                eq(1),
+                                eq(2),
+                                eq(3),
+                                eq(4),
+                                anyBoolean()));
+    }
+
+    @Test
+    public void testLogProfilingRateLimiterStorageFailure() {
+        RateLimiterBase.StatsLogger.logStorageFailure(
+                RateLimiterBase.StatsLogger.STORAGE_FAILURE_ACCESS_PERSIST_FILE_SECURITY_EXCEPTION);
+
+        verify(
+                () ->
+                        ProfilingStatsLog.write(
+                                eq(ProfilingStatsLog.PROFILING_RATE_LIMITER_STORAGE_FAILURE),
+                                anyInt(),
+                                eq(RateLimiterBase.StatsLogger
+                                        .STORAGE_FAILURE_ACCESS_PERSIST_FILE_SECURITY_EXCEPTION)));
     }
 }
