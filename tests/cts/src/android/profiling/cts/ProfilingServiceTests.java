@@ -21,6 +21,9 @@ import static android.profiling.cts.ProfilingTestUtils.overrideDeviceConfig;
 import static android.profiling.cts.ProfilingTestUtils.resetAllConfigs;
 import static android.profiling.cts.ProfilingTestUtils.sleep;
 
+import static com.android.dx.mockito.inline.extended.ExtendedMockito.doNothing;
+import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.junit.Assert.assertEquals;
@@ -37,16 +40,15 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
 
 import android.app.Instrumentation;
 import android.content.Context;
+import android.os.AnomalyProfilingManager;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
@@ -64,6 +66,7 @@ import android.os.profiling.LoggingHelper;
 import android.os.profiling.MemoryAnomalyRateLimiter;
 import android.os.profiling.ProfilingService;
 import android.os.profiling.ProfilingService.TracingState;
+import android.os.profiling.ProfilingStatsLog;
 import android.os.profiling.ProfilingTriggerData;
 import android.os.profiling.RateLimiter;
 import android.os.profiling.TracingSession;
@@ -79,6 +82,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnit4;
 
 import com.android.compatibility.common.util.SystemUtil;
+import com.android.modules.utils.testing.ExtendedMockitoRule;
 
 import com.google.common.truth.Expect;
 
@@ -155,6 +159,10 @@ public final class ProfilingServiceTests {
     @Rule public final Expect expect = Expect.create();
 
     @Rule public final TemporaryFolder mTemporaryFolder = new TemporaryFolder();
+
+    @Rule
+    public final ExtendedMockitoRule mExtendedMockitoRule =
+            new ExtendedMockitoRule.Builder().mockStatic(ProfilingStatsLog.class).build();
 
     @Mock private Process mActiveTrace;
 
@@ -3045,6 +3053,46 @@ public final class ProfilingServiceTests {
                                         null));
         assertThat(throwable).isNotNull();
         assertThat(throwable.getMessage()).isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
+    }
+
+    /**
+     * Test that the binder_spam anomaly type is correctly logged with the corresponding
+     * LoggingHelper anomaly tag and trigger type enum values.
+     */
+    @Test
+    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
+    public void testBinderSpamAnomaly_correctlyTagged() {
+        doNothing().when(mProfilingService).enforceSystemCaller();
+        doNothing()
+                .when(
+                        () ->
+                                ProfilingStatsLog.write(
+                                        anyInt(), anyInt(), anyInt(), anyInt(), anyInt()));
+
+        mProfilingService.mQueuedTracingResults.clear();
+        mLooperManager = setupTestLooper(mProfilingService);
+
+        mProfilingService.collectAnomalyProfile(
+                KEY_MOST_SIG_BITS,
+                KEY_LEAST_SIG_BITS,
+                FAKE_UID,
+                APP_PACKAGE_NAME,
+                AnomalyProfilingManager.PROFILING_TYPE_SYSTEM_TRACE_ONGOING,
+                ProfilingTrigger.TRIGGER_TYPE_ANOMALY,
+                false,
+                "binder_spam",
+                null);
+
+        executePendingMessages();
+
+        verify(
+                () ->
+                        ProfilingStatsLog.write(
+                                eq(android.os.profiling.ProfilingStatsLog.PROFILING_TRIGGER_SENT),
+                                eq(FAKE_UID),
+                                eq(9), // Mapping from LoggingHelper.java:trigger_types
+                                anyInt(),
+                                eq(LoggingHelper.PROFILING_TAG_ANOMALY_BINDER_SPAM)));
     }
 
     /**
