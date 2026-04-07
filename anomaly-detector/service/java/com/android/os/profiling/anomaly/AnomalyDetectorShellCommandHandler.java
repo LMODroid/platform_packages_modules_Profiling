@@ -18,6 +18,7 @@ package com.android.os.profiling.anomaly;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.modules.utils.BasicShellCommandHandler;
+import com.android.os.profiling.anomaly.ratelimiter.ProfilingRateLimiter;
 import com.android.os.profiling.anomaly.util.LogUtil;
 
 import java.io.IOException;
@@ -33,11 +34,22 @@ final class AnomalyDetectorShellCommandHandler extends BasicShellCommandHandler 
     @VisibleForTesting
     static final String FULL_BINDER_SPAM_DETECTION = "full-binder-spam-detection";
 
+    @VisibleForTesting
+    static final String RATE_LIMITER_COMMAND = "rate-limiter";
+
+    @VisibleForTesting
+    static final String ENABLE_RATE_LIMITER = "--enable";
+
+    @VisibleForTesting
+    static final String DISABLE_RATE_LIMITER = "--disable";
+
     public static final String STOP_ENABLING = "--stopEnabling";
     private final Path mAnomalyServiceDir;
+    private final ProfilingRateLimiter mRateLimiter;
 
-    AnomalyDetectorShellCommandHandler(Path anomalyServiceDir) {
+    AnomalyDetectorShellCommandHandler(Path anomalyServiceDir, ProfilingRateLimiter rateLimiter) {
         mAnomalyServiceDir = anomalyServiceDir;
+        mRateLimiter = rateLimiter;
     }
 
     @Override
@@ -47,6 +59,9 @@ final class AnomalyDetectorShellCommandHandler extends BasicShellCommandHandler 
         }
         if (cmd.equals(FULL_BINDER_SPAM_DETECTION)) {
             return onFullBinderSpamDetection();
+        }
+        if (cmd.equals(RATE_LIMITER_COMMAND)) {
+            return onRateLimiter();
         }
         return handleDefaultCommands(cmd);
     }
@@ -94,12 +109,36 @@ final class AnomalyDetectorShellCommandHandler extends BasicShellCommandHandler 
         return 0;
     }
 
+    private int onRateLimiter() {
+        String nextOption = getNextOption();
+        if (nextOption == null) {
+            getErrPrintWriter().println("Please specify --enable or --disable for rate limiter.");
+            return -1;
+        }
+
+        if (ENABLE_RATE_LIMITER.equals(nextOption)) {
+            mRateLimiter.setRateLimiterEnabled(/* enabled= */ true);
+            getOutPrintWriter().println("Rate limiter enabled.");
+        } else if (DISABLE_RATE_LIMITER.equals(nextOption)) {
+            mRateLimiter.setRateLimiterEnabled(/* enabled= */ false);
+            getOutPrintWriter().println("Rate limiter disabled.");
+        } else {
+            getErrPrintWriter().println("Invalid option for rate limiter.");
+            return -1;
+        }
+        return 0;
+    }
+
     @Override
     public void onHelp() {
         PrintWriter pw = getOutPrintWriter();
         pw.println("Anomaly Detector (anomaly_detector) commands:");
         pw.println("  help or -h");
         pw.println("    Print this help text");
+        pw.println("  rate-limiter <--enable | --disable>");
+        pw.println("    Enable or disable the rate limiter for anomaly detection.");
+        pw.println("    The argument is required and must be either --enable or --disable.");
+        pw.println("    This setting will be reset to enabled after reboot.");
         pw.println("  full-binder-spam-detection [--stopEnabling]");
         pw.println("    After reboot, enable full ability to detect binder spam anomaly.");
         pw.println("    Re-run this command for successive reboots.");

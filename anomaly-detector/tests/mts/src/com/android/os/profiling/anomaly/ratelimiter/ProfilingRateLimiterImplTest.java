@@ -274,4 +274,40 @@ public class ProfilingRateLimiterImplTest {
         boolean allowed = mRateLimiter.isRequestAllowed(TEST_UID, TEST_CONDITION_TYPE, signature);
         assertThat(allowed).isTrue();
     }
+
+    @Test
+    public void isRequestAllowed_deviceFrequencyLimitExceeded_rateLimiterDisabled_isAllowed() {
+        // Exceed the device-wide limit.
+        for (int i = 0; i < TEST_DEVICE_MAX_REQUESTS; i++) {
+            mState.getDeviceTimestamps().add(MOCK_CURRENT_TIME_MS - i * MILLISECONDS_IN_SECOND);
+        }
+        mRateLimiter.setRateLimiterEnabled(/* enabled= */ false);
+
+        boolean allowed = mRateLimiter.isRequestAllowed(
+                TEST_UID, TEST_CONDITION_TYPE, /* rateLimitSignature= */ null);
+        assertThat(allowed).isTrue();
+    }
+
+    @Test
+    public void isRequestAllowed_uidInCoolDown_rateLimiterDisabled_isAllowed() {
+        mState.getUidTimestamps()
+                .put(TEST_UID, MOCK_CURRENT_TIME_MS - MILLISECONDS_IN_SECOND); // Recently recorded
+        mRateLimiter.setRateLimiterEnabled(/* enabled= */ false);
+
+        boolean allowed = mRateLimiter.isRequestAllowed(
+                TEST_UID, TEST_CONDITION_TYPE, /* rateLimitSignature= */ null);
+        assertThat(allowed).isTrue();
+    }
+
+    @Test
+    public void isRequestAllowed_signatureInCoolDown_rateLimiterDisabled_isAllowed() {
+        Map<String, String> signature = Map.of(INTERFACE_KEY, INTERFACE_VAL);
+        String key = ProfilingRateLimiterImpl.generateCanonicalKey(TEST_UID, signature);
+        mState.getSignatureTimestamps().put(key, MOCK_CURRENT_TIME_MS - MILLISECONDS_IN_SECOND);
+        mRateLimiter.setRateLimiterEnabled(/* enabled= */ false);
+
+        boolean allowed = mRateLimiter.isRequestAllowed(TEST_UID, TEST_CONDITION_TYPE, signature);
+
+        assertThat(allowed).isTrue();
+    }
 }
