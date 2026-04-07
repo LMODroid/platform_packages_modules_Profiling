@@ -203,7 +203,9 @@ public final class AnomalyDetectorService extends SystemService {
                         handlerRegistry,
                         anomalyDetectorRegistry,
                         Executors.newCachedThreadPool());
-        mBinderService = new BinderService(context, mController, mAnomalyServiceDir.toPath());
+        mBinderService =
+                new BinderService(
+                        context, mController, mAnomalyServiceDir.toPath(), mProfilingRateLimiter);
         mLocalManager = new Local();
     }
 
@@ -268,12 +270,15 @@ public final class AnomalyDetectorService extends SystemService {
 
         final AnomalyDetectorController mController;
         private final Path mAnomalyServiceDir;
+        private final ProfilingRateLimiter mProfilingRateLimiter;
 
         BinderService(
-                Context context, AnomalyDetectorController controller, Path anomalyServiceDir) {
+                Context context, AnomalyDetectorController controller, Path anomalyServiceDir,
+                ProfilingRateLimiter profilingRateLimiter) {
             mContext = context;
             mController = controller;
             mAnomalyServiceDir = anomalyServiceDir;
+            mProfilingRateLimiter = profilingRateLimiter;
         }
 
         /**
@@ -319,7 +324,7 @@ public final class AnomalyDetectorService extends SystemService {
                 @NonNull ParcelFileDescriptor out,
                 @NonNull ParcelFileDescriptor err,
                 @NonNull String[] args) {
-            return new AnomalyDetectorShellCommandHandler(mAnomalyServiceDir)
+            return new AnomalyDetectorShellCommandHandler(mAnomalyServiceDir, mProfilingRateLimiter)
                     .exec(
                             this,
                             in.getFileDescriptor(),

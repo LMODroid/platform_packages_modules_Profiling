@@ -55,4 +55,15 @@ public interface ProfilingRateLimiter {
 
     /** Handles system time changes by adopting a conservative state. */
     void onTimeChanged();
+
+    /**
+     * Enables or disables the rate limiter. For debugging purposes only.
+     *
+     * <p>The default state is enabled, and it will be reset to the default after reboot.
+     *
+     * <p>If disabled, all requests are allowed.
+     *
+     * @param enabled Whether the rate limiter is enabled.
+     */
+    void setRateLimiterEnabled(boolean enabled);
 }

@@ -67,6 +67,9 @@ public final class ProfilingRateLimiterImpl implements ProfilingRateLimiter {
     @GuardedBy("mStateLock")
     private boolean mStateDirty = false;
 
+    @GuardedBy("mStateLock")
+    private boolean mIsRateLimiterEnabled = true;
+
     private final Object mStateLock = new Object();
 
     public ProfilingRateLimiterImpl(
@@ -118,6 +121,10 @@ public final class ProfilingRateLimiterImpl implements ProfilingRateLimiter {
             @ConditionTypeInternal String conditionType,
             @Nullable Map<String, String> signature) {
         synchronized (mStateLock) {
+            if (!mIsRateLimiterEnabled) {
+                return true;
+            }
+
             if (!mIsStateLoaded) {
                 sLog.i("RateLimiter state not loaded yet. Denying request for UID " + uid);
                 return false;
@@ -162,6 +169,13 @@ public final class ProfilingRateLimiterImpl implements ProfilingRateLimiter {
                 sLog.w("System time changed during initial state load.");
                 mTimeHasChangedDuringLoad = true;
             }
+        }
+    }
+
+    @Override
+    public void setRateLimiterEnabled(boolean enabled) {
+        synchronized (mStateLock) {
+            mIsRateLimiterEnabled = enabled;
         }
     }
 

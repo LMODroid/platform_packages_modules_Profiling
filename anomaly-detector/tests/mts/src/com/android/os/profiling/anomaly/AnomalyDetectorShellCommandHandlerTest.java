@@ -16,12 +16,20 @@
 
 package com.android.os.profiling.anomaly;
 
+import static com.android.os.profiling.anomaly.AnomalyDetectorShellCommandHandler.RATE_LIMITER_COMMAND;
 import static com.android.os.profiling.anomaly.AnomalyDetectorService.FULL_BINDER_SPAM_DETECTION_CONFIG_FILE_NAME;
 import static com.android.os.profiling.anomaly.AnomalyDetectorShellCommandHandler.FULL_BINDER_SPAM_DETECTION;
+import static com.android.os.profiling.anomaly.AnomalyDetectorShellCommandHandler.DISABLE_RATE_LIMITER;
+import static com.android.os.profiling.anomaly.AnomalyDetectorShellCommandHandler.ENABLE_RATE_LIMITER;
 import static com.android.os.profiling.anomaly.AnomalyDetectorShellCommandHandler.STOP_ENABLING;
 
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.TruthJUnit.assume;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+
+import com.android.os.profiling.anomaly.ratelimiter.ProfilingRateLimiter;
 
 import android.os.Binder;
 
@@ -49,13 +57,15 @@ public final class AnomalyDetectorShellCommandHandlerTest {
     @Mock FileDescriptor mMockIn;
     @Mock FileDescriptor mMockOut;
     @Mock FileDescriptor mMockErr;
+    @Mock ProfilingRateLimiter mRateLimiter;
 
     private AnomalyDetectorShellCommandHandler mShellCommandHandler;
 
     @Before
     public void setUp() {
         mShellCommandHandler =
-                new AnomalyDetectorShellCommandHandler(mTemporaryFolder.getRoot().toPath());
+                new AnomalyDetectorShellCommandHandler(
+                        mTemporaryFolder.getRoot().toPath(), mRateLimiter);
     }
 
     @Test
@@ -111,6 +121,32 @@ public final class AnomalyDetectorShellCommandHandlerTest {
 
         assertThat(executeCommand(new String[] {FULL_BINDER_SPAM_DETECTION, STOP_ENABLING}))
                 .isEqualTo(0);
+    }
+
+    @Test
+    public void disableRateLimiter_callsRateLimiterSetRateLimiterEnabledWithFalse() {
+        assertThat(executeCommand(new String[] {RATE_LIMITER_COMMAND, DISABLE_RATE_LIMITER}))
+                .isEqualTo(0);
+        verify(mRateLimiter).setRateLimiterEnabled(false);
+    }
+
+    @Test
+    public void enableRateLimiter_callsRateLimiterSetRateLimiterEnabledWithTrue() {
+        assertThat(executeCommand(new String[] {RATE_LIMITER_COMMAND, ENABLE_RATE_LIMITER}))
+                .isEqualTo(0);
+        verify(mRateLimiter).setRateLimiterEnabled(true);
+    }
+
+    @Test
+    public void rateLimiter_noOption_returnsError() {
+        assertThat(executeCommand(new String[] {RATE_LIMITER_COMMAND})).isEqualTo(-1);
+        verify(mRateLimiter, never()).setRateLimiterEnabled(anyBoolean());
+    }
+
+    @Test
+    public void rateLimiter_invalidOption_returnsError() {
+        assertThat(executeCommand(new String[] {RATE_LIMITER_COMMAND, "--invalid"})).isEqualTo(-1);
+        verify(mRateLimiter, never()).setRateLimiterEnabled(anyBoolean());
     }
 
     private int executeCommand(String[] args) {
