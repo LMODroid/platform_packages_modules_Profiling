@@ -8,9 +8,19 @@ the anomaly detection rules on an Android device.
 Before you begin, ensure you have the following tools installed and available in
 your system's `PATH`:
 
-1.  **`protoc`**:
+1.  **`aprotoc`** or **`protoc`**:
 
-    The protobuf compiler. You can find installation instructions on the
+    The Android protobuf compiler. This is included in the Android source tree
+    and is used by default. You can build it using:
+
+    ```sh
+    m -j$(nproc) aprotoc
+    ```
+
+    If you wish to use a different protobuf compiler (e.g., the system
+    `protoc`), you can specify it using the `--protoc-command` flag.
+
+    You can find installation instructions for the standard protobuf compiler on the
     [official documentation](https://protobuf.dev/installation/).
 
 2.  **`adb`**:

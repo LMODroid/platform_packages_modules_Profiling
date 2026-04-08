@@ -10,7 +10,7 @@
 #
 # - name: (String) A descriptive name for the rule.
 # - condition_type: (String) The type of condition to monitor.
-# - anomaly_actions: (List of Integers) A list of actions to take when the
+# - anomaly_actions: (List of Strings) A list of actions to take when the
 #   condition is met.
 # - params: (Dictionary) A map of parameters specific to the condition_type.
 #   Each parameter must have a 'type' and a 'value'.
@@ -19,7 +19,7 @@ rules:
   - name: "Excessive IActivityManager Calls to startService"
     condition_type: "binder_spam"
     anomaly_actions:
-      - 1
+      - "ACTION_TYPE_LOG"
     params:
       binder_interface_name:
         type: "string"
@@ -37,8 +37,8 @@ rules:
   - name: "Frequent broadcastIntent Calls"
     condition_type: "binder_spam"
     anomaly_actions:
-      - 1
-      - 2
+      - "ACTION_TYPE_LOG"
+      - "ACTION_TYPE_COLLECT_PROFILE"
     params:
       binder_interface_name:
         type: "string"
