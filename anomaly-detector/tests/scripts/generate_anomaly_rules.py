@@ -44,7 +44,10 @@ SUPPORTED_OPTIONAL_PARAMS = {
 }
 
 # LINT.IfChange(supported_actions)
-SUPPORTED_ACTIONS = {1: "ACTION_TYPE_LOG", 2: "ACTION_TYPE_COLLECT_PROFILE"}
+SUPPORTED_ACTIONS = {
+    "ACTION_TYPE_LOG": 1,
+    "ACTION_TYPE_COLLECT_PROFILE": 2,
+}
 # LINT.ThenChange(/anomaly-detector/framework/java/android/os/profiling/anomaly/RuleInternal.java:supported_actions)
 
 # --- Text Proto Generation ---
@@ -105,10 +108,8 @@ def validate_rule(rule):
   if not isinstance(rule["anomaly_actions"], list):
     raise ValueError("'anomaly_actions' must be a list.")
   for action in rule["anomaly_actions"]:
-    if action not in SUPPORTED_ACTIONS:
-      supported_actions_str = ", ".join(
-          f"{k} ({v})" for k, v in SUPPORTED_ACTIONS.items()
-      )
+    if not isinstance(action, str) or action not in SUPPORTED_ACTIONS:
+      supported_actions_str = ", ".join(SUPPORTED_ACTIONS.keys())
       raise ValueError(
           f"Unsupported action: '{action}'. Supported actions are:"
           f" {supported_actions_str}"
@@ -188,7 +189,8 @@ def create_rule_textproto(rule):
   parts.append(f'  condition_type: "{RULE_KEY_PREFIX}{rule["condition_type"]}"')
 
   for action in rule["anomaly_actions"]:
-    parts.append(f"  anomaly_actions: {action}")
+    action_id = SUPPORTED_ACTIONS[action]
+    parts.append(f"  anomaly_actions: {action_id}")
 
   for param_name, param_details in rule["params"].items():
     param_key = f"{RULE_KEY_PREFIX}{param_name}"
@@ -273,7 +275,8 @@ if __name__ == "__main__":
   parser = argparse.ArgumentParser(
       description=(
           "Generate a RuleSetProto binary proto from a YAML config file.\n"
-          "This script uses `protoc` to encode a text proto representation."
+          "This script uses the protobuf compiler (e.g. `aprotoc` or `protoc`) "
+          "to encode a text proto representation."
       ),
       formatter_class=argparse.RawTextHelpFormatter,
   )
@@ -306,6 +309,11 @@ if __name__ == "__main__":
           "Path to the directory containing the 'com' package for the proto"
           " definition. If not provided, a default relative path is used."
       ),
+  )
+  parser.add_argument(
+      "--protoc-command",
+      default="aprotoc",
+      help="Command to use for the protobuf compiler. Defaults to 'aprotoc'.",
   )
   args = parser.parse_args()
 
@@ -341,12 +349,12 @@ if __name__ == "__main__":
     # 1. Generate text proto content from the YAML config.
     textproto_content = generate_textproto_from_yaml(args.config)
 
-    # 2. Use protoc to encode the text proto to a binary proto.
+    # 2. Use the protobuf compiler to encode the text proto to a binary proto.
     # The textproto content is passed via stdin to the protoc command.
     message_type = "com.android.server.anomaly.RuleSetProto"
     result = subprocess.run(
         [
-            "protoc",
+            args.protoc_command,
             f"--proto_path={proto_path}",
             f"--encode={message_type}",
             proto_file_abs_path,
@@ -369,14 +377,15 @@ if __name__ == "__main__":
 
   except FileNotFoundError:
     print(
-        "Error: 'protoc' command not found. Please ensure the protobuf compiler"
-        " is installed and in your PATH.",
+        f"Error: '{args.protoc_command}' command not found. Please ensure the"
+        " protobuf compiler is installed and in your PATH.",
         file=sys.stderr,
     )
     sys.exit(1)
   except subprocess.CalledProcessError as e:
     print(
-        "Error: `protoc --encode` failed. This might be due to an invalid\n"
+        f"Error: `{args.protoc_command} --encode` failed. This might be due to"
+        " an invalid\n"
         "text proto format generated from the YAML file, or a mismatch\n"
         "between the YAML structure and the AnomalyRules.proto definition.",
         file=sys.stderr,
