@@ -121,7 +121,7 @@ public final class Configs {
         sSystemTriggeredSystemTraceRingBufferSizeKb =
                 properties.getInt(
                         DeviceConfigHelper.SYSTEM_TRIGGERED_SYSTEM_TRACE_RING_BUFFER_SIZE_KB,
-                        Flags.backgroundBufferSizeIncrease() ? 65536 : 32768);
+                        65536);
 
         sSystemTriggeredSystemTraceConfigsInitialized = true;
     }
