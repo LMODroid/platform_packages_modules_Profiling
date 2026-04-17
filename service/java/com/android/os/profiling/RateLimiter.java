@@ -150,6 +150,7 @@ public class RateLimiter extends RateLimiterBase {
     }
 
     /** Whether rate limiter is currently disabled. */
+    @Override
     public boolean isRateLimiterDisabled() {
         return mRateLimiterDisabled;
     }

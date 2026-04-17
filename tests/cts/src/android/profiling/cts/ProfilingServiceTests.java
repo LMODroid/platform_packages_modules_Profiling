@@ -149,6 +149,10 @@ public final class ProfilingServiceTests {
     private static final int DEFAULT_LIMIT_SYSTEM_WEEK = 100;
     private static final int DEFAULT_PROFILING_RUN_COST = 1;
     private static final int DEFAULT_PERSIST_TO_DISK_FREQUENCY = 0;
+    private static final int MINUTE_MS = 60 * 1000;
+    private static final int HOUR_MS = 60 * MINUTE_MS;
+    private static final int DAY_MS = 24 * HOUR_MS;
+    private static final int WEEK_MS = 7 * DAY_MS;
 
     private static final String NOT_SYSTEM_CALLER_SECURITY_EXCEPTION =
             "Calling system only method from non system process.";
@@ -172,6 +176,36 @@ public final class ProfilingServiceTests {
     private RateLimiter mRateLimiter;
     private MemoryAnomalyRateLimiter mMemoryAnomalyRateLimiter;
     private TestLooperManager mLooperManager;
+
+    static class TestInjector extends RateLimiterBase.Injector {
+        // This represents the current time, in a real device this would be the real time, for
+        // tests this is an emulated timestamp that we can advance to be able to test long time
+        // passing required for refreshing rate limiter quotas.
+        long mCurrentTime;
+
+        // Quota is used as a helper in tests, it does not influence the algorithm but makes it
+        // simple to track when requests are expected to be successful.
+        TestQuota mQuota = new TestQuota();
+
+        public void advanceTime(long millis) {
+            mCurrentTime += millis;
+        }
+
+        @Override
+        public long getCurrentTimeMillis() {
+            return mCurrentTime;
+        }
+
+        public long getTimeToNextHourMs() {
+            return HOUR_MS - (getCurrentTimeMillis() % HOUR_MS);
+        }
+
+        void consumeQuota(int total) {
+            mQuota.mHourly -= total;
+            mQuota.mDaily -= total;
+            mQuota.mWeekly -= total;
+        }
+    }
 
     @Before
     public void setUp() throws Exception {
@@ -214,6 +248,7 @@ public final class ProfilingServiceTests {
         mRateLimiter.mPersistStoreDir = new File(mContext.getFilesDir(), PERSIST_TEST_DIR);
         mRateLimiter.mPersistStoreDir.mkdir();
         mRateLimiter.mPersistFile = new File(mRateLimiter.mPersistStoreDir, PERSIST_TEST_FILE);
+        mRateLimiter.mPersistFile.createNewFile();
 
         doReturn(true).when(mMemoryAnomalyRateLimiter).setupPersistDir();
         mMemoryAnomalyRateLimiter.mPersistStoreDir = mRateLimiter.mPersistStoreDir;
@@ -1236,6 +1271,379 @@ public final class ProfilingServiceTests {
 
         // Confirm request does not pass as allowed.
         assertNotEquals(RateLimiter.RATE_LIMIT_RESULT_ALLOWED, result);
+    }
+
+    @Test
+    public void testRateLimiter_ExhaustQuotaAndRefresh() throws Exception {
+        // Let's start with a new persist file.
+        assertTrue(mRateLimiter.mPersistFile.delete());
+        assertTrue(mRateLimiter.mPersistFile.createNewFile());
+
+        TestInjector injector = new TestInjector();
+        mRateLimiter.mInjector = injector;
+        final int hourlyQuotaMax = 6;
+        final int dailyQuotaMax = 9;
+        final int weeklyQuotaMax = 14;
+        Runnable overrideRateLimiterDefaults =
+                () -> {
+                    mRateLimiter.initialize();
+                    overrideRateLimiterDefaults(
+                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_HOUR,
+                            hourlyQuotaMax,
+                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_DAY,
+                            dailyQuotaMax,
+                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_WEEK,
+                            weeklyQuotaMax,
+                            1, // costHeapDump
+                            1, // costHeapProfile
+                            1, // costStackSampling
+                            1, // costSystemTrace
+                            1, // costSystemTriggeredSystemProfiling
+                            0); // persistToDiskFrequency
+                };
+        injector.mQuota.mHourly = hourlyQuotaMax;
+        injector.mQuota.mDaily = dailyQuotaMax;
+        injector.mQuota.mWeekly = weeklyQuotaMax;
+        int totalSuccessRequests = 0;
+
+        assertEquals(0, injector.getCurrentTimeMillis());
+        long timeBetweenRequests = MINUTE_MS * 5;
+
+        // Request times R1=(0m),R2=(5m),R3=(10m),R4=(15m),R5=(20m),R6=(25m)
+        TestRequestsResult requestsResult =
+                performRequests(6, timeBetweenRequests, injector, overrideRateLimiterDefaults);
+        totalSuccessRequests += requestsResult.mSuccessRequests;
+
+        // Verify we only have 3 time buckets.
+        assertEquals(3, mRateLimiter.mPastRuns.size());
+
+        // Advance any time that was missing to get to the next hour
+        injector.advanceTime(injector.getTimeToNextHourMs());
+        assertEquals(HOUR_MS, injector.getCurrentTimeMillis());
+
+        assertEquals(6, totalSuccessRequests);
+
+        // We should have consumed all the quota for this hour
+        assertEquals(0, injector.mQuota.mHourly);
+
+        // Track and assert quotas for simpliciity to reason about the test.
+        // The source of truth will mostly come from checking the actual successful
+        // requests which are the ground truth of what the rate limiter influences.
+        assertEquals(3, injector.mQuota.mDaily);
+        assertEquals(8, injector.mQuota.mWeekly);
+
+        injector.advanceTime(1);
+
+        assertEquals(HOUR_MS + 1, injector.getCurrentTimeMillis()); // 1h 1ms
+
+        // Refresh hourly quota for R1
+        ++injector.mQuota.mHourly;
+
+        // Requests times: R7=(1h 1ms)
+        requestsResult = performRequests(2, 1, injector, overrideRateLimiterDefaults);
+        totalSuccessRequests += requestsResult.mSuccessRequests;
+        // only 1 request should have succeeded due to R1 refresh
+        assertEquals(1, requestsResult.mSuccessRequests);
+        assertEquals(7, totalSuccessRequests);
+        assertEquals(2, injector.mQuota.mDaily);
+
+        injector.advanceTime(MINUTE_MS * 25);
+        // ----- Elapsed time so far. 1h 25m 3ms.
+        assertEquals(HOUR_MS + 25 * MINUTE_MS + 3, injector.getCurrentTimeMillis());
+
+        // we should have refreshed for R2,R3,R4,R5,R6 on the hourly.
+        injector.mQuota.mHourly += 5;
+
+        // Requests times: R8=(1h 25m 1ms) R9=(1h 25m 2ms)
+        requestsResult = performRequests(2, MINUTE_MS, injector, overrideRateLimiterDefaults);
+        totalSuccessRequests += requestsResult.mSuccessRequests;
+        assertEquals(9, totalSuccessRequests); // We now covered the daily quota
+        assertEquals(3, injector.mQuota.mHourly);
+        assertEquals(0, injector.mQuota.mDaily);
+
+        requestsResult =
+                performRequests(10, HOUR_MS, injector, overrideRateLimiterDefaults); // 1h 27m 3ms
+        totalSuccessRequests += requestsResult.mSuccessRequests;
+
+        // We elapsed several hours. Refresh hourly quota.
+        injector.mQuota.mHourly = hourlyQuotaMax;
+
+        // We shouldn't have had any successful request as daily quota is used
+        assertEquals(9, totalSuccessRequests);
+
+        // 11h 27m 3ms.
+        assertEquals(11 * HOUR_MS + 27 * MINUTE_MS + 3, injector.getCurrentTimeMillis());
+
+        // We exhausted daily quota but we still have weekly quota
+        assertEquals(0, injector.mQuota.mDaily);
+        assertEquals(5, injector.mQuota.mWeekly);
+
+        injector.advanceTime(injector.getTimeToNextHourMs());
+        injector.advanceTime(DAY_MS);
+
+        // We advanced a full day, so refresh quotas accordingly
+        injector.mQuota.mHourly = hourlyQuotaMax;
+        injector.mQuota.mDaily = dailyQuotaMax;
+
+        assertEquals(DAY_MS + 12 * HOUR_MS, injector.getCurrentTimeMillis()); // 1d 12h
+
+        // R10=(1d 12h), R11=(1d 13h), R12=(1d 14h), R13=(1d 15h), R14=(1d 16h)
+        requestsResult = performRequests(5, HOUR_MS, injector, overrideRateLimiterDefaults);
+        totalSuccessRequests += requestsResult.mSuccessRequests;
+        // We advanced 1 hour between each request, we should have refreshed the hourly quota.
+        injector.mQuota.mHourly = hourlyQuotaMax;
+
+        // We should have succeeded and consumed the rest of the weekly quota
+        assertEquals(14, totalSuccessRequests);
+        assertEquals(DAY_MS + 17 * HOUR_MS, injector.getCurrentTimeMillis()); // 1d 17h
+
+        // Perform requests for the next 5 days every 10 mins
+        requestsResult =
+                performRequests(24 * 6 * 5, 10 * MINUTE_MS, injector, overrideRateLimiterDefaults);
+        totalSuccessRequests += requestsResult.mSuccessRequests;
+
+        // All requests should have failed as it has not yet been a full week since we did the first
+        // request.
+        assertEquals(14, totalSuccessRequests);
+        assertEquals(6 * DAY_MS + 17 * HOUR_MS, injector.getCurrentTimeMillis()); // 6d 17h
+
+        // Next weekly quota refresh occurs until the 7 day mark.
+        // So we should fail the rest of the attempts for the week.
+        // lets make requests every 10 mins for the next 6 hours to verify.
+        requestsResult =
+                performRequests(6 * 6, 10 * MINUTE_MS, injector, overrideRateLimiterDefaults);
+        totalSuccessRequests += requestsResult.mSuccessRequests;
+
+        // Weekly quota has not yet refreshed, so no new successes expected.
+        assertEquals(14, totalSuccessRequests);
+        assertEquals(6 * DAY_MS + 23 * HOUR_MS, injector.getCurrentTimeMillis()); // 6d 23h
+
+        injector.advanceTime(HOUR_MS + DAY_MS);
+
+        // Weekly refreshes will happen according to the following schedule:
+        // R1-R6 weekly refresh at 7d 25m
+        // R7 weekly refresh at 7d 1h 1ms
+        // R8-R9 weekly refresh at 7d 1h 25m 2ms
+        // R10-R14 weekly refresh at 8d 16h
+
+        assertEquals(WEEK_MS + DAY_MS, injector.getCurrentTimeMillis()); // 8d
+        injector.mQuota.mHourly = hourlyQuotaMax;
+        injector.mQuota.mDaily = dailyQuotaMax;
+        // We should have now refreshed R1-R9 for weekly quota
+        injector.mQuota.mWeekly += 9;
+
+        // R15=(8d), R16=(8d 10m), R17=(8d 20m), R18=(8d 30m), R19=(8d 40m), R20=(8d 50m)
+        requestsResult = performRequests(6, 10 * MINUTE_MS, injector, overrideRateLimiterDefaults);
+        totalSuccessRequests += requestsResult.mSuccessRequests;
+
+        // We should be able to spend the entire hourly quota given there's weekly and daily quota.
+        assertEquals(20, totalSuccessRequests);
+        assertEquals(3, injector.mQuota.mDaily);
+        assertEquals(3, injector.mQuota.mWeekly);
+
+        injector.advanceTime(HOUR_MS); // refresh hourly quota entirely
+        injector.mQuota.mHourly = hourlyQuotaMax;
+
+        // 8d 2h
+        assertEquals(WEEK_MS + DAY_MS + 2 * HOUR_MS, injector.getCurrentTimeMillis());
+
+        // R21=(8d 2h), R22=(8d 2h 10m), R23=(8d 2h 20m)
+        requestsResult = performRequests(6, 10 * MINUTE_MS, injector, overrideRateLimiterDefaults);
+        totalSuccessRequests += requestsResult.mSuccessRequests;
+
+        // R1-R9 were refreshed so we should be able to spend the entire hourly quota.
+        assertEquals(WEEK_MS + DAY_MS + 3 * HOUR_MS, injector.getCurrentTimeMillis()); // 8d 3h
+        assertEquals(23, totalSuccessRequests);
+        assertEquals(0, injector.mQuota.mDaily);
+        assertEquals(0, injector.mQuota.mWeekly);
+
+        // Next weekly refresh will be R10-R14 with R10 refreshed at 8d 12h and R14 refreshed at 8d
+        // 16h
+        requestsResult = performRequests(3, HOUR_MS, injector, overrideRateLimiterDefaults);
+        totalSuccessRequests += requestsResult.mSuccessRequests;
+
+        // No daily nor weekly quotas.
+        assertEquals(23, totalSuccessRequests);
+        assertEquals(0, injector.mQuota.mDaily);
+        assertEquals(0, injector.mQuota.mWeekly);
+
+        // 8d 6h
+        assertEquals(WEEK_MS + DAY_MS + 6 * HOUR_MS, injector.getCurrentTimeMillis());
+
+        requestsResult = performRequests(60, MINUTE_MS, injector, overrideRateLimiterDefaults);
+        totalSuccessRequests += requestsResult.mSuccessRequests;
+
+        // 8d 7h
+        assertEquals(WEEK_MS + DAY_MS + 7 * HOUR_MS, injector.getCurrentTimeMillis());
+
+        // No daily nor weekly quotas.
+        assertEquals(23, totalSuccessRequests);
+
+        injector.advanceTime(DAY_MS);
+
+        // 9d 7h
+        assertEquals(WEEK_MS + 2 * DAY_MS + 7 * HOUR_MS, injector.getCurrentTimeMillis());
+
+        // R10-R14 fully refreshed at 8d 16h
+        injector.mQuota.mWeekly = 5;
+        injector.mQuota.mDaily = dailyQuotaMax; // We progressed a full day, so this quota refreshed
+        injector.mQuota.mHourly = hourlyQuotaMax;
+        requestsResult = performRequests(60, MINUTE_MS, injector, overrideRateLimiterDefaults);
+        totalSuccessRequests += requestsResult.mSuccessRequests;
+
+        // 9d 8h
+        assertEquals(WEEK_MS + 2 * DAY_MS + 8 * HOUR_MS, injector.getCurrentTimeMillis());
+
+        // Verify the weekly quota was consumed as there was both daily and hourly
+        assertEquals(28, totalSuccessRequests);
+        assertEquals(1, injector.mQuota.mHourly);
+        assertEquals(4, injector.mQuota.mDaily);
+        assertEquals(0, injector.mQuota.mWeekly);
+    }
+
+    @Test
+    public void testRateLimiter_verifyWeeklyQuota() throws Exception {
+        TestInjector injector = new TestInjector();
+        mRateLimiter.mInjector = injector;
+        final int hourlyQuotaMax = 2;
+        final int dailyQuotaMax = 3;
+        final int weeklyQuotaMax = 5;
+        Runnable overrideRateLimiterDefaults =
+                () -> {
+                    mRateLimiter.initialize();
+                    overrideRateLimiterDefaults(
+                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_HOUR,
+                            hourlyQuotaMax,
+                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_DAY,
+                            dailyQuotaMax,
+                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_WEEK,
+                            weeklyQuotaMax,
+                            1, // costHeapDump
+                            1, // costHeapProfile
+                            1, // costStackSampling
+                            1, // costSystemTrace
+                            1, // costSystemTriggeredSystemProfiling
+                            0); // persistToDiskFrequency
+                };
+
+        // 3 weeks worth of requests, verify we were capped by weekly quota
+        TestRequestsResult requestsResult =
+                performRequests(6 * 24 * 21, 10 * MINUTE_MS, injector, overrideRateLimiterDefaults);
+        assertEquals(weeklyQuotaMax * 3, requestsResult.mSuccessRequests);
+    }
+
+    @Test
+    public void testRateLimiter_verifyDailyQuota() throws Exception {
+        TestInjector injector = new TestInjector();
+        mRateLimiter.mInjector = injector;
+        final int hourlyQuotaMax = 2;
+        final int dailyQuotaMax = 3;
+        final int weeklyQuotaMax = Integer.MAX_VALUE;
+        Runnable overrideRateLimiterDefaults =
+                () -> {
+                    mRateLimiter.initialize();
+                    overrideRateLimiterDefaults(
+                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_HOUR,
+                            hourlyQuotaMax,
+                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_DAY,
+                            dailyQuotaMax,
+                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_WEEK,
+                            weeklyQuotaMax,
+                            1, // costHeapDump
+                            1, // costHeapProfile
+                            1, // costStackSampling
+                            1, // costSystemTrace
+                            1, // costSystemTriggeredSystemProfiling
+                            0); // persistToDiskFrequency
+                };
+
+        // Requests every 10 minutes throughout the day for 21 days
+        TestRequestsResult requestsResult =
+                performRequests(6 * 24 * 21, 10 * MINUTE_MS, injector, overrideRateLimiterDefaults);
+
+        // Given no weekly quota, we should have spent the entire daily quota each day.
+        assertEquals(dailyQuotaMax * 21, requestsResult.mSuccessRequests);
+    }
+
+    @Test
+    public void testRateLimiter_verifyHourlyQuota() throws Exception {
+        TestInjector injector = new TestInjector();
+        mRateLimiter.mInjector = injector;
+        final int hourlyQuotaMax = 2;
+        final int dailyQuotaMax = Integer.MAX_VALUE;
+        final int weeklyQuotaMax = Integer.MAX_VALUE;
+        Runnable overrideRateLimiterDefaults =
+                () -> {
+                    mRateLimiter.initialize();
+                    overrideRateLimiterDefaults(
+                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_HOUR,
+                            hourlyQuotaMax,
+                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_DAY,
+                            dailyQuotaMax,
+                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_WEEK,
+                            weeklyQuotaMax,
+                            1, // costHeapDump
+                            1, // costHeapProfile
+                            1, // costStackSampling
+                            1, // costSystemTrace
+                            1, // costSystemTriggeredSystemProfiling
+                            0); // persistToDiskFrequency
+                };
+
+        // Requests every 10 minutes throughout the day for 21 days
+        TestRequestsResult requestsResult =
+                performRequests(6 * 24 * 21, 10 * MINUTE_MS, injector, overrideRateLimiterDefaults);
+
+        // Given no weekly quota, we should have spent the entire daily quota each day.
+        assertEquals(hourlyQuotaMax * 24 * 21, requestsResult.mSuccessRequests);
+    }
+
+    /**
+     * Perform multiple requests and evaluate if they are rate limited, rate limiter entries will be
+     * read from disk before each request and written to disk after each request finishes.
+     *
+     * @param totalRequests number of requests to perform
+     * @param timeBetweenRequestsMs time between each request
+     * @param injector used mostly for simulating time and inject other test specific behaviors
+     * @param runBeforeEachRequest callback to run before making each request.
+     * @return request results from the rate limiter
+     */
+    TestRequestsResult performRequests(
+            int totalRequests,
+            long timeBetweenRequestsMs,
+            TestInjector injector,
+            Runnable runBeforeEachRequest) {
+        int result;
+        int allowedRequests = 0;
+        for (int i = 0; i < totalRequests; ++i) {
+            runBeforeEachRequest.run();
+
+            result =
+                    mRateLimiter.isProfilingRequestAllowed(
+                            FAKE_UID, ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, true, null);
+
+            mRateLimiter.persistToDisk();
+            assertTrue(mRateLimiter.mPersistFile.exists());
+
+            if (result == RateLimiter.RATE_LIMIT_RESULT_ALLOWED) {
+                ++allowedRequests;
+                injector.consumeQuota(1);
+            }
+            injector.advanceTime(timeBetweenRequestsMs);
+        }
+        TestRequestsResult requestsResult = new TestRequestsResult();
+        requestsResult.mSuccessRequests = allowedRequests;
+        return requestsResult;
+    }
+
+    private static final class TestQuota {
+        int mHourly;
+        int mDaily;
+        int mWeekly;
+    }
+
+    private static final class TestRequestsResult {
+        int mSuccessRequests;
     }
 
     /** Test that advancing state in forward direction works as expected. */

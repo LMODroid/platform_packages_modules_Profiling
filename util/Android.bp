@@ -18,6 +18,7 @@ filegroup {
     name: "util-profiling-sources",
     srcs: [
         "src/**/*.java",
+        ":statslog-profiling-java-gen",
     ],
 }
 
@@ -27,6 +28,7 @@ java_library {
     sdk_version: "system_server_current",
     libs: [
         "framework-annotations-lib",
+        "framework-statsd.stubs.module_lib",
         "jsr305",
     ],
     static_libs: [
@@ -64,4 +66,13 @@ java_library {
     apex_available: [
         "com.android.profiling",
     ],
+}
+
+genrule {
+    name: "statslog-profiling-java-gen",
+    tools: ["stats-log-api-gen"],
+    cmd: "$(location stats-log-api-gen) --java $(out) --module profiling " +
+        "--javaPackage android.os.profiling --javaClass ProfilingStatsLog " +
+        "--minApiLevel 35",
+    out: ["android/os/profiling/ProfilingStatsLog.java"],
 }
