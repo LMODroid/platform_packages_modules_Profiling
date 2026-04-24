@@ -55,6 +55,7 @@ import android.os.Handler;
 import android.os.IProfilingResultCallback;
 import android.os.Looper;
 import android.os.Message;
+import android.os.ParcelFileDescriptor;
 import android.os.ProfilingManager;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;

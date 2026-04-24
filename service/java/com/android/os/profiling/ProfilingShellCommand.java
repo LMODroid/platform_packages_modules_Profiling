@@ -1,0 +1,161 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package android.os.profiling;
+
+import android.content.pm.PackageManager;
+import android.os.Binder;
+import android.os.Process;
+import android.os.UserHandle;
+
+import com.android.internal.annotations.VisibleForTesting;
+import com.android.modules.utils.BasicShellCommandHandler;
+
+import java.io.PrintWriter;
+
+/** Shell command handler for ProfilingService. */
+public class ProfilingShellCommand extends BasicShellCommandHandler {
+    private final ProfilingService mService;
+
+    public ProfilingShellCommand(ProfilingService service) {
+        mService = service;
+    }
+
+    @Override
+    public int onCommand(String cmd) {
+        if (cmd == null) {
+            return handleDefaultCommands(cmd);
+        }
+
+        int callingUid = getCallingUid();
+        if (callingUid != Process.ROOT_UID && callingUid != Process.SHELL_UID) {
+            getErrPrintWriter()
+                    .println(
+                            "Permission Denial: profiling shell commands"
+                                    + " are not accessible from this caller");
+            return -1;
+        }
+
+        PrintWriter pw = getOutPrintWriter();
+        try {
+            return switch (cmd) {
+                case "add-trigger" -> runAddTrigger(pw);
+                case "trigger" -> runTrigger(pw);
+                default -> handleDefaultCommands(cmd);
+            };
+        } catch (Exception e) {
+            pw.println("Exception: " + e.getMessage());
+            e.printStackTrace(pw);
+            return -1;
+        }
+    }
+
+    private static final class TargetPackage {
+        final String mPackageName;
+        final int mUid;
+
+        TargetPackage(String packageName, int uid) {
+            mPackageName = packageName;
+            mUid = uid;
+        }
+    }
+
+    /**
+     * Reads the target package name and optional user ID sequentially from the shell stream, and
+     * resolves the per-user UID. The expected format is "<package_name> [<user_id>]", where
+     * <user_id> is optional and defaults to the current user.
+     */
+    private TargetPackage readTargetPackageFromShell() {
+        String packageName = getNextArgRequired();
+
+        String userIdStr = getNextArg();
+        int userId = userIdStr != null ? Integer.parseInt(userIdStr) : UserHandle.myUserId();
+
+        int uid;
+        try {
+            uid =
+                    mService.getContext()
+                            .createContextAsUser(UserHandle.of(userId), 0)
+                            .getPackageManager()
+                            .getPackageUid(packageName, 0);
+        } catch (PackageManager.NameNotFoundException e) {
+            getErrPrintWriter()
+                    .println("Error: Package " + packageName + " not found for user " + userId);
+            return null;
+        }
+        return new TargetPackage(packageName, uid);
+    }
+
+    private int runAddTrigger(PrintWriter pw) {
+        String triggerStr = getNextArgRequired();
+        int triggerType = Integer.parseInt(triggerStr);
+
+        TargetPackage target = readTargetPackageFromShell();
+        if (target == null) {
+            return -1;
+        }
+
+        pw.println(
+                "Adding trigger "
+                        + triggerType
+                        + " for "
+                        + target.mPackageName
+                        + " (uid "
+                        + target.mUid
+                        + ")");
+        mService.addTrigger(target.mUid, target.mPackageName, triggerType, 0);
+        return 0;
+    }
+
+    private int runTrigger(PrintWriter pw) {
+        String triggerStr = getNextArgRequired();
+        int triggerType = Integer.parseInt(triggerStr);
+
+        TargetPackage target = readTargetPackageFromShell();
+        if (target == null) {
+            return -1;
+        }
+
+        pw.println(
+                "Triggering "
+                        + triggerType
+                        + " for "
+                        + target.mPackageName
+                        + " (uid "
+                        + target.mUid
+                        + ")");
+        mService.processTriggerInternal(
+                target.mUid, target.mPackageName, triggerType, "shell", null);
+        return 0;
+    }
+
+    @Override
+    public void onHelp() {
+        PrintWriter pw = getOutPrintWriter();
+        pw.println("Profiling service commands:");
+        pw.println("  help");
+        pw.println("    Print this help text.");
+        pw.println("  add-trigger <trigger_type> <package_name> [user_id]");
+        pw.println("    Add a profiling trigger for the package.");
+        pw.println("  trigger <trigger_type> <package_name> [user_id]");
+        pw.println("    Trigger a profiling session using \"shell\" as the tag.");
+    }
+
+    @VisibleForTesting
+    public int getCallingUid() {
+        return Binder.getCallingUid();
+    }
+}

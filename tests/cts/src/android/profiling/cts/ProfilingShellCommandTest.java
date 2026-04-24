@@ -1,0 +1,146 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package android.profiling.cts;
+
+import static com.google.common.truth.Truth.assertThat;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Binder;
+import android.os.Process;
+import android.os.UserHandle;
+import android.os.profiling.ProfilingService;
+import android.os.profiling.ProfilingShellCommand;
+
+import androidx.test.runner.AndroidJUnit4;
+
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.mockito.Mock;
+import org.mockito.MockitoAnnotations;
+
+import java.io.FileDescriptor;
+
+/** Tests for {@link ProfilingShellCommand}. */
+@RunWith(AndroidJUnit4.class)
+public final class ProfilingShellCommandTest {
+    @Mock private Binder mBinder;
+    @Mock private FileDescriptor mMockIn;
+    @Mock private FileDescriptor mMockOut;
+    @Mock private FileDescriptor mMockErr;
+    @Mock private ProfilingService mService;
+    @Mock private Context mContext;
+    @Mock private Context mUserContext;
+    @Mock private PackageManager mPackageManager;
+
+    private ProfilingShellCommand mShellCommand;
+
+    @Before
+    public void setUp() throws Exception {
+        MockitoAnnotations.initMocks(this);
+        when(mService.getContext()).thenReturn(mContext);
+        when(mContext.createContextAsUser(any(), anyInt())).thenReturn(mUserContext);
+        when(mUserContext.getPackageManager()).thenReturn(mPackageManager);
+
+        mShellCommand = spy(new ProfilingShellCommand(mService));
+    }
+
+    @Test
+    public void testPermissionDenial() {
+        doReturn(Process.FIRST_APPLICATION_UID).when(mShellCommand).getCallingUid();
+
+        assertThat(executeCommand(new String[] {"help"})).isEqualTo(-1);
+    }
+
+    @Test
+    public void testPermissionOk() {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+        assertThat(executeCommand(new String[] {"add-trigger", "1", "com.example.app"}))
+                .isEqualTo(0);
+
+        doReturn(Process.SHELL_UID).when(mShellCommand).getCallingUid();
+        assertThat(executeCommand(new String[] {"add-trigger", "1", "com.example.app"}))
+                .isEqualTo(0);
+    }
+
+    @Test
+    public void testAddTrigger() throws Exception {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+        when(mPackageManager.getPackageUid(eq("com.example.app"), anyInt())).thenReturn(12345);
+
+        assertThat(executeCommand(new String[] {"add-trigger", "1", "com.example.app"}))
+                .isEqualTo(0);
+
+        verify(mService).addTrigger(eq(12345), eq("com.example.app"), eq(1), eq(0));
+    }
+
+    @Test
+    public void testTrigger() throws Exception {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+        when(mPackageManager.getPackageUid(eq("com.example.app"), anyInt())).thenReturn(12345);
+
+        assertThat(executeCommand(new String[] {"trigger", "2", "com.example.app"})).isEqualTo(0);
+
+        verify(mService)
+                .processTriggerInternal(
+                        eq(12345), eq("com.example.app"), eq(2), eq("shell"), isNull());
+    }
+
+    @Test
+    public void testTrigger_specificUserId() throws Exception {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+        Context user10Context = org.mockito.Mockito.mock(Context.class);
+        PackageManager pm = org.mockito.Mockito.mock(PackageManager.class);
+        when(mContext.createContextAsUser(eq(UserHandle.of(10)), anyInt()))
+                .thenReturn(user10Context);
+        when(user10Context.getPackageManager()).thenReturn(pm);
+        when(pm.getPackageUid(eq("com.example.app"), anyInt())).thenReturn(54321);
+
+        assertThat(executeCommand(new String[] {"trigger", "2", "com.example.app", "10"}))
+                .isEqualTo(0);
+
+        verify(mContext).createContextAsUser(eq(UserHandle.of(10)), anyInt());
+        verify(mService)
+                .processTriggerInternal(
+                        eq(54321), eq("com.example.app"), eq(2), eq("shell"), isNull());
+    }
+
+    @Test
+    public void testPackageNotFound() throws Exception {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+        when(mPackageManager.getPackageUid(anyString(), anyInt()))
+                .thenThrow(new PackageManager.NameNotFoundException());
+
+        assertThat(executeCommand(new String[] {"trigger", "1", "invalid.package", "0"}))
+                .isEqualTo(-1);
+    }
+
+    private int executeCommand(String[] args) {
+        return mShellCommand.exec(mBinder, mMockIn, mMockOut, mMockErr, args);
+    }
+}

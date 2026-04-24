@@ -569,6 +569,26 @@ public class ProfilingService extends IProfilingService.Stub {
         loadAppTriggersFromPersistedData();
     }
 
+    /** Return the context of the service. */
+    public Context getContext() {
+        return mContext;
+    }
+
+    @Override
+    public int handleShellCommand(
+            ParcelFileDescriptor in,
+            ParcelFileDescriptor out,
+            ParcelFileDescriptor err,
+            String[] args) {
+        return new ProfilingShellCommand(this)
+                .exec(
+                        this,
+                        in.getFileDescriptor(),
+                        out.getFileDescriptor(),
+                        err.getFileDescriptor(),
+                        args);
+    }
+
     /**
      * Load persisted queue entries. If any issue is encountered reading/parsing the file, delete it
      * and return as failure to load queue does not block the feature.
