@@ -48,6 +48,7 @@ import android.os.ProfilingTriggerValueParcel;
 import android.os.ProfilingTriggersWrapper;
 import android.os.QueuedResultsWrapper;
 import android.os.RemoteException;
+import android.os.Trace;
 import android.profiling.utils.PerfettoMetadata;
 import android.profiling.utils.RateLimiterBase;
 import android.provider.DeviceConfig;
@@ -75,6 +76,7 @@ import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -128,7 +130,11 @@ public class ProfilingService extends IProfilingService.Stub {
 
     private static final int DEFAULT_MAX_RESULT_REDELIVERY_COUNT = 3;
 
-    private static final int REDACTION_DEFAULT_MAX_RUNTIME_ALLOTTED_MS = 20 * 1000;
+    // Redaction is an expensive process that is scheduled at a very low priority,
+    // so we need to give it a generous amount of time to complete.
+    // This timeout only applies until the redactor process is running,
+    // it won't take into account scheduling delays to start redactor.
+    private static final int REDACTION_DEFAULT_MAX_RUNTIME_ALLOTTED_MS = 5 * 60 * 1000;
 
     private static final int REDACTION_DEFAULT_CHECK_FREQUENCY_MS = 2 * 1000;
 
@@ -158,6 +164,7 @@ public class ProfilingService extends IProfilingService.Stub {
     private final Context mContext;
     private final Object mLock = new Object();
     private final HandlerThread mHandlerThread = new HandlerThread("ProfilingService");
+    private final TraceRedactor mTraceRedactor;
 
     /** Do not access directly, use {@link #getRateLimiter}. */
     @VisibleForTesting @Nullable public RateLimiter mRateLimiter = null;
@@ -341,6 +348,7 @@ public class ProfilingService extends IProfilingService.Stub {
     @VisibleForTesting
     public ProfilingService(Context context) {
         mContext = context;
+        mTraceRedactor = new TraceRedactor();
 
         mPerfettoDestroyTimeoutMs =
                 DeviceConfigHelper.getInt(
@@ -1004,6 +1012,18 @@ public class ProfilingService extends IProfilingService.Stub {
                 }
                 break;
             case REDACTED:
+                // At this point redaction has completed successfully
+                // it is safe to delete the unredacted trace file
+                // unless {@link mKeepResultInTempDir} has been enabled.
+                synchronized (mLock) {
+                    if (!mKeepResultInTempDir) {
+                        deleteProfilingFiles(
+                                session,
+                                false, /* Don't delete the newly redacted file */
+                                true); /* Do delete the no longer needed unredacted file. */
+                    }
+                }
+
                 if (session.isReturnToAnomalyDetectorOnly()) {
                     session.setError(ProfilingResult.ERROR_NONE);
                     sendSessionToAnomalyDetector(session);
@@ -2263,71 +2283,77 @@ public class ProfilingService extends IProfilingService.Stub {
             int triggerType,
             @Nullable String tag,
             @Nullable IProfilingTriggerCallback callback) {
-        int profilingType = getProfilingTypeForTrigger(triggerType);
+        try {
+            Trace.beginSection("profiling-processTriggerInternal");
+            int profilingType = getProfilingTypeForTrigger(triggerType);
 
-        if (profilingType == -1) {
-            // Something is wrong. Log an error and quit.
-            performTriggerCallback(
-                    uid,
-                    triggerType,
-                    LoggingHelper.TRIGGER_CALLBACK_STATUS_INVALID_REQUEST,
-                    callback);
+            if (profilingType == -1) {
+                // Something is wrong. Log an error and quit.
+                performTriggerCallback(
+                        uid,
+                        triggerType,
+                        LoggingHelper.TRIGGER_CALLBACK_STATUS_INVALID_REQUEST,
+                        callback);
 
-            Log.e(
-                    TAG,
-                    String.format(
-                            "Attempting to process an unsupported trigger type %d for package %s.",
-                            triggerType, packageName));
+                Log.e(
+                        TAG,
+                        String.format(
+                                "Attempting to process an unsupported trigger type %d for package"
+                                        + " %s.",
+                                triggerType, packageName));
 
-            LoggingHelper.logProfilingTriggerSent(
-                    uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
+                LoggingHelper.logProfilingTriggerSent(
+                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
 
-            return;
-        }
-
-        long keyMostSigBits = 0L;
-        long keyLeastSigBits = 0L;
-        if (Flags.notifyResultDelivered()) {
-            // Generate a random key for this trigger so that we can uniquely identify the session
-            // later.
-            UUID key = UUID.randomUUID();
-            keyMostSigBits = key.getMostSignificantBits();
-            keyLeastSigBits = key.getLeastSignificantBits();
-        }
-
-        // If a future trigger requires starting a new trace rather than leveraging the existing
-        // one, then an additional condition will need to be added to this check.
-        if (profilingType == ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE
-                && triggerType != ProfilingTrigger.TRIGGER_TYPE_COLD_START) {
-            processTriggerInternalRunningTrace(
-                    uid,
-                    packageName,
-                    triggerType,
-                    tag,
-                    keyMostSigBits,
-                    keyLeastSigBits,
-                    false, /* returnToAnomalyDetectorOnly */
-                    callback);
-        } else {
-            if (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()
-                    && triggerType == ProfilingTrigger.TRIGGER_TYPE_ANOMALY) {
-                // The only supported caller of this method with the anomaly trigger is the memory
-                // limit anomaly case, set the tag to this so that it can be identified as such both
-                // in this class and by the app developer.
-                tag = ANOMALY_MEMORY_LIMIT_TAG;
+                return;
             }
 
-            processTriggerInternalNewProfiling(
-                    uid,
-                    packageName,
-                    triggerType,
-                    profilingType,
-                    tag,
-                    keyMostSigBits,
-                    keyLeastSigBits,
-                    false, /* returnToAnomalyDetectorOnly */
-                    getParamsForTriggerType(triggerType),
-                    callback);
+            long keyMostSigBits = 0L;
+            long keyLeastSigBits = 0L;
+            if (Flags.notifyResultDelivered()) {
+                // Generate a random key for this trigger so that we can uniquely identify the
+                // session later.
+                UUID key = UUID.randomUUID();
+                keyMostSigBits = key.getMostSignificantBits();
+                keyLeastSigBits = key.getLeastSignificantBits();
+            }
+
+            // If a future trigger requires starting a new trace rather than leveraging the existing
+            // one, then an additional condition will need to be added to this check.
+            if (profilingType == ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE
+                    && triggerType != ProfilingTrigger.TRIGGER_TYPE_COLD_START) {
+                processTriggerInternalRunningTrace(
+                        uid,
+                        packageName,
+                        triggerType,
+                        tag,
+                        keyMostSigBits,
+                        keyLeastSigBits,
+                        false, /* returnToAnomalyDetectorOnly */
+                        callback);
+            } else {
+                if (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()
+                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_ANOMALY) {
+                    // The only supported caller of this method with the anomaly trigger
+                    // is the memory limit anomaly case, set the tag to this so that it
+                    // can be identified as such both in this class and by the app developer.
+                    tag = ANOMALY_MEMORY_LIMIT_TAG;
+                }
+
+                processTriggerInternalNewProfiling(
+                        uid,
+                        packageName,
+                        triggerType,
+                        profilingType,
+                        tag,
+                        keyMostSigBits,
+                        keyLeastSigBits,
+                        false, /* returnToAnomalyDetectorOnly */
+                        getParamsForTriggerType(triggerType),
+                        callback);
+            }
+        } finally {
+            Trace.endSection();
         }
     }
 
@@ -2347,103 +2373,111 @@ public class ProfilingService extends IProfilingService.Stub {
             boolean returnToAnomalyDetectorOnly,
             @Nullable Bundle params,
             @Nullable IProfilingTriggerCallback callback) {
-        // All exits from this method which do not result from approving profiling should call
-        // sendToAnomalyDetectorIfAnomalyTrigger.
-        // performTriggerRegistrationCheckAndRateLimiting handles performTriggerCallback internally
-        // on failure.
-        if (!performTriggerRegistrationCheckAndRateLimiting(
-                uid, packageName, triggerType, profilingType, tag, callback)) {
-            if (!ANOMALY_MEMORY_LIMIT_TAG.equals(tag)) {
-                // If we fall into this case, then either rate limiting was denied or the trigger
-                // wasn't registered for the provided process. Since anomaly triggers except for
-                // memory limit bypass rate limiting, this means the trigger was not registered,
-                // so send the result with not registered error code to anomaly detector if this is
-                // for an anomaly trigger.
+        try {
+            Trace.beginSection("profiling-processTriggerInternalNewProfiling");
+            // All exits from this method which do not result from approving profiling
+            // should call sendToAnomalyDetectorIfAnomalyTrigger.
+            // performTriggerRegistrationCheckAndRateLimiting
+            // handles performTriggerCallback internally on failure.
+            if (!performTriggerRegistrationCheckAndRateLimiting(
+                    uid, packageName, triggerType, profilingType, tag, callback)) {
+                if (!ANOMALY_MEMORY_LIMIT_TAG.equals(tag)) {
+                    // If we fall into this case, then either rate limiting was
+                    // denied or the trigger wasn't registered for the provided
+                    // process. Since anomaly triggers except for memory limit bypass
+                    // rate limiting, this means the trigger was not registered, so
+                    // send the result with not registered error code to anomaly
+                    // detector if this is for an anomaly trigger.
+                    sendToAnomalyDetectorIfAnomalyTrigger(
+                            keyMostSigBits,
+                            keyLeastSigBits,
+                            uid,
+                            null,
+                            AnomalyRequestResult.ERROR_FAILED_TRIGGER_NOT_REGISTERED,
+                            tag,
+                            triggerType);
+                }
+                return;
+            }
+
+            // Rate limiter approved, try to start the request.
+            try {
+                TracingSession session =
+                        new TracingSession(
+                                profilingType,
+                                params,
+                                uid,
+                                packageName,
+                                tag,
+                                keyMostSigBits,
+                                keyLeastSigBits,
+                                triggerType);
+                session.setProfilingTriggerCallback(callback);
+                session.setReturnToAnomalyDetectorOnly(returnToAnomalyDetectorOnly);
+
+                if (Flags.addRateLimiterDisabledToResult()
+                        && packageName.equals(mDebugPackageName)) {
+                    session.setErrorMessage(RATE_LIMITER_DISABLED_ERROR_MESSAGE);
+                }
+                advanceTracingSession(session, TracingState.APPROVED);
+                LoggingHelper.logProfilingTriggerSent(
+                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_FULFILLED, tag);
+                return;
+            } catch (IllegalArgumentException e) {
+                // This should not happen, it should have been caught when
+                // checking rate limiter. No need to call back to app as this is
+                // a trigger and not an explicit request.
+                performTriggerCallback(
+                        uid,
+                        triggerType,
+                        LoggingHelper.TRIGGER_CALLBACK_STATUS_INVALID_REQUEST,
+                        callback);
+
+                if (DEBUG) {
+                    Log.d(
+                            TAG,
+                            "Invalid request at config generation. This should not have happened.",
+                            e);
+                }
+
+                LoggingHelper.logProfilingTriggerSent(
+                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
+
                 sendToAnomalyDetectorIfAnomalyTrigger(
                         keyMostSigBits,
                         keyLeastSigBits,
                         uid,
                         null,
-                        AnomalyRequestResult.ERROR_FAILED_TRIGGER_NOT_REGISTERED,
+                        ProfilingResult.ERROR_FAILED_EXECUTING,
                         tag,
                         triggerType);
+                return;
+            } catch (RuntimeException e) {
+                // Perfetto error. Systems fault. No need to call back to app
+                // as this is a trigger and not an explicit request.
+                performTriggerCallback(
+                        uid,
+                        triggerType,
+                        LoggingHelper.TRIGGER_CALLBACK_STATUS_PERFETTO_ERROR,
+                        callback);
+
+                if (DEBUG) Log.d(TAG, "Perfetto error", e);
+
+                LoggingHelper.logProfilingTriggerSent(
+                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
+
+                sendToAnomalyDetectorIfAnomalyTrigger(
+                        keyMostSigBits,
+                        keyLeastSigBits,
+                        uid,
+                        null,
+                        ProfilingResult.ERROR_FAILED_EXECUTING,
+                        tag,
+                        triggerType);
+                return;
             }
-            return;
-        }
-
-        // Rate limiter approved, try to start the request.
-        try {
-            TracingSession session =
-                    new TracingSession(
-                            profilingType,
-                            params,
-                            uid,
-                            packageName,
-                            tag,
-                            keyMostSigBits,
-                            keyLeastSigBits,
-                            triggerType);
-            session.setProfilingTriggerCallback(callback);
-            session.setReturnToAnomalyDetectorOnly(returnToAnomalyDetectorOnly);
-
-            if (Flags.addRateLimiterDisabledToResult() && packageName.equals(mDebugPackageName)) {
-                session.setErrorMessage(RATE_LIMITER_DISABLED_ERROR_MESSAGE);
-            }
-            advanceTracingSession(session, TracingState.APPROVED);
-            LoggingHelper.logProfilingTriggerSent(
-                    uid, triggerType, LoggingHelper.TRIGGER_STATUS_FULFILLED, tag);
-            return;
-        } catch (IllegalArgumentException e) {
-            // This should not happen, it should have been caught when checking rate limiter. No
-            // need to call back to app as this is a trigger and not an explicit request.
-            performTriggerCallback(
-                    uid,
-                    triggerType,
-                    LoggingHelper.TRIGGER_CALLBACK_STATUS_INVALID_REQUEST,
-                    callback);
-
-            if (DEBUG) {
-                Log.d(
-                        TAG,
-                        "Invalid request at config generation. This should not have happened.",
-                        e);
-            }
-
-            LoggingHelper.logProfilingTriggerSent(
-                    uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
-
-            sendToAnomalyDetectorIfAnomalyTrigger(
-                    keyMostSigBits,
-                    keyLeastSigBits,
-                    uid,
-                    null,
-                    ProfilingResult.ERROR_FAILED_EXECUTING,
-                    tag,
-                    triggerType);
-            return;
-        } catch (RuntimeException e) {
-            // Perfetto error. Systems fault. No need to call back to app as this is a trigger and
-            // not an explicit request.
-            performTriggerCallback(
-                    uid,
-                    triggerType,
-                    LoggingHelper.TRIGGER_CALLBACK_STATUS_PERFETTO_ERROR,
-                    callback);
-
-            if (DEBUG) Log.d(TAG, "Perfetto error", e);
-
-            LoggingHelper.logProfilingTriggerSent(
-                    uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
-
-            sendToAnomalyDetectorIfAnomalyTrigger(
-                    keyMostSigBits,
-                    keyLeastSigBits,
-                    uid,
-                    null,
-                    ProfilingResult.ERROR_FAILED_EXECUTING,
-                    tag,
-                    triggerType);
-            return;
+        } finally {
+            Trace.endSection();
         }
     }
 
@@ -3405,129 +3439,21 @@ public class ProfilingService extends IProfilingService.Stub {
     /** Handle a result which required redaction by attempting to kick off redaction process. */
     @VisibleForTesting
     public void handleRedactionRequiredResult(TracingSession session) {
-        if (TextUtils.isEmpty(session.getFileName())) {
-            // This should not happen. If it does, then there is no file to redact. Set error and
-            // advance state.
-            if (DEBUG) {
-                Log.w(TAG, "Session requires redaction but has no file to redact.");
-            }
-            session.setError(
-                    ProfilingResult.ERROR_FAILED_POST_PROCESSING,
-                    "Redaction failed due to missing file.");
-            advanceTracingSession(session, TracingState.ERROR_OCCURRED);
-            return;
+        CompletableFuture<Boolean> future =
+                mTraceRedactor.scheduleRedaction(session, mRedactionMaxRuntimeAllottedMs);
+        if (future != null) {
+            // If no future is returned, it is because there is already a redaction for this
+            // session in progress, in which case we don't need to do anything
+            future.thenAccept(
+                    (Boolean success) -> {
+                        if (success) {
+                            advanceTracingSession(session, TracingState.REDACTED);
+                        } else {
+                            // Error status should have been set by TraceRedactor
+                            advanceTracingSession(session, TracingState.ERROR_OCCURRED);
+                        }
+                    });
         }
-
-        try {
-            if (DEBUG) {
-                Log.d(
-                        TAG,
-                        "Start redaction, create empty file for redactor output="
-                                + session.getRedactedFileName());
-            }
-            // We need to create an empty file for the redaction process to write the output into.
-            File emptyRedactedTraceFile = new File(sTempTracePath + session.getRedactedFileName());
-            emptyRedactedTraceFile.createNewFile();
-        } catch (Exception exception) {
-            if (DEBUG) Log.e(TAG, "Creating empty redacted file failed.", exception);
-            session.setError(
-                    ProfilingResult.ERROR_FAILED_POST_PROCESSING,
-                    "Redaction failed to create file.");
-            advanceTracingSession(session, TracingState.ERROR_OCCURRED);
-            return;
-        }
-
-        try {
-            // Start the redaction process and log the time of start.  Redaction has
-            // mRedactionMaxRuntimeAllottedMs to complete. Redaction status will be checked every
-            // mRedactionCheckFrequencyMs.
-            ProcessBuilder redactionProcess =
-                    new ProcessBuilder(
-                            "/apex/com.android.profiling/bin/trace_redactor",
-                            sTempTracePath + session.getFileName(),
-                            sTempTracePath + session.getRedactedFileName(),
-                            session.getPackageName());
-            session.setActiveRedaction(redactionProcess.start());
-            session.setRedactionStartTimeMs(System.currentTimeMillis());
-        } catch (Exception exception) {
-            if (DEBUG) Log.e(TAG, "Redaction failed to run completely.", exception);
-            session.setError(
-                    ProfilingResult.ERROR_FAILED_POST_PROCESSING, "Redaction failed to complete.");
-            advanceTracingSession(session, TracingState.ERROR_OCCURRED);
-            return;
-        }
-
-        session.setProcessResultRunnable(
-                new Runnable() {
-
-                    @Override
-                    public void run() {
-                        checkRedactionStatus(session);
-                    }
-                });
-        getHandler().postDelayed(session.getProcessResultRunnable(), mRedactionCheckFrequencyMs);
-    }
-
-    private void checkRedactionStatus(TracingSession session) {
-        // Check if redaction is complete.
-        if (!session.getActiveRedaction().isAlive()) {
-            handleRedactionComplete(session);
-            session.setProcessResultRunnable(null);
-            return;
-        }
-
-        // Check if we are over the mRedactionMaxRuntimeAllottedMs threshold.
-        if ((System.currentTimeMillis() - session.getRedactionStartTimeMs())
-                > mRedactionMaxRuntimeAllottedMs) {
-            if (DEBUG) Log.d(TAG, "Redaction process has timed out");
-
-            session.getActiveRedaction().destroyForcibly();
-            session.setProcessResultRunnable(null);
-            session.setError(ProfilingResult.ERROR_FAILED_POST_PROCESSING, "Redaction timed out.");
-            advanceTracingSession(session, TracingState.ERROR_OCCURRED);
-            return;
-        }
-
-        // Schedule the next check.
-        getHandler()
-                .postDelayed(
-                        session.getProcessResultRunnable(),
-                        Math.min(
-                                mRedactionCheckFrequencyMs,
-                                mRedactionMaxRuntimeAllottedMs
-                                        - (System.currentTimeMillis()
-                                                - session.getRedactionStartTimeMs())));
-    }
-
-    private void handleRedactionComplete(TracingSession session) {
-        int redactionErrorCode = session.getActiveRedaction().exitValue();
-        if (redactionErrorCode != 0) {
-            // Redaction process failed. This failure cannot be recovered.
-            if (DEBUG) {
-                Log.d(
-                        TAG,
-                        String.format(
-                                "Redaction processed failed with error code: %s",
-                                redactionErrorCode));
-            }
-            session.setError(
-                    ProfilingResult.ERROR_FAILED_POST_PROCESSING,
-                    "Redaction failed with error code: " + redactionErrorCode);
-            advanceTracingSession(session, TracingState.ERROR_OCCURRED);
-            return;
-        }
-
-        // At this point redaction has completed successfully it is safe to delete the
-        // unredacted trace file unless {@link mKeepResultInTempDir} has been enabled.
-        synchronized (mLock) {
-            if (!mKeepResultInTempDir) {
-                deleteProfilingFiles(
-                        session, false, /* Don't delete the newly redacted file */
-                        true); /* Do delete the no longer needed unredacted file.*/
-            }
-        }
-
-        advanceTracingSession(session, TracingState.REDACTED);
     }
 
     /**
