@@ -130,8 +130,8 @@ public class ProfilingMemoryLimiterTests {
     @RequiresFlagsEnabled({Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW})
     public void testMemoryAnomalyTrigger() throws Exception {
         // Anomaly trigger was added in C.
-        assumeTrue(SdkLevel.isAtLeastC());
-        assumeTrue(limiterEnabled());
+        assumeTrue("SDK level must be at least C", SdkLevel.isAtLeastC());
+        assumeTrue("limiter is not enabled", limiterEnabled());
 
         // Create a receiver to capture the broadcast intent sent by the test app.
         mResultReceiverFilter =
