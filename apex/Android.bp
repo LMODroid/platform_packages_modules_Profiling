@@ -42,7 +42,9 @@ apex {
     defaults: ["b-launched-apex-module"],
 
     binaries: ["trace_redactor"],
-
+    jni_libs: [
+        "libanomaly_detector_service_jni",
+    ],
     bootclasspath_fragments: ["com.android.profiling-bootclasspath-fragment"],
     systemserverclasspath_fragments: ["com.android.profiling-systemserverclasspath-fragment"],
     licenses: [
