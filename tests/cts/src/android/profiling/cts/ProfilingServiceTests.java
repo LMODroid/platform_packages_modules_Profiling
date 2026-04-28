@@ -3318,6 +3318,72 @@ public final class ProfilingServiceTests {
     }
 
     @Test
+    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
+    public void testStartSystemTriggeredTrace_OnlyNonTraceTriggers_NotStarted() {
+        // First, clear any existing triggers.
+        mProfilingService.mAppTriggers.getMap().clear();
+        assertThat(mProfilingService.mAppTriggers.getMap()).isEmpty();
+
+        // Add a trigger that does NOT use background system trace (e.g., OOM).
+        ProfilingTriggerData triggerData =
+                new ProfilingTriggerData(
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        ProfilingTrigger.TRIGGER_TYPE_OOM,
+                        0 /* rateLimitingPeriodHours */);
+        mProfilingService.addTrigger(triggerData, false /* maybePersist */);
+
+        // Mock ProfilingStatsLog.write to do nothing for this signature.
+        doNothing().when(() -> ProfilingStatsLog.write(anyInt(), anyInt()));
+
+        // Call startSystemTriggeredTrace directly.
+        mProfilingService.startSystemTriggeredTrace();
+
+        // Confirm that startProfilingProcess was never called.
+        verify(mProfilingService, never()).startProfilingProcess(any(), anyString());
+
+        // Verify that the expected state was logged.
+        verify(
+                () ->
+                        ProfilingStatsLog.write(
+                                eq(ProfilingStatsLog.PROFILING_BACKGROUND_TRACE_STATE),
+                                eq(
+                                        LoggingHelper
+                                                .BACKGROUND_TRACE_STATE_NOT_STARTED_NO_TRIGGERS_REGISTERED)));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
+    public void testStartSystemTriggeredTrace_MixedTriggers_Started() {
+        // First, clear any existing triggers.
+        mProfilingService.mAppTriggers.getMap().clear();
+        assertThat(mProfilingService.mAppTriggers.getMap()).isEmpty();
+
+        // Add a trigger that does NOT use background system trace (e.g., OOM).
+        ProfilingTriggerData triggerData1 =
+                new ProfilingTriggerData(
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        ProfilingTrigger.TRIGGER_TYPE_OOM,
+                        0 /* rateLimitingPeriodHours */);
+        // Add a trigger that DOES use background system trace (e.g., ANR).
+        ProfilingTriggerData triggerData2 =
+                new ProfilingTriggerData(
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        ProfilingTrigger.TRIGGER_TYPE_ANR,
+                        0 /* rateLimitingPeriodHours */);
+        mProfilingService.addTrigger(triggerData1, false /* maybePersist */);
+        mProfilingService.addTrigger(triggerData2, false /* maybePersist */);
+
+        // Call startSystemTriggeredTrace directly.
+        mProfilingService.startSystemTriggeredTrace();
+
+        // Confirm that startProfilingProcess was called.
+        verify(mProfilingService, times(1)).startProfilingProcess(any(), anyString());
+    }
+
+    @Test
     @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testRegisterAnomalyCallbacks_failSecurityException() {
         Throwable throwable =

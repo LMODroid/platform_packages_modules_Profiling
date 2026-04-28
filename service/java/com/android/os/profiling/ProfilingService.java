@@ -53,6 +53,7 @@ import android.profiling.utils.RateLimiterBase;
 import android.provider.DeviceConfig;
 import android.text.TextUtils;
 import android.util.ArrayMap;
+import android.util.ArraySet;
 import android.util.AtomicFile;
 import android.util.Log;
 import android.util.SparseArray;
@@ -2064,7 +2065,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 return;
             }
 
-            String[] packageNames = getActiveTriggerPackageNames();
+            String[] packageNames = getPackageNamesRequiringBackgroundTrace();
 
             if (packageNames.length == 0) {
                 // No apps have registered interest in system triggered profiling and no debug
@@ -3050,13 +3051,38 @@ public class ProfilingService extends IProfilingService.Stub {
         mAnomalyCallback = callback;
     }
 
-    /** Get a list of all package names which have registered profiling triggers. */
-    private String[] getActiveTriggerPackageNames() {
-        // Since only system trace is supported for triggers, we can simply grab the key set of the
-        // backing map for the ProcessMap which will contain all the package names. Once other
-        // profiling types are supported, we'll need to filter these more intentionally to just the
-        // ones that have an associated trace trigger.
-        Set<String> packageNamesSet = mAppTriggers.getMap().keySet();
+    /**
+     * Get a list of all package names which have registered profiling triggers that require a
+     * background system trace.
+     */
+    private String[] getPackageNamesRequiringBackgroundTrace() {
+        Set<String> packageNamesSet = new ArraySet<>();
+
+        // Iterate over all packages that have registered triggers.
+        ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>> packageTriggersMap =
+                mAppTriggers.getMap();
+        for (int i = 0; i < packageTriggersMap.size(); i++) {
+            String packageName = packageTriggersMap.keyAt(i);
+            SparseArray<SparseArray<ProfilingTriggerData>> uidTriggersMap =
+                    packageTriggersMap.valueAt(i);
+            boolean added = false;
+            // Iterate over all UIDs that have registered triggers for this package.
+            for (int j = 0; j < uidTriggersMap.size(); j++) {
+                SparseArray<ProfilingTriggerData> triggersByType = uidTriggersMap.valueAt(j);
+                // Iterate over all triggers registered for this UID.
+                for (int k = 0; k < triggersByType.size(); k++) {
+                    ProfilingTriggerData triggerData = triggersByType.valueAt(k);
+                    if (ProfilingTrigger.usesBackgroundSystemTrace(triggerData.getTriggerType())) {
+                        packageNamesSet.add(packageName);
+                        added = true;
+                        break; // Found a trigger, no need to check other triggers for this UID.
+                    }
+                }
+                if (added) {
+                    break; // Found a trigger, no need to check other UIDs for this package.
+                }
+            }
+        }
 
         if (mDebugPackageName == null || packageNamesSet.contains(mDebugPackageName)) {
             return packageNamesSet.toArray(new String[0]);
