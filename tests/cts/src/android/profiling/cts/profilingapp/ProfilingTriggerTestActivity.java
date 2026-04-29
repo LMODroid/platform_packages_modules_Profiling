@@ -64,6 +64,7 @@ public class ProfilingTriggerTestActivity extends Activity {
 
     private final List<ByteBuffer> mAllocations = new ArrayList<>();
     private volatile boolean mStopAllocation = false;
+    private int mExpectedTriggerType = ProfilingTrigger.TRIGGER_TYPE_NONE;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -102,6 +103,7 @@ public class ProfilingTriggerTestActivity extends Activity {
     /** Registers for profiling results and allocates memory. */
     private void registerAndAllocateMemory() {
         Log.i(TAG, "registerAndAllocateMemory starting");
+        mExpectedTriggerType = ProfilingTrigger.TRIGGER_TYPE_ANOMALY;
         registerCallback();
 
         new Thread(
@@ -271,6 +273,18 @@ public class ProfilingTriggerTestActivity extends Activity {
         @Override
         public void accept(ProfilingResult result) {
             Log.d(TAG, "Profiling result received: " + result.toString());
+
+            if (mExpectedTriggerType != ProfilingTrigger.TRIGGER_TYPE_NONE
+                    && result.getTriggerType() != mExpectedTriggerType) {
+                Log.i(
+                        TAG,
+                        "Ignoring result with trigger type "
+                                + result.getTriggerType()
+                                + ", expected "
+                                + mExpectedTriggerType);
+                return;
+            }
+
             mStopAllocation = true;
 
             // Validates the result file in the test app context. The result file is stored under
