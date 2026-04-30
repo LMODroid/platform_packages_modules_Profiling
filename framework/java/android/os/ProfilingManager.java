@@ -929,10 +929,25 @@ public final class ProfilingManager {
                                     return;
                                 }
 
-                                // This shouldn't be true, but if the file is null ensure the status
-                                // represents a failure.
-                                final boolean overrideStatusToError =
-                                        resultFile == null && status == ProfilingResult.ERROR_NONE;
+                                boolean isValid = false;
+                                File file = null;
+                                if (resultFile != null) {
+                                    file = new File(getAppFileDir(), resultFile);
+                                    if (file.exists()) {
+                                        if (file.length() > 0) {
+                                            isValid = true;
+                                        } else {
+                                            file.delete();
+                                        }
+                                    }
+                                }
+
+                                final String finalFilePath =
+                                        (isValid && file != null) ? (file.getAbsolutePath()) : null;
+                                final int finalStatus =
+                                        (status == ProfilingResult.ERROR_NONE && !isValid)
+                                                ? ProfilingResult.ERROR_UNKNOWN
+                                                : status;
 
                                 UUID key = new UUID(keyMostSigBits, keyLeastSigBits);
                                 int removeListenerPos = -1;
@@ -972,18 +987,12 @@ public final class ProfilingManager {
                                         continue;
                                     }
 
-                                    // TODO: b/337017299 - check resultFile is valid before
-                                    // returning Now trigger the callback for any listener that
-                                    // doesn't belong to another request.
                                     wrapper.mExecutor.execute(
                                             () ->
                                                     wrapper.mListener.accept(
                                                             new ProfilingResult(
-                                                                    overrideStatusToError
-                                                                            ? ProfilingResult
-                                                                                    .ERROR_UNKNOWN
-                                                                            : status,
-                                                                    getAppFileDir() + resultFile,
+                                                                    finalStatus,
+                                                                    finalFilePath,
                                                                     tag,
                                                                     error,
                                                                     triggerType)));
