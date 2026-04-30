@@ -57,7 +57,6 @@ public final class TracingSession {
     // Non-persisted params
     @Nullable private final Bundle mParams;
     @Nullable private Process mActiveTrace;
-    @Nullable private Process mActiveRedaction;
     @Nullable private Runnable mProcessResultRunnable;
     @Nullable private String mKey = null;
     @Nullable private String mDestinationFileName = null;
@@ -193,10 +192,6 @@ public final class TracingSession {
         mActiveTrace = activeTrace;
     }
 
-    public void setActiveRedaction(Process activeRedaction) {
-        mActiveRedaction = activeRedaction;
-    }
-
     public void setProcessResultRunnable(Runnable processResultRunnable) {
         mProcessResultRunnable = processResultRunnable;
     }
@@ -272,11 +267,6 @@ public final class TracingSession {
     @Nullable
     public Process getActiveTrace() {
         return mActiveTrace;
-    }
-
-    @Nullable
-    public Process getActiveRedaction() {
-        return mActiveRedaction;
     }
 
     @Nullable
