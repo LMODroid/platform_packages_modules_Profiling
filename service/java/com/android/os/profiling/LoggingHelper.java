@@ -87,6 +87,7 @@ public final class LoggingHelper {
     // LINT.IfChange(anomaly_binder_spam_tag)
     // We only care about the tag suffix from RuleInternal.java:anomaly_binder_spam_tag.
     public static final String ANOMALY_BINDER_SPAM_TAG = "binder_spam";
+
     // LINT.ThenChange(RuleInternal.java:anomaly_binder_spam_tag)
 
     @IntDef(

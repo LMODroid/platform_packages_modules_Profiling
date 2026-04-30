@@ -15,6 +15,8 @@
  */
 package android.os;
 
+import static android.os.ProfilingManager.TRIGGER_ALL;
+
 import android.annotation.FlaggedApi;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
@@ -155,8 +157,9 @@ public final class ProfilingTrigger {
     @FlaggedApi(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public static final int TRIGGER_TYPE_APP_COMPAT = 11;
 
-    // LINT.ThenChange(/service/java/com/android/os/profiling/LoggingHelper.java:trigger_types)
+    // LINT.ThenChange(:trigger_intdef)
 
+    // LINT.IfChange(trigger_intdef)
     /** @hide */
     @IntDef(
             value = {
@@ -175,6 +178,8 @@ public final class ProfilingTrigger {
             })
     @Retention(RetentionPolicy.SOURCE)
     @interface TriggerType {}
+
+    // LINT.ThenChange(:use_background_system_trace)
 
     /** {@link #getTriggerType} */
     private final @TriggerType int mTriggerType;
@@ -313,5 +318,35 @@ public final class ProfilingTrigger {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Check whether the provided trigger type uses background system trace.
+     *
+     * @hide
+     */
+    public static boolean usesBackgroundSystemTrace(int triggerType) {
+        // LINT.IfChange(use_background_system_trace)
+        // Explicitly exclude triggers that don't use background system trace.
+        if (triggerType == TRIGGER_TYPE_NONE
+                || triggerType == TRIGGER_TYPE_OOM
+                || triggerType == TRIGGER_TYPE_COLD_START) {
+            return false;
+        }
+
+        return triggerType == TRIGGER_TYPE_APP_FULLY_DRAWN
+                || triggerType == TRIGGER_TYPE_ANR
+                || triggerType == TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE
+                || triggerType == TRIGGER_TYPE_KILL_FORCE_STOP
+                || triggerType == TRIGGER_TYPE_KILL_RECENTS
+                || triggerType == TRIGGER_TYPE_KILL_TASK_MANAGER
+                || triggerType == TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE
+                // Anomaly and AppCompat triggers are included because they may request to clone the
+                // background trace via PROFILING_TYPE_SYSTEM_TRACE_ONGOING.
+                || triggerType == TRIGGER_TYPE_ANOMALY
+                || triggerType == TRIGGER_TYPE_APP_COMPAT
+                // TRIGGER_ALL includes all triggers, some of which require background trace.
+                || triggerType == TRIGGER_ALL;
+        // LINT.ThenChange(/service/java/com/android/os/profiling/LoggingHelper.java:trigger_types)
     }
 }

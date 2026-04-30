@@ -271,9 +271,14 @@ public final class ProfilingManager {
     private Consumer<AnrWarningResult> mAnrWarningListener;
 
     // LINT.IfChange(TriggerTypes)
-    // This is the same as {@link ProfilingTriggerData#TRIGGER_ALL} so it should be kept
-    // in sync.
-    private static final int TRIGGER_ALL = -1;
+    /**
+     * All triggers. Used for {@link #addAllProfilingTriggers}.
+     *
+     * <p>This is the same as {@link ProfilingTriggerData#TRIGGER_ALL} so it should be kept in sync.
+     *
+     * @hide
+     */
+    public static final int TRIGGER_ALL = -1;
 
     // LINT.ThenChange(packages/modules/Profiling/service/java/com/android/os/profiling/ProfilingTriggerData.java:TriggerTypes)
 
