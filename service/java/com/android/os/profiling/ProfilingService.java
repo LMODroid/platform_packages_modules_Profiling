@@ -165,7 +165,7 @@ public class ProfilingService extends IProfilingService.Stub {
     private final Context mContext;
     private final Object mLock = new Object();
     private final HandlerThread mHandlerThread = new HandlerThread("ProfilingService");
-    private final TraceRedactor mTraceRedactor;
+    @VisibleForTesting public TraceRedactor mTraceRedactor;
 
     /** Do not access directly, use {@link #getRateLimiter}. */
     @VisibleForTesting @Nullable public RateLimiter mRateLimiter = null;

@@ -21,6 +21,7 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
 
 import java.io.File;
 import java.util.HashMap;
@@ -37,6 +38,7 @@ public final class TraceRedactor {
     private static final boolean DEBUG = false;
 
     private volatile ExecutorService mExecutor;
+
     private final Object mLock = new Object();
 
     @GuardedBy("mLock")
