@@ -279,6 +279,7 @@ public final class ProfilingServiceTests {
                 mTemporaryFolder.newFolder("profiling").getAbsolutePath() + "/";
 
         doReturn(true).when(mProfilingService).tempProfileExists(any());
+        ProfilingTestUtils.mockProfilingStatsLog();
     }
 
     @After
@@ -3333,9 +3334,6 @@ public final class ProfilingServiceTests {
                         0 /* rateLimitingPeriodHours */);
         mProfilingService.addTrigger(triggerData, false /* maybePersist */);
 
-        // Mock ProfilingStatsLog.write to do nothing for this signature.
-        doNothing().when(() -> ProfilingStatsLog.write(anyInt(), anyInt()));
-
         // Call startSystemTriggeredTrace directly.
         mProfilingService.startSystemTriggeredTrace();
 
@@ -3537,11 +3535,6 @@ public final class ProfilingServiceTests {
     @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testBinderSpamAnomaly_correctlyTagged() {
         doNothing().when(mProfilingService).enforceSystemCaller();
-        doNothing()
-                .when(
-                        () ->
-                                ProfilingStatsLog.write(
-                                        anyInt(), anyInt(), anyInt(), anyInt(), anyInt()));
 
         mProfilingService.mQueuedTracingResults.clear();
         mLooperManager = setupTestLooper(mProfilingService);

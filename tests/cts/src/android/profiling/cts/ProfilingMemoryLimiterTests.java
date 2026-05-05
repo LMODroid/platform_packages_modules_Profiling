@@ -43,6 +43,7 @@ import android.os.Bundle;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
 import android.os.profiling.Flags;
+import android.os.profiling.ProfilingStatsLog;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
@@ -52,6 +53,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.modules.utils.build.SdkLevel;
+import com.android.modules.utils.testing.ExtendedMockitoRule;
 
 import com.google.common.truth.Expect;
 
@@ -80,6 +82,10 @@ public class ProfilingMemoryLimiterTests {
 
     @Rule public final Expect expect = Expect.create();
 
+    @Rule
+    public final ExtendedMockitoRule mExtendedMockitoRule =
+            new ExtendedMockitoRule.Builder(this).mockStatic(ProfilingStatsLog.class).build();
+
     @Before
     public void setup() {
         mInstrumentation = InstrumentationRegistry.getInstrumentation();
@@ -99,6 +105,8 @@ public class ProfilingMemoryLimiterTests {
         startActivityWithAction(ACTION_INIT_AND_ADD_ANOMALY_TRIGGER);
         sleep(WAIT_TIME_FOR_APP_START_MS);
         executeShellCmd("am force-stop " + STUB_PACKAGE_NAME);
+
+        ProfilingTestUtils.mockProfilingStatsLog();
     }
 
     @After

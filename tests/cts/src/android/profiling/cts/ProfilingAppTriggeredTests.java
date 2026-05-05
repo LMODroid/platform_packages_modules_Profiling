@@ -55,6 +55,7 @@ import android.os.Process;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
 import android.os.profiling.Flags;
+import android.os.profiling.ProfilingStatsLog;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
@@ -66,6 +67,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.compatibility.common.util.AmUtils;
 import com.android.modules.utils.build.SdkLevel;
+import com.android.modules.utils.testing.ExtendedMockitoRule;
 
 import com.google.common.truth.Expect;
 
@@ -104,10 +106,15 @@ public class ProfilingAppTriggeredTests {
 
     @Rule public final Expect expect = Expect.create();
 
+    @Rule
+    public final ExtendedMockitoRule mExtendedMockitoRule =
+            new ExtendedMockitoRule.Builder(this).mockStatic(ProfilingStatsLog.class).build();
+
     @Before
     public void setup() {
         mInstrumentation = InstrumentationRegistry.getInstrumentation();
         mTestRunningUserId = Process.myUserHandle().getIdentifier();
+        ProfilingTestUtils.mockProfilingStatsLog();
     }
 
     @After
