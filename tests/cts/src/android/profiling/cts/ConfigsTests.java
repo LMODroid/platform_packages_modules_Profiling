@@ -16,7 +16,7 @@
 
 package android.profiling.cts;
 
-import static com.google.common.truth.Truth.assertThat;
+import static com.google.common.truth.Truth.assertWithMessage;
 
 import static org.junit.Assert.assertThrows;
 
@@ -65,7 +65,8 @@ public final class ConfigsTests {
         int time =
                 Configs.getInitialProfilingTimeMs(
                         ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP, null);
-        assertThat(time)
+        assertWithMessage("time")
+                .that(time)
                 .isEqualTo(
                         DeviceConfigHelper.DEFAULT_JAVA_HEAP_DUMP_DURATION_MS_DEFAULT
                                 + FILE_PROCESSING_DELAY_MS);
@@ -76,7 +77,8 @@ public final class ConfigsTests {
         int time =
                 Configs.getInitialProfilingTimeMs(
                         ProfilingManager.PROFILING_TYPE_HEAP_PROFILE, null);
-        assertThat(time)
+        assertWithMessage("time")
+                .that(time)
                 .isEqualTo(
                         DeviceConfigHelper.DEFAULT_HEAP_PROFILE_DURATION_MS_DEFAULT
                                 + FILE_PROCESSING_DELAY_MS);
@@ -87,7 +89,8 @@ public final class ConfigsTests {
         int time =
                 Configs.getInitialProfilingTimeMs(
                         ProfilingManager.PROFILING_TYPE_STACK_SAMPLING, null);
-        assertThat(time)
+        assertWithMessage("time")
+                .that(time)
                 .isEqualTo(
                         DeviceConfigHelper.DEFAULT_STACK_SAMPLING_DURATION_MS_DEFAULT
                                 + FILE_PROCESSING_DELAY_MS);
@@ -98,7 +101,8 @@ public final class ConfigsTests {
         int time =
                 Configs.getInitialProfilingTimeMs(
                         ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, null);
-        assertThat(time)
+        assertWithMessage("time")
+                .that(time)
                 .isEqualTo(
                         DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_DURATION_MS_DEFAULT
                                 + FILE_PROCESSING_DELAY_MS);
@@ -112,17 +116,25 @@ public final class ConfigsTests {
                         ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP, params, PACKAGE_NAME);
 
         TraceConfig config = TraceConfig.parseFrom(configBytes);
-        assertThat(config).isNotNull();
-        assertThat(config.getDurationMs())
+        assertWithMessage("config").that(config).isNotNull();
+        assertWithMessage("config.getDurationMs()")
+                .that(config.getDurationMs())
                 .isEqualTo(DeviceConfigHelper.DEFAULT_JAVA_HEAP_DUMP_DURATION_MS_DEFAULT);
         // A Java heap dump config should have exactly one data source.
-        assertThat(config.getDataSourcesCount()).isEqualTo(1);
+        assertWithMessage("config.getDataSourcesCount()")
+                .that(config.getDataSourcesCount())
+                .isEqualTo(1);
 
         TraceConfig.DataSource ds = config.getDataSources(0);
-        expect.that(ds.getConfig().getName()).isEqualTo("android.java_hprof");
-        expect.that(ds.getConfig().getJavaHprofConfig().getProcessCmdlineList())
+        expect.withMessage("ds.getConfig().getName()")
+                .that(ds.getConfig().getName())
+                .isEqualTo("android.java_hprof");
+        expect.withMessage("ds.getConfig().getJavaHprofConfig().getProcessCmdlineList()")
+                .that(ds.getConfig().getJavaHprofConfig().getProcessCmdlineList())
                 .contains(PACKAGE_NAME);
-        expect.that(ds.getConfig().getJavaHprofConfig().getDumpSmaps()).isTrue();
+        expect.withMessage("ds.getConfig().getJavaHprofConfig().getDumpSmaps()")
+                .that(ds.getConfig().getJavaHprofConfig().getDumpSmaps())
+                .isTrue();
     }
 
     @Test
@@ -133,19 +145,27 @@ public final class ConfigsTests {
                         ProfilingManager.PROFILING_TYPE_HEAP_PROFILE, params, PACKAGE_NAME);
 
         TraceConfig config = TraceConfig.parseFrom(configBytes);
-        assertThat(config).isNotNull();
-        assertThat(config.getDurationMs())
+        assertWithMessage("config").that(config).isNotNull();
+        assertWithMessage("config.getDurationMs()")
+                .that(config.getDurationMs())
                 .isEqualTo(DeviceConfigHelper.DEFAULT_HEAP_PROFILE_DURATION_MS_DEFAULT);
         // A heap profile config should have exactly one data source.
-        assertThat(config.getDataSourcesCount()).isEqualTo(1);
+        assertWithMessage("config.getDataSourcesCount()")
+                .that(config.getDataSourcesCount())
+                .isEqualTo(1);
 
         TraceConfig.DataSource ds = config.getDataSources(0);
-        expect.that(ds.getConfig().getName()).isEqualTo("android.heapprofd");
-        expect.that(ds.getConfig().getHeapprofdConfig().getProcessCmdlineList())
+        expect.withMessage("ds.getConfig().getName()")
+                .that(ds.getConfig().getName())
+                .isEqualTo("android.heapprofd");
+        expect.withMessage("ds.getConfig().getHeapprofdConfig().getProcessCmdlineList()")
+                .that(ds.getConfig().getHeapprofdConfig().getProcessCmdlineList())
                 .contains(PACKAGE_NAME);
-        expect.that(ds.getConfig().getHeapprofdConfig().getShmemSizeBytes())
+        expect.withMessage("ds.getConfig().getHeapprofdConfig().getShmemSizeBytes()")
+                .that(ds.getConfig().getHeapprofdConfig().getShmemSizeBytes())
                 .isEqualTo(HEAPPROFD_SHMEM_SIZE_BYTES);
-        expect.that(ds.getConfig().getHeapprofdConfig().getSamplingIntervalBytes())
+        expect.withMessage("ds.getConfig().getHeapprofdConfig().getSamplingIntervalBytes()")
+                .that(ds.getConfig().getHeapprofdConfig().getSamplingIntervalBytes())
                 .isEqualTo(DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_DEFAULT);
     }
 
@@ -158,11 +178,14 @@ public final class ConfigsTests {
                         ProfilingManager.PROFILING_TYPE_STACK_SAMPLING, params, PACKAGE_NAME);
 
         TraceConfig config = TraceConfig.parseFrom(configBytes);
-        assertThat(config).isNotNull();
-        expect.that(config.getDurationMs())
+        assertWithMessage("config").that(config).isNotNull();
+        expect.withMessage("config.getDurationMs()")
+                .that(config.getDurationMs())
                 .isEqualTo(DeviceConfigHelper.DEFAULT_STACK_SAMPLING_DURATION_MS_DEFAULT);
         // Stack sampling adds 2 data sources, perf and package_list
-        expect.that(config.getDataSourcesCount()).isEqualTo(2);
+        expect.withMessage("config.getDataSourcesCount()")
+                .that(config.getDataSourcesCount())
+                .isEqualTo(2);
 
         // Check for linux.perf
         TraceConfig.DataSource dsPerf =
@@ -170,14 +193,17 @@ public final class ConfigsTests {
                         .filter(d -> d.getConfig().getName().equals("linux.perf"))
                         .findFirst()
                         .orElse(null);
-        assertThat(dsPerf).isNotNull();
+        assertWithMessage("dsPerf").that(dsPerf).isNotNull();
 
         PerfEventConfig perfConfig = dsPerf.getConfig().getPerfEventConfig();
-        expect.that(perfConfig.getTimebase().getFrequency())
+        expect.withMessage("perfConfig.getTimebase().getFrequency()")
+                .that(perfConfig.getTimebase().getFrequency())
                 .isEqualTo(DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FREQUENCY_DEFAULT);
-        expect.that(perfConfig.getTimebase().getCounter())
+        expect.withMessage("perfConfig.getTimebase().getCounter()")
+                .that(perfConfig.getTimebase().getCounter())
                 .isEqualTo(PerfEvents.Counter.SW_CPU_CLOCK);
-        expect.that(perfConfig.getCallstackSampling().getScope().getTargetCmdlineList())
+        expect.withMessage("perfConfig.getCallstackSampling().getScope().getTargetCmdlineList()")
+                .that(perfConfig.getCallstackSampling().getScope().getTargetCmdlineList())
                 .contains(PACKAGE_NAME);
 
         // Check for android.packages_list.
@@ -192,11 +218,14 @@ public final class ConfigsTests {
                         ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, params, PACKAGE_NAME);
 
         TraceConfig config = TraceConfig.parseFrom(configBytes);
-        assertThat(config).isNotNull();
-        expect.that(config.getDurationMs())
+        assertWithMessage("config").that(config).isNotNull();
+        expect.withMessage("config.getDurationMs()")
+                .that(config.getDurationMs())
                 .isEqualTo(DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_DURATION_MS_DEFAULT);
         // A system trace adds 4 data sources: process_stats, packages_list, ftrace, surfaceflinger
-        expect.that(config.getDataSourcesCount()).isEqualTo(4);
+        expect.withMessage("config.getDataSourcesCount()")
+                .that(config.getDataSourcesCount())
+                .isEqualTo(4);
 
         // Check for linux.ftrace
         TraceConfig.DataSource ds =
@@ -204,13 +233,16 @@ public final class ConfigsTests {
                         .filter(d -> d.getConfig().getName().equals("linux.ftrace"))
                         .findFirst()
                         .orElse(null);
-        assertThat(ds).isNotNull();
+        assertWithMessage("ds").that(ds).isNotNull();
 
         FtraceConfig ftraceConfig = ds.getConfig().getFtraceConfig();
-        expect.that(ftraceConfig.getAtraceAppsList()).contains(PACKAGE_NAME);
+        expect.withMessage("ftraceConfig.getAtraceAppsList()")
+                .that(ftraceConfig.getAtraceAppsList())
+                .contains(PACKAGE_NAME);
 
         // Verify all expected ftrace events are present
-        expect.that(ftraceConfig.getFtraceEventsList())
+        expect.withMessage("ftraceConfig.getFtraceEventsList()")
+                .that(ftraceConfig.getFtraceEventsList())
                 .containsAtLeast(
                         "gpu_mem/gpu_mem_total",
                         "power/suspend_resume",
@@ -224,7 +256,8 @@ public final class ConfigsTests {
                         "vmscan/mm_vmscan_direct_reclaim_end");
 
         // Verify all expected atrace categories are present
-        expect.that(ftraceConfig.getAtraceCategoriesList())
+        expect.withMessage("ftraceConfig.getAtraceCategoriesList()")
+                .that(ftraceConfig.getAtraceCategoriesList())
                 .containsAtLeast("am", "dalvik", "bionic", "binder_driver", "view", "input", "gfx");
 
         // Check for android.packages_list.
@@ -234,7 +267,7 @@ public final class ConfigsTests {
         boolean hasProcessStats =
                 config.getDataSourcesList().stream()
                         .anyMatch(d -> d.getConfig().getName().equals("linux.process_stats"));
-        expect.that(hasProcessStats).isTrue();
+        expect.withMessage("hasProcessStats").that(hasProcessStats).isTrue();
 
         // Check for android.surfaceflinger.frametimeline
         boolean hasSurfaceFlinger =
@@ -244,7 +277,7 @@ public final class ConfigsTests {
                                         d.getConfig()
                                                 .getName()
                                                 .equals("android.surfaceflinger.frametimeline"));
-        expect.that(hasSurfaceFlinger).isTrue();
+        expect.withMessage("hasSurfaceFlinger").that(hasSurfaceFlinger).isTrue();
     }
 
     @Test
@@ -275,7 +308,7 @@ public final class ConfigsTests {
                         ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, null);
 
         // We check if it matches the new duration + delay
-        assertThat(time).isEqualTo(testDuration + FILE_PROCESSING_DELAY_MS);
+        assertWithMessage("time").that(time).isEqualTo(testDuration + FILE_PROCESSING_DELAY_MS);
     }
 
     @Test
@@ -291,7 +324,9 @@ public final class ConfigsTests {
                         + DeviceConfigHelper
                                 .DEFAULT_JAVA_HEAP_DUMP_DATA_SOURCE_STOP_TIMEOUT_MS_DEFAULT
                         + MAX_PROFILING_TIME_BUFFER_MS;
-        assertThat(maxTimeJavaHeapDump).isEqualTo(expectedJavaHeapDump);
+        assertWithMessage("maxTimeJavaHeapDump")
+                .that(maxTimeJavaHeapDump)
+                .isEqualTo(expectedJavaHeapDump);
     }
 
     @Test
@@ -306,7 +341,9 @@ public final class ConfigsTests {
                         + FILE_PROCESSING_DELAY_MS
                         + DeviceConfigHelper.DEFAULT_HEAP_PROFILE_FLUSH_TIMEOUT_MS_DEFAULT
                         + MAX_PROFILING_TIME_BUFFER_MS;
-        assertThat(maxTimeHeapProfile).isEqualTo(expectedHeapProfile);
+        assertWithMessage("maxTimeHeapProfile")
+                .that(maxTimeHeapProfile)
+                .isEqualTo(expectedHeapProfile);
     }
 
     @Test
@@ -321,7 +358,9 @@ public final class ConfigsTests {
                         + FILE_PROCESSING_DELAY_MS
                         + DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FLUSH_TIMEOUT_MS_DEFAULT
                         + MAX_PROFILING_TIME_BUFFER_MS;
-        assertThat(maxTimeStackSampling).isEqualTo(expectedStackSampling);
+        assertWithMessage("maxTimeStackSampling")
+                .that(maxTimeStackSampling)
+                .isEqualTo(expectedStackSampling);
     }
 
     @Test
@@ -335,7 +374,9 @@ public final class ConfigsTests {
                 DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_DURATION_MS_DEFAULT
                         + FILE_PROCESSING_DELAY_MS
                         + MAX_PROFILING_TIME_BUFFER_MS;
-        assertThat(maxTimeSystemTrace).isEqualTo(expectedSystemTrace);
+        assertWithMessage("maxTimeSystemTrace")
+                .that(maxTimeSystemTrace)
+                .isEqualTo(expectedSystemTrace);
     }
 
     @Test
@@ -380,7 +421,7 @@ public final class ConfigsTests {
                         ProfilingManager.PROFILING_TYPE_STACK_SAMPLING, params, PACKAGE_NAME);
 
         TraceConfig config = TraceConfig.parseFrom(configBytes);
-        assertThat(config).isNotNull();
+        assertWithMessage("config").that(config).isNotNull();
 
         boolean hasBinder =
                 config.getDataSourcesList().stream()
@@ -397,7 +438,7 @@ public final class ConfigsTests {
 
                                     return false;
                                 });
-        assertThat(hasBinder).isTrue();
+        assertWithMessage("hasBinder").that(hasBinder).isTrue();
     }
 
     @Test
@@ -414,7 +455,10 @@ public final class ConfigsTests {
                                     params,
                                     PACKAGE_NAME);
                         });
-        assertThat(e).hasMessageThat().contains("Invalid buffer fill policy");
+        assertWithMessage("exception")
+                .that(e)
+                .hasMessageThat()
+                .contains("Invalid buffer fill policy");
     }
 
     private void assertPackagesListDataSource(TraceConfig config) {
@@ -423,8 +467,11 @@ public final class ConfigsTests {
                         .filter(d -> d.getConfig().getName().equals("android.packages_list"))
                         .findFirst()
                         .orElse(null);
-        expect.that(dsPackagesList).isNotNull();
-        expect.that(dsPackagesList.getConfig().getPackagesListConfig().getPackageNameFilterList())
+        expect.withMessage("dsPackagesList").that(dsPackagesList).isNotNull();
+        expect.withMessage(
+                        "dsPackagesList.getConfig().getPackagesListConfig()"
+                                + ".getPackageNameFilterList()")
+                .that(dsPackagesList.getConfig().getPackagesListConfig().getPackageNameFilterList())
                 .contains(PACKAGE_NAME);
     }
 
@@ -447,7 +494,7 @@ public final class ConfigsTests {
                             () ->
                                     Configs.generateConfigForRequest(
                                             profilingType, null, PACKAGE_NAME));
-            assertThat(e).hasMessageThat().contains(expectedMessage);
+            assertWithMessage("exception").that(e).hasMessageThat().contains(expectedMessage);
         } finally {
             // Reset killswitch to false
             propertiesMap.put(property, "false");

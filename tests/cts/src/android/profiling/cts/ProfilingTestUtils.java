@@ -20,7 +20,7 @@ import static android.os.ProfilingResult.ERROR_NONE;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doNothing;
 
-import static com.google.common.truth.Truth.assertThat;
+import static com.google.common.truth.Truth.assertWithMessage;
 
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -355,20 +355,30 @@ public final class ProfilingTestUtils {
             ProfilingResult result,
             String expectedFileSuffix,
             int expectedTriggerType) {
-        assertThat(result).isNotNull();
-        expect.that(result.getErrorCode()).isEqualTo(ERROR_NONE);
-        expect.that(result.getResultFilePath()).isNotNull();
-        expect.that(result.getResultFilePath()).contains(expectedFileSuffix);
-        expect.that(result.getTriggerType()).isEqualTo(expectedTriggerType);
+        assertWithMessage("result").that(result).isNotNull();
+        expect.withMessage("result.getErrorCode()")
+                .that(result.getErrorCode())
+                .isEqualTo(ERROR_NONE);
+        expect.withMessage("result.getResultFilePath()")
+                .that(result.getResultFilePath())
+                .isNotNull();
+        expect.withMessage("result.getResultFilePath()")
+                .that(result.getResultFilePath())
+                .contains(expectedFileSuffix);
+        expect.withMessage("result.getTriggerType()")
+                .that(result.getTriggerType())
+                .isEqualTo(expectedTriggerType);
 
         if (ProfilingTrigger.isAnomalyTriggerType(expectedTriggerType)) {
             // Anomaly trigger types do not respect Profiling rate limiting, so the rate limiter
             // disabled message would not be relevant and is therefore not added.
-            expect.that(result.getErrorMessage()).isNull();
+            expect.withMessage("result.getErrorMessage()").that(result.getErrorMessage()).isNull();
         } else if (Flags.addRateLimiterDisabledToResult()) {
-            expect.that(result.getErrorMessage()).isNotNull();
+            expect.withMessage("result.getErrorMessage()")
+                    .that(result.getErrorMessage())
+                    .isNotNull();
         } else {
-            expect.that(result.getErrorMessage()).isNull();
+            expect.withMessage("result.getErrorMessage()").that(result.getErrorMessage()).isNull();
         }
     }
 
@@ -413,7 +423,7 @@ public final class ProfilingTestUtils {
      */
     public static void waitForCondition(
             BooleanSupplier condition, int timeoutMs, int frequencyMs, boolean failIfTimedOut) {
-        assertThat(frequencyMs).isNotEqualTo(0);
+        assertWithMessage("frequencyMs").that(frequencyMs).isNotEqualTo(0);
 
         int numIncrements = timeoutMs / frequencyMs;
         for (int i = 0; i < numIncrements; i++) {

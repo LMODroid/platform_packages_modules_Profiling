@@ -32,7 +32,7 @@ import static android.profiling.cts.ProfilingTestUtils.sleep;
 import static android.profiling.cts.ProfilingTestUtils.startSystemTriggeredTraceForTesting;
 import static android.profiling.cts.ProfilingTestUtils.waitForCondition;
 
-import static com.google.common.truth.Truth.assertThat;
+import static com.google.common.truth.Truth.assertWithMessage;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -1524,7 +1524,9 @@ public final class ProfilingFrameworkTests {
 
         // Await for up to the duration plus 10 seconds. Assert true to ensure exit was due to latch
         // counting down rather than timeout.
-        assertThat(latch.await(duration.toSeconds() + 10, TimeUnit.SECONDS)).isTrue();
+        assertWithMessage("latch.await()")
+                .that(latch.await(duration.toSeconds() + 10, TimeUnit.SECONDS))
+                .isTrue();
 
         // The latch counts down when collection is complete, but before a callback is necessarily
         // received, so wait for a bit.
@@ -1577,13 +1579,15 @@ public final class ProfilingFrameworkTests {
 
         // Await for up to the duration. Assert true to ensure exit was due to latch counting down
         // rather than timeout.
-        assertThat(latch.await(duration.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        assertWithMessage("latch.await()")
+                .that(latch.await(duration.toSeconds(), TimeUnit.SECONDS))
+                .isTrue();
 
         // Wait for post processing time just to confirm that no result is eventually received.
         sleep(WAIT_TIME_FOR_PROFILING_POST_PROCESSING_MS);
 
         // Confirm that no callback was received.
-        assertThat(callbackGeneral.mResult).isNull();
+        assertWithMessage("callbackGeneral.mResult").that(callbackGeneral.mResult).isNull();
     }
 
     /**
@@ -1628,14 +1632,14 @@ public final class ProfilingFrameworkTests {
 
         // Confirm that duration is 0 and that the latch is already counted down as the runnable
         // should have run prior to the method above finishing.
-        expect.that(duration).isEqualTo(Duration.ZERO);
-        expect.that(latch.getCount()).isEqualTo(0);
+        expect.withMessage("duration").that(duration).isEqualTo(Duration.ZERO);
+        expect.withMessage("latch.getCount()").that(latch.getCount()).isEqualTo(0);
 
         // Wait for post processing time just to confirm that no result is eventually received.
         sleep(WAIT_TIME_FOR_PROFILING_POST_PROCESSING_MS);
 
         // Confirm that no callback was received.
-        assertThat(callbackGeneral.mResult).isNull();
+        assertWithMessage("callbackGeneral.mResult").that(callbackGeneral.mResult).isNull();
     }
 
     /**
@@ -1894,17 +1898,23 @@ public final class ProfilingFrameworkTests {
         sleep(ONE_HUNDRED_MS);
 
         AnomalyProfilingManager anomalyProfilingManager = new AnomalyProfilingManager();
-        assertThat(anomalyProfilingManager).isNotNull();
+        assertWithMessage("anomalyProfilingManager").that(anomalyProfilingManager).isNotNull();
 
         // Check that the registered trigger is showing as registered to this process.
-        expect.that(
+        expect.withMessage(
+                        "anomalyProfilingManager.isTriggerRegistered( Binder.getCallingUid(),"
+                                + " REAL_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_ANOMALY)")
+                .that(
                         anomalyProfilingManager.isTriggerRegistered(
                                 Binder.getCallingUid(),
                                 REAL_PACKAGE_NAME,
                                 ProfilingTrigger.TRIGGER_TYPE_ANOMALY))
                 .isTrue();
 
-        expect.that(
+        expect.withMessage(
+                        "anomalyProfilingManager.isTriggerRegistered( Binder.getCallingUid(),"
+                                + " REAL_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_APP_COMPAT)")
+                .that(
                         anomalyProfilingManager.isTriggerRegistered(
                                 Binder.getCallingUid(),
                                 REAL_PACKAGE_NAME,
@@ -1912,7 +1922,10 @@ public final class ProfilingFrameworkTests {
                 .isTrue();
 
         // Check that another not-registered trigger is not showing as registered to this process.
-        expect.that(
+        expect.withMessage(
+                        "anomalyProfilingManager.isTriggerRegistered( Binder.getCallingUid(),"
+                            + " REAL_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN)")
+                .that(
                         anomalyProfilingManager.isTriggerRegistered(
                                 Binder.getCallingUid(),
                                 REAL_PACKAGE_NAME,
@@ -1972,7 +1985,7 @@ public final class ProfilingFrameworkTests {
 
         // Add an anomaly result callback
         AnomalyProfilingManager anomalyProfilingManager = new AnomalyProfilingManager();
-        assertThat(anomalyProfilingManager).isNotNull();
+        assertWithMessage("anomalyProfilingManager").that(anomalyProfilingManager).isNotNull();
         AnomalyCallback anomalyCallback = new AnomalyCallback();
         anomalyProfilingManager.registerCallback(anomalyCallback);
 
@@ -2031,7 +2044,7 @@ public final class ProfilingFrameworkTests {
 
         // Add an anomaly result callback.
         AnomalyProfilingManager anomalyProfilingManager = new AnomalyProfilingManager();
-        assertThat(anomalyProfilingManager).isNotNull();
+        assertWithMessage("anomalyProfilingManager").that(anomalyProfilingManager).isNotNull();
         AnomalyCallback anomalyCallback = new AnomalyCallback();
         anomalyProfilingManager.registerCallback(anomalyCallback);
 
@@ -2049,7 +2062,7 @@ public final class ProfilingFrameworkTests {
         sleep(WAIT_TIME_FOR_TRIGGERED_PROFILING_NO_RESULT);
 
         // Confirm that no result was received to the app callback.
-        expect.that(callbackGeneral.mResult).isNull();
+        expect.withMessage("callbackGeneral.mResult").that(callbackGeneral.mResult).isNull();
 
         // Confirm that anomaly results are as expected.
         confirmAnomalyResult(
@@ -2079,7 +2092,7 @@ public final class ProfilingFrameworkTests {
 
         // Add an anomaly result callback.
         AnomalyProfilingManager anomalyProfilingManager = new AnomalyProfilingManager();
-        assertThat(anomalyProfilingManager).isNotNull();
+        assertWithMessage("anomalyProfilingManager").that(anomalyProfilingManager).isNotNull();
         AnomalyCallback anomalyCallback = new AnomalyCallback();
         anomalyProfilingManager.registerCallback(anomalyCallback);
 
@@ -2097,7 +2110,7 @@ public final class ProfilingFrameworkTests {
         sleep(WAIT_TIME_FOR_TRIGGERED_PROFILING_NO_RESULT);
 
         // Confirm that no result was received to the app callback.
-        expect.that(callbackGeneral.mResult).isNull();
+        expect.withMessage("callbackGeneral.mResult").that(callbackGeneral.mResult).isNull();
 
         // Confirm that anomaly results are as expected.
         confirmAnomalyResult(
@@ -2137,7 +2150,7 @@ public final class ProfilingFrameworkTests {
 
         // Add an anomaly result callback.
         AnomalyProfilingManager anomalyProfilingManager = new AnomalyProfilingManager();
-        assertThat(anomalyProfilingManager).isNotNull();
+        assertWithMessage("anomalyProfilingManager").that(anomalyProfilingManager).isNotNull();
         AnomalyCallback anomalyCallback = new AnomalyCallback();
         anomalyProfilingManager.registerCallback(anomalyCallback);
 
@@ -2190,7 +2203,7 @@ public final class ProfilingFrameworkTests {
 
         // Add an anomaly result callback.
         AnomalyProfilingManager anomalyProfilingManager = new AnomalyProfilingManager();
-        assertThat(anomalyProfilingManager).isNotNull();
+        assertWithMessage("anomalyProfilingManager").that(anomalyProfilingManager).isNotNull();
         AnomalyCallback anomalyCallback = new AnomalyCallback();
         anomalyProfilingManager.registerCallback(anomalyCallback);
 
@@ -2242,7 +2255,7 @@ public final class ProfilingFrameworkTests {
 
         // Add an anomaly result callback.
         AnomalyProfilingManager anomalyProfilingManager = new AnomalyProfilingManager();
-        assertThat(anomalyProfilingManager).isNotNull();
+        assertWithMessage("anomalyProfilingManager").that(anomalyProfilingManager).isNotNull();
         AnomalyCallback anomalyCallback = new AnomalyCallback();
         anomalyProfilingManager.registerCallback(anomalyCallback);
 
@@ -2289,7 +2302,7 @@ public final class ProfilingFrameworkTests {
 
         // Add an anomaly result callback.
         AnomalyProfilingManager anomalyProfilingManager = new AnomalyProfilingManager();
-        assertThat(anomalyProfilingManager).isNotNull();
+        assertWithMessage("anomalyProfilingManager").that(anomalyProfilingManager).isNotNull();
         AnomalyCallback anomalyCallback = new AnomalyCallback();
         anomalyProfilingManager.registerCallback(anomalyCallback);
 
@@ -2307,7 +2320,7 @@ public final class ProfilingFrameworkTests {
         sleep(WAIT_TIME_FOR_TRIGGERED_PROFILING_NO_RESULT);
 
         // Confirm that no result was received to the app callback.
-        expect.that(callbackGeneral.mResult).isNull();
+        expect.withMessage("callbackGeneral.mResult").that(callbackGeneral.mResult).isNull();
 
         // Confirm that anomaly results are as expected.
         confirmAnomalyResult(
@@ -2348,7 +2361,7 @@ public final class ProfilingFrameworkTests {
 
         // Add an anomaly result callback.
         AnomalyProfilingManager anomalyProfilingManager = new AnomalyProfilingManager();
-        assertThat(anomalyProfilingManager).isNotNull();
+        assertWithMessage("anomalyProfilingManager").that(anomalyProfilingManager).isNotNull();
         AnomalyCallback anomalyCallback = new AnomalyCallback();
         anomalyProfilingManager.registerCallback(anomalyCallback);
 
@@ -2366,7 +2379,7 @@ public final class ProfilingFrameworkTests {
         sleep(WAIT_TIME_FOR_TRIGGERED_PROFILING_NO_RESULT);
 
         // Confirm that no result was received to the app callback.
-        expect.that(callbackGeneral.mResult).isNull();
+        expect.withMessage("callbackGeneral.mResult").that(callbackGeneral.mResult).isNull();
 
         // Confirm that anomaly results are as expected.
         confirmAnomalyResult(
@@ -2402,7 +2415,7 @@ public final class ProfilingFrameworkTests {
 
         // Add an anomaly result callback.
         AnomalyProfilingManager anomalyProfilingManager = new AnomalyProfilingManager();
-        assertThat(anomalyProfilingManager).isNotNull();
+        assertWithMessage("anomalyProfilingManager").that(anomalyProfilingManager).isNotNull();
         AnomalyCallback anomalyCallback = new AnomalyCallback();
         anomalyProfilingManager.registerCallback(anomalyCallback);
 
@@ -2420,7 +2433,7 @@ public final class ProfilingFrameworkTests {
         sleep(WAIT_TIME_FOR_TRIGGERED_PROFILING_NO_RESULT);
 
         // Confirm that no result was received to the app callback.
-        expect.that(callbackGeneral.mResult).isNull();
+        expect.withMessage("callbackGeneral.mResult").that(callbackGeneral.mResult).isNull();
 
         // Confirm that anomaly results are as expected.
         confirmAnomalyResult(
@@ -2478,11 +2491,22 @@ public final class ProfilingFrameworkTests {
     @RequiresFlagsDisabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testIsAnomalyTriggerType_flagOff() {
         // When the flag is off, no trigger type should be returned as anomaly type.
-        assertThat(ProfilingTrigger.isAnomalyTriggerType(ProfilingTrigger.TRIGGER_TYPE_ANOMALY))
+        assertWithMessage(
+                        "ProfilingTrigger.isAnomalyTriggerType(ProfilingTrigger."
+                                + "TRIGGER_TYPE_ANOMALY)")
+                .that(ProfilingTrigger.isAnomalyTriggerType(ProfilingTrigger.TRIGGER_TYPE_ANOMALY))
                 .isFalse();
-        assertThat(ProfilingTrigger.isAnomalyTriggerType(ProfilingTrigger.TRIGGER_TYPE_APP_COMPAT))
+        assertWithMessage(
+                        "ProfilingTrigger.isAnomalyTriggerType(ProfilingTrigger."
+                                + "TRIGGER_TYPE_APP_COMPAT)")
+                .that(
+                        ProfilingTrigger.isAnomalyTriggerType(
+                                ProfilingTrigger.TRIGGER_TYPE_APP_COMPAT))
                 .isFalse();
-        assertThat(ProfilingTrigger.isAnomalyTriggerType(ProfilingTrigger.TRIGGER_TYPE_ANR))
+        assertWithMessage(
+                        "ProfilingTrigger.isAnomalyTriggerType(ProfilingTrigger."
+                                + "TRIGGER_TYPE_ANR)")
+                .that(ProfilingTrigger.isAnomalyTriggerType(ProfilingTrigger.TRIGGER_TYPE_ANR))
                 .isFalse();
     }
 
@@ -2490,13 +2514,24 @@ public final class ProfilingFrameworkTests {
     @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testIsAnomalyTriggerType() {
         // With the flag on, ANOMALY and APP_COMPAT should be identified as anomaly type.
-        assertThat(ProfilingTrigger.isAnomalyTriggerType(ProfilingTrigger.TRIGGER_TYPE_ANOMALY))
+        assertWithMessage(
+                        "ProfilingTrigger.isAnomalyTriggerType(ProfilingTrigger."
+                                + "TRIGGER_TYPE_ANOMALY)")
+                .that(ProfilingTrigger.isAnomalyTriggerType(ProfilingTrigger.TRIGGER_TYPE_ANOMALY))
                 .isTrue();
-        assertThat(ProfilingTrigger.isAnomalyTriggerType(ProfilingTrigger.TRIGGER_TYPE_APP_COMPAT))
+        assertWithMessage(
+                        "ProfilingTrigger.isAnomalyTriggerType(ProfilingTrigger."
+                                + "TRIGGER_TYPE_APP_COMPAT)")
+                .that(
+                        ProfilingTrigger.isAnomalyTriggerType(
+                                ProfilingTrigger.TRIGGER_TYPE_APP_COMPAT))
                 .isTrue();
 
         // APP_FULLY_DRAWN is not anomaly trigger type.
-        assertThat(
+        assertWithMessage(
+                        "ProfilingTrigger.isAnomalyTriggerType("
+                                + " ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN)")
+                .that(
                         ProfilingTrigger.isAnomalyTriggerType(
                                 ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN))
                 .isFalse();
@@ -2543,12 +2578,12 @@ public final class ProfilingFrameworkTests {
                 ONE_SECOND_MS, true /* failIfTimedOut */);
 
         // Confirm that old files were deleted.
-        expect.that(oldFile1.exists()).isFalse();
-        expect.that(oldFile2.exists()).isFalse();
+        expect.withMessage("oldFile1.exists()").that(oldFile1.exists()).isFalse();
+        expect.withMessage("oldFile2.exists()").that(oldFile2.exists()).isFalse();
 
         // Confirm that the not too old files remained.
-        expect.that(newFile1.exists()).isTrue();
-        expect.that(newFile2.exists()).isTrue();
+        expect.withMessage("newFile1.exists()").that(newFile1.exists()).isTrue();
+        expect.withMessage("newFile2.exists()").that(newFile2.exists()).isTrue();
 
         // Update newFile1 so that it's now old.
         assertTrue(newFile2.setLastModified(System.currentTimeMillis() - DAY_IN_MS * 10));
@@ -2561,8 +2596,8 @@ public final class ProfilingFrameworkTests {
         sleep(ONE_SECOND_MS);
 
         // Confirm that the no files were deleted.
-        expect.that(newFile1.exists()).isTrue();
-        expect.that(newFile2.exists()).isTrue();
+        expect.withMessage("newFile1.exists()").that(newFile1.exists()).isTrue();
+        expect.withMessage("newFile2.exists()").that(newFile2.exists()).isTrue();
     }
 
     @Test
@@ -2623,12 +2658,12 @@ public final class ProfilingFrameworkTests {
             ONE_SECOND_MS, true /* failIfTimedOut */);
 
         // Confirm that old files were deleted.
-        expect.that(oldFile1.exists()).isFalse();
-        expect.that(oldFile2.exists()).isFalse();
+        expect.withMessage("oldFile1.exists()").that(oldFile1.exists()).isFalse();
+        expect.withMessage("oldFile2.exists()").that(oldFile2.exists()).isFalse();
 
         // Confirm that the not too old files remained.
-        expect.that(newFile1.exists()).isTrue();
-        expect.that(newFile2.exists()).isTrue();
+        expect.withMessage("newFile1.exists()").that(newFile1.exists()).isTrue();
+        expect.withMessage("newFile2.exists()").that(newFile2.exists()).isTrue();
     }
 
     /** Disable the rate limiter and wait long enough for the update to be picked up. */
@@ -2691,15 +2726,25 @@ public final class ProfilingFrameworkTests {
     private void confirmAnomalyResult(
             AnomalyCallback callback, int status, UUID key, String tag, boolean fileNotNull) {
         assertNotNull(callback.mResult);
-        expect.that(callback.mResult.getErrorCode()).isEqualTo(status);
+        expect.withMessage("callback.mResult.getErrorCode()")
+                .that(callback.mResult.getErrorCode())
+                .isEqualTo(status);
         assertEquals(key, callback.mResult.getKey());
-        expect.that(callback.mResult.getTag()).isEqualTo(tag);
+        expect.withMessage("callback.mResult.getTag()")
+                .that(callback.mResult.getTag())
+                .isEqualTo(tag);
         if (fileNotNull) {
-            expect.that(callback.mResult.getResultFilePath()).isNotNull();
+            expect.withMessage("callback.mResult.getResultFilePath()")
+                    .that(callback.mResult.getResultFilePath())
+                    .isNotNull();
         } else {
-            expect.that(callback.mResult.getResultFilePath()).isNull();
+            expect.withMessage("callback.mResult.getResultFilePath()")
+                    .that(callback.mResult.getResultFilePath())
+                    .isNull();
         }
-        expect.that(callback.mResult.getUid()).isEqualTo(Binder.getCallingUid());
+        expect.withMessage("callback.mResult.getUid()")
+                .that(callback.mResult.getUid())
+                .isEqualTo(Binder.getCallingUid());
     }
 
     /**

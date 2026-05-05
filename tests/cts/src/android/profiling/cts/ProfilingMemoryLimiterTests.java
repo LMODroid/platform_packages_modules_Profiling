@@ -29,7 +29,7 @@ import static android.profiling.cts.ProfilingTestUtils.executeShellCmd;
 import static android.profiling.cts.ProfilingTestUtils.resetAllConfigs;
 import static android.profiling.cts.ProfilingTestUtils.sleep;
 
-import static com.google.common.truth.Truth.assertThat;
+import static com.google.common.truth.Truth.assertWithMessage;
 
 import static org.junit.Assert.fail;
 import static org.junit.Assume.assumeTrue;
@@ -159,25 +159,37 @@ public class ProfilingMemoryLimiterTests {
         }
 
         // Assert that exactly one intent was received.
-        assertThat(mResultReceiverFilter.getIntents().size()).isEqualTo(1);
+        assertWithMessage("mResultReceiverFilter.getIntents().size()")
+                .that(mResultReceiverFilter.getIntents().size())
+                .isEqualTo(1);
         Bundle extras = mResultReceiverFilter.getIntents().getFirst().getExtras();
-        assertThat(extras).isNotNull();
+        assertWithMessage("extras").that(extras).isNotNull();
 
         ProfilingResult result =
                 extras.getParcelable(REPLY_EXTRA_PROFILING_RESULT, ProfilingResult.class);
 
-        assertThat(result).isNotNull();
-        expect.that(result.getErrorCode()).isEqualTo(ProfilingResult.ERROR_NONE);
-        expect.that(result.getResultFilePath()).isNotNull();
-        expect.that(result.getResultFilePath()).contains(OUTPUT_FILE_JAVA_HEAP_DUMP_SUFFIX);
-        expect.that(result.getTriggerType()).isEqualTo(ProfilingTrigger.TRIGGER_TYPE_ANOMALY);
+        assertWithMessage("result").that(result).isNotNull();
+        expect.withMessage("result.getErrorCode()")
+                .that(result.getErrorCode())
+                .isEqualTo(ProfilingResult.ERROR_NONE);
+        expect.withMessage("result.getResultFilePath()")
+                .that(result.getResultFilePath())
+                .isNotNull();
+        expect.withMessage("result.getResultFilePath()")
+                .that(result.getResultFilePath())
+                .contains(OUTPUT_FILE_JAVA_HEAP_DUMP_SUFFIX);
+        expect.withMessage("result.getTriggerType()")
+                .that(result.getTriggerType())
+                .isEqualTo(ProfilingTrigger.TRIGGER_TYPE_ANOMALY);
         // Error message might be present, so we don't assert it is null.
 
         int fileValidationResult =
                 extras.getInt(REPLY_EXTRA_FILE_VALIDATION_RESULT, FILE_VALIDATION_RESULT_NONE);
         // Profiling caller test app receives the result file and validates it. Here we verify the
         // validation result code.
-        assertThat(fileValidationResult).isEqualTo(FILE_VALIDATION_RESULT_SUCCESS);
+        assertWithMessage("fileValidationResult")
+                .that(fileValidationResult)
+                .isEqualTo(FILE_VALIDATION_RESULT_SUCCESS);
     }
 
     /**

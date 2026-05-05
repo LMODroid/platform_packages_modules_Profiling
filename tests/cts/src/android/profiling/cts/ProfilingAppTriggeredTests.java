@@ -40,7 +40,7 @@ import static android.profiling.cts.ProfilingTestUtils.sleep;
 import static android.profiling.cts.ProfilingTestUtils.startSystemTriggeredTraceForTesting;
 import static android.profiling.cts.ProfilingTestUtils.waitForCondition;
 
-import static com.google.common.truth.Truth.assertThat;
+import static com.google.common.truth.Truth.assertWithMessage;
 
 import static org.junit.Assert.fail;
 import static org.junit.Assume.assumeTrue;
@@ -387,9 +387,11 @@ public class ProfilingAppTriggeredTests {
     private void assertProfilingResultAndFileValidation(
             ResultReceiverFilter resultReceiverFilter, int triggerType) {
         // Assert that exactly one intent was received.
-        assertThat(resultReceiverFilter.getIntents().size()).isEqualTo(1);
+        assertWithMessage("resultReceiverFilter.getIntents().size()")
+                .that(resultReceiverFilter.getIntents().size())
+                .isEqualTo(1);
         Bundle extras = resultReceiverFilter.getIntents().getFirst().getExtras();
-        assertThat(extras).isNotNull();
+        assertWithMessage("extras").that(extras).isNotNull();
 
         ProfilingResult result =
                 extras.getParcelable(REPLY_EXTRA_PROFILING_RESULT, ProfilingResult.class);
@@ -399,7 +401,9 @@ public class ProfilingAppTriggeredTests {
                 extras.getInt(REPLY_EXTRA_FILE_VALIDATION_RESULT, FILE_VALIDATION_RESULT_NONE);
         // Profiling caller test app receives the result file and validates it. Here we verify the
         // validation result code.
-        assertThat(fileValidationResult).isEqualTo(FILE_VALIDATION_RESULT_SUCCESS);
+        assertWithMessage("fileValidationResult")
+                .that(fileValidationResult)
+                .isEqualTo(FILE_VALIDATION_RESULT_SUCCESS);
     }
 
     /**

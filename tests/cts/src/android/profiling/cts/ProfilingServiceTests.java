@@ -24,7 +24,7 @@ import static android.profiling.cts.ProfilingTestUtils.sleep;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doNothing;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
 
-import static com.google.common.truth.Truth.assertThat;
+import static com.google.common.truth.Truth.assertWithMessage;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -350,10 +350,12 @@ public final class ProfilingServiceTests {
                 APP_PACKAGE_NAME);
 
         // Confirm callbacks was triggered for callback registered to this process.
-        expect.that(callback.mResultSent).isTrue();
+        expect.withMessage("callback.mResultSent").that(callback.mResultSent).isTrue();
 
         // Confirm callbacks was not triggered for callback registered to other process.
-        expect.that(mockProcessCallback.mResultSent).isFalse();
+        expect.withMessage("mockProcessCallback.mResultSent")
+                .that(mockProcessCallback.mResultSent)
+                .isFalse();
     }
 
     /** Test that multiple callbacks belonging to the requesting uid are all triggered. */
@@ -385,8 +387,8 @@ public final class ProfilingServiceTests {
                 APP_PACKAGE_NAME);
 
         // Confirm callbacks was triggered for callback registered to this process.
-        expect.that(callbackOne.mResultSent).isTrue();
-        expect.that(callbackTwo.mResultSent).isTrue();
+        expect.withMessage("callbackOne.mResultSent").that(callbackOne.mResultSent).isTrue();
+        expect.withMessage("callbackTwo.mResultSent").that(callbackTwo.mResultSent).isTrue();
     }
 
     /**
@@ -967,9 +969,15 @@ public final class ProfilingServiceTests {
         assertTrue(mRateLimiter.mDataLoaded.get());
 
         // Confirm records are still empty
-        expect.that(getRateLimiterPastRunsHour().getEntriesCopy().length).isEqualTo(0);
-        expect.that(getRateLimiterPastRunsDay().getEntriesCopy().length).isEqualTo(0);
-        expect.that(getRateLimiterPastRunsWeek().getEntriesCopy().length).isEqualTo(0);
+        expect.withMessage("getRateLimiterPastRunsHour().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsHour().getEntriesCopy().length)
+                .isEqualTo(0);
+        expect.withMessage("getRateLimiterPastRunsDay().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsDay().getEntriesCopy().length)
+                .isEqualTo(0);
+        expect.withMessage("getRateLimiterPastRunsWeek().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsWeek().getEntriesCopy().length)
+                .isEqualTo(0);
     }
 
     /**
@@ -1008,9 +1016,15 @@ public final class ProfilingServiceTests {
         assertTrue(mRateLimiter.mDataLoaded.get());
 
         // Confirm records are still empty
-        expect.that(getRateLimiterPastRunsHour().getEntriesCopy().length).isEqualTo(0);
-        expect.that(getRateLimiterPastRunsDay().getEntriesCopy().length).isEqualTo(0);
-        expect.that(getRateLimiterPastRunsWeek().getEntriesCopy().length).isEqualTo(0);
+        expect.withMessage("getRateLimiterPastRunsHour().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsHour().getEntriesCopy().length)
+                .isEqualTo(0);
+        expect.withMessage("getRateLimiterPastRunsDay().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsDay().getEntriesCopy().length)
+                .isEqualTo(0);
+        expect.withMessage("getRateLimiterPastRunsWeek().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsWeek().getEntriesCopy().length)
+                .isEqualTo(0);
     }
 
     /**
@@ -1053,14 +1067,23 @@ public final class ProfilingServiceTests {
         assertTrue(mRateLimiter.mDataLoaded.get());
 
         // Confirm fake records have been added
-        expect.that(getRateLimiterPastRunsHour().getEntriesCopy().length).isEqualTo(1);
-        expect.that(getRateLimiterPastRunsHour().getEntriesCopy()[0].mCost)
+        expect.withMessage("getRateLimiterPastRunsHour().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsHour().getEntriesCopy().length)
+                .isEqualTo(1);
+        expect.withMessage("getRateLimiterPastRunsHour().getEntriesCopy()[0].mCost")
+                .that(getRateLimiterPastRunsHour().getEntriesCopy()[0].mCost)
                 .isEqualTo(Integer.MAX_VALUE);
-        expect.that(getRateLimiterPastRunsDay().getEntriesCopy().length).isEqualTo(1);
-        expect.that(getRateLimiterPastRunsDay().getEntriesCopy()[0].mCost)
+        expect.withMessage("getRateLimiterPastRunsDay().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsDay().getEntriesCopy().length)
+                .isEqualTo(1);
+        expect.withMessage("getRateLimiterPastRunsDay().getEntriesCopy()[0].mCost")
+                .that(getRateLimiterPastRunsDay().getEntriesCopy()[0].mCost)
                 .isEqualTo(Integer.MAX_VALUE);
-        expect.that(getRateLimiterPastRunsWeek().getEntriesCopy().length).isEqualTo(1);
-        expect.that(getRateLimiterPastRunsWeek().getEntriesCopy()[0].mCost)
+        expect.withMessage("getRateLimiterPastRunsWeek().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsWeek().getEntriesCopy().length)
+                .isEqualTo(1);
+        expect.withMessage("getRateLimiterPastRunsWeek().getEntriesCopy()[0].mCost")
+                .that(getRateLimiterPastRunsWeek().getEntriesCopy()[0].mCost)
                 .isEqualTo(Integer.MAX_VALUE);
     }
 
@@ -1107,9 +1130,15 @@ public final class ProfilingServiceTests {
         assertFalse(mRateLimiter.mDataLoaded.get());
 
         // Confirm records are still empty
-        expect.that(getRateLimiterPastRunsHour().getEntriesCopy().length).isEqualTo(0);
-        expect.that(getRateLimiterPastRunsDay().getEntriesCopy().length).isEqualTo(0);
-        expect.that(getRateLimiterPastRunsWeek().getEntriesCopy().length).isEqualTo(0);
+        expect.withMessage("getRateLimiterPastRunsHour().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsHour().getEntriesCopy().length)
+                .isEqualTo(0);
+        expect.withMessage("getRateLimiterPastRunsDay().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsDay().getEntriesCopy().length)
+                .isEqualTo(0);
+        expect.withMessage("getRateLimiterPastRunsWeek().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsWeek().getEntriesCopy().length)
+                .isEqualTo(0);
     }
 
     /** Test that rate limiter check for request allows as expected. */
@@ -2137,8 +2166,12 @@ public final class ProfilingServiceTests {
 
         // Ensure that the triggers are still empty, that loaded was set to true, and that a delete
         // was not attempted as there was no file to delete.
-        expect.that(mProfilingService.mAppTriggers.getMap().size()).isEqualTo(0);
-        expect.that(mProfilingService.mAppTriggersLoaded).isTrue();
+        expect.withMessage("mProfilingService.mAppTriggers.getMap().size()")
+                .that(mProfilingService.mAppTriggers.getMap().size())
+                .isEqualTo(0);
+        expect.withMessage("mProfilingService.mAppTriggersLoaded")
+                .that(mProfilingService.mAppTriggersLoaded)
+                .isTrue();
         verify(mProfilingService, times(0)).deletePersistAppTriggersFile();
     }
 
@@ -2164,8 +2197,12 @@ public final class ProfilingServiceTests {
 
         // Ensure that the triggers are still empty, that loaded was set to true, and that a delete
         // was attempted as expected for the bad file state.
-        expect.that(mProfilingService.mAppTriggers.getMap().size()).isEqualTo(0);
-        expect.that(mProfilingService.mAppTriggersLoaded).isTrue();
+        expect.withMessage("mProfilingService.mAppTriggers.getMap().size()")
+                .that(mProfilingService.mAppTriggers.getMap().size())
+                .isEqualTo(0);
+        expect.withMessage("mProfilingService.mAppTriggersLoaded")
+                .that(mProfilingService.mAppTriggersLoaded)
+                .isTrue();
         verify(mProfilingService, times(1)).deletePersistAppTriggersFile();
     }
 
@@ -2193,8 +2230,12 @@ public final class ProfilingServiceTests {
 
         // Ensure that the triggers are still empty, that loaded was set to true, and that a delete
         // was attempted as expected for the bad file state.
-        expect.that(mProfilingService.mAppTriggers.getMap().size()).isEqualTo(0);
-        expect.that(mProfilingService.mAppTriggersLoaded).isTrue();
+        expect.withMessage("mProfilingService.mAppTriggers.getMap().size()")
+                .that(mProfilingService.mAppTriggers.getMap().size())
+                .isEqualTo(0);
+        expect.withMessage("mProfilingService.mAppTriggersLoaded")
+                .that(mProfilingService.mAppTriggersLoaded)
+                .isTrue();
         verify(mProfilingService, times(1)).deletePersistAppTriggersFile();
     }
 
@@ -2283,8 +2324,10 @@ public final class ProfilingServiceTests {
         mProfilingService.handleQueuedResults(FAKE_UID);
 
         // Confirm that the in progress result was deleted without triggering the callback
-        expect.that(mProfilingService.mQueuedTracingResults.contains(FAKE_UID)).isFalse();
-        expect.that(callback.mResultSent).isFalse();
+        expect.withMessage("mProfilingService.mQueuedTracingResults.contains(FAKE_UID)")
+                .that(mProfilingService.mQueuedTracingResults.contains(FAKE_UID))
+                .isFalse();
+        expect.withMessage("callback.mResultSent").that(callback.mResultSent).isFalse();
     }
 
     /**
@@ -2324,8 +2367,10 @@ public final class ProfilingServiceTests {
         mProfilingService.handleQueuedResults(FAKE_UID);
 
         // Confirm that the in progress result was deleted without triggering the callback
-        expect.that(mProfilingService.mQueuedTracingResults.contains(FAKE_UID)).isFalse();
-        expect.that(callback.mResultSent).isFalse();
+        expect.withMessage("mProfilingService.mQueuedTracingResults.contains(FAKE_UID)")
+                .that(mProfilingService.mQueuedTracingResults.contains(FAKE_UID))
+                .isFalse();
+        expect.withMessage("callback.mResultSent").that(callback.mResultSent).isFalse();
     }
 
     /**
@@ -2365,9 +2410,11 @@ public final class ProfilingServiceTests {
         // because we cannot copy from this context.
         verify(mProfilingService, times(1)).beginMoveFileToAppStorage(any());
         verify(mProfilingService, times(1)).processTracingSessionResultCallback(any(), eq(false));
-        expect.that(callback.mFileRequested).isTrue();
-        expect.that(callback.mResultSent).isTrue();
-        expect.that(callback.mStatus).isEqualTo(ProfilingResult.ERROR_FAILED_POST_PROCESSING);
+        expect.withMessage("callback.mFileRequested").that(callback.mFileRequested).isTrue();
+        expect.withMessage("callback.mResultSent").that(callback.mResultSent).isTrue();
+        expect.withMessage("callback.mStatus")
+                .that(callback.mStatus)
+                .isEqualTo(ProfilingResult.ERROR_FAILED_POST_PROCESSING);
     }
 
     /**
@@ -2452,8 +2499,10 @@ public final class ProfilingServiceTests {
         // Confirm that the correct path was called. Callback will be for failed post processing
         // because we cannot copy from this context.
         verify(mProfilingService, times(1)).handleRedactionRequiredResult(any());
-        expect.that(callback.mResultSent).isTrue();
-        expect.that(callback.mStatus).isEqualTo(ProfilingResult.ERROR_FAILED_POST_PROCESSING);
+        expect.withMessage("callback.mResultSent").that(callback.mResultSent).isTrue();
+        expect.withMessage("callback.mStatus")
+                .that(callback.mStatus)
+                .isEqualTo(ProfilingResult.ERROR_FAILED_POST_PROCESSING);
     }
 
     /** Test that a queued result for an unredacted trace follows the path to be redacted. */
@@ -2491,9 +2540,11 @@ public final class ProfilingServiceTests {
         // Confirm that the correct path was called.
         verify(mProfilingService, times(1)).beginMoveFileToAppStorage(any());
         verify(mProfilingService, times(1)).processTracingSessionResultCallback(any(), eq(false));
-        expect.that(callback.mFileRequested).isTrue();
-        expect.that(callback.mResultSent).isTrue();
-        expect.that(callback.mStatus).isEqualTo(ProfilingResult.ERROR_FAILED_POST_PROCESSING);
+        expect.withMessage("callback.mFileRequested").that(callback.mFileRequested).isTrue();
+        expect.withMessage("callback.mResultSent").that(callback.mResultSent).isTrue();
+        expect.withMessage("callback.mStatus")
+                .that(callback.mStatus)
+                .isEqualTo(ProfilingResult.ERROR_FAILED_POST_PROCESSING);
     }
 
     /**
@@ -2535,9 +2586,11 @@ public final class ProfilingServiceTests {
         // Confirm that the correct path was called.
         verify(mProfilingService, times(1)).beginMoveFileToAppStorage(any());
         verify(mProfilingService, times(1)).processTracingSessionResultCallback(any(), eq(false));
-        expect.that(callback.mFileRequested).isTrue();
-        expect.that(callback.mResultSent).isTrue();
-        expect.that(callback.mStatus).isEqualTo(ProfilingResult.ERROR_FAILED_POST_PROCESSING);
+        expect.withMessage("callback.mFileRequested").that(callback.mFileRequested).isTrue();
+        expect.withMessage("callback.mResultSent").that(callback.mResultSent).isTrue();
+        expect.withMessage("callback.mStatus")
+                .that(callback.mStatus)
+                .isEqualTo(ProfilingResult.ERROR_FAILED_POST_PROCESSING);
     }
 
     /**
@@ -2620,8 +2673,10 @@ public final class ProfilingServiceTests {
         // Advancement depends on flag.
         verify(mProfilingService, times(1))
                 .processTracingSessionResultCallback(any(), eq(!Flags.notifyResultDelivered()));
-        expect.that(callback.mResultSent).isTrue();
-        expect.that(callback.mStatus).isEqualTo(ProfilingResult.ERROR_UNKNOWN);
+        expect.withMessage("callback.mResultSent").that(callback.mResultSent).isTrue();
+        expect.withMessage("callback.mStatus")
+                .that(callback.mStatus)
+                .isEqualTo(ProfilingResult.ERROR_UNKNOWN);
     }
 
     /**
@@ -2659,8 +2714,10 @@ public final class ProfilingServiceTests {
 
         // Confirm that the correct path was called.
         verify(mProfilingService, times(1)).cleanupTracingSession(any());
-        expect.that(mProfilingService.mQueuedTracingResults.contains(FAKE_UID)).isFalse();
-        expect.that(callback.mResultSent).isFalse();
+        expect.withMessage("mProfilingService.mQueuedTracingResults.contains(FAKE_UID)")
+                .that(mProfilingService.mQueuedTracingResults.contains(FAKE_UID))
+                .isFalse();
+        expect.withMessage("callback.mResultSent").that(callback.mResultSent).isFalse();
     }
 
     /**
@@ -2741,8 +2798,8 @@ public final class ProfilingServiceTests {
         // Finally, confirm that the 1 tracked file is still present and that the 2 non-tracked
         // files were deleted.
         confirmNonEmptyFileExists(trackedFile);
-        expect.that(untrackedFile1.exists()).isFalse();
-        expect.that(untrackedFile2.exists()).isFalse();
+        expect.withMessage("untrackedFile1.exists()").that(untrackedFile1.exists()).isFalse();
+        expect.withMessage("untrackedFile2.exists()").that(untrackedFile2.exists()).isFalse();
     }
 
     @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingService lock.
@@ -2818,8 +2875,8 @@ public final class ProfilingServiceTests {
         confirmNonEmptyFileExists(trackedFile1);
         confirmNonEmptyFileExists(trackedFile2);
         confirmNonEmptyFileExists(trackedFile3);
-        expect.that(untrackedFile1.exists()).isFalse();
-        expect.that(untrackedFile2.exists()).isFalse();
+        expect.withMessage("untrackedFile1.exists()").that(untrackedFile1.exists()).isFalse();
+        expect.withMessage("untrackedFile2.exists()").that(untrackedFile2.exists()).isFalse();
     }
 
     /** Test that result callbacks are correctly cleaned up when new callbacks are added. */
@@ -3211,21 +3268,31 @@ public final class ProfilingServiceTests {
 
         // Verify that the new trigger was added, and that the previously present all and specific
         // triggers remain.
-        expect.that(mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID).size())
+        expect.withMessage("mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID).size()")
+                .that(mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID).size())
                 .isEqualTo(3);
-        expect.that(
+        expect.withMessage(
+                        "mProfilingService .mAppTriggers .get(APP_PACKAGE_NAME, FAKE_UID)"
+                                + " .contains(ProfilingTriggerData.TRIGGER_ALL)")
+                .that(
                         mProfilingService
                                 .mAppTriggers
                                 .get(APP_PACKAGE_NAME, FAKE_UID)
                                 .contains(ProfilingTriggerData.TRIGGER_ALL))
                 .isTrue();
-        expect.that(
+        expect.withMessage(
+                        "mProfilingService .mAppTriggers .get(APP_PACKAGE_NAME, FAKE_UID)"
+                                + " .contains(ProfilingTrigger.TRIGGER_TYPE_KILL_TASK_MANAGER)")
+                .that(
                         mProfilingService
                                 .mAppTriggers
                                 .get(APP_PACKAGE_NAME, FAKE_UID)
                                 .contains(ProfilingTrigger.TRIGGER_TYPE_KILL_TASK_MANAGER))
                 .isTrue();
-        expect.that(
+        expect.withMessage(
+                        "mProfilingService .mAppTriggers .get(APP_PACKAGE_NAME, FAKE_UID)"
+                                + " .contains(ProfilingTrigger.TRIGGER_TYPE_KILL_RECENTS)")
+                .that(
                         mProfilingService
                                 .mAppTriggers
                                 .get(APP_PACKAGE_NAME, FAKE_UID)
@@ -3293,7 +3360,9 @@ public final class ProfilingServiceTests {
     public void testStartSystemTriggeredTrace_debugPackageName() {
         // First, clear any existing triggers.
         mProfilingService.mAppTriggers.getMap().clear();
-        assertThat(mProfilingService.mAppTriggers.getMap()).isEmpty();
+        assertWithMessage("mProfilingService.mAppTriggers.getMap()")
+                .that(mProfilingService.mAppTriggers.getMap())
+                .isEmpty();
 
         // Set the debug package name directly.
         mProfilingService.handleDebugPackageChangeLocked(APP_PACKAGE_NAME);
@@ -3308,7 +3377,9 @@ public final class ProfilingServiceTests {
     public void testStartSystemTriggeredTrace_nullDebugPackageName() {
         // First, clear any existing triggers.
         mProfilingService.mAppTriggers.getMap().clear();
-        assertThat(mProfilingService.mAppTriggers.getMap()).isEmpty();
+        assertWithMessage("mProfilingService.mAppTriggers.getMap()")
+                .that(mProfilingService.mAppTriggers.getMap())
+                .isEmpty();
 
         // Set the null debug package name directly.
         mProfilingService.handleDebugPackageChangeLocked(/* newDebugPackageName */ null);
@@ -3323,7 +3394,9 @@ public final class ProfilingServiceTests {
     public void testStartSystemTriggeredTrace_OnlyNonTraceTriggers_NotStarted() {
         // First, clear any existing triggers.
         mProfilingService.mAppTriggers.getMap().clear();
-        assertThat(mProfilingService.mAppTriggers.getMap()).isEmpty();
+        assertWithMessage("mProfilingService.mAppTriggers.getMap()")
+                .that(mProfilingService.mAppTriggers.getMap())
+                .isEmpty();
 
         // Add a trigger that does NOT use background system trace (e.g., OOM).
         ProfilingTriggerData triggerData =
@@ -3355,7 +3428,9 @@ public final class ProfilingServiceTests {
     public void testStartSystemTriggeredTrace_MixedTriggers_Started() {
         // First, clear any existing triggers.
         mProfilingService.mAppTriggers.getMap().clear();
-        assertThat(mProfilingService.mAppTriggers.getMap()).isEmpty();
+        assertWithMessage("mProfilingService.mAppTriggers.getMap()")
+                .that(mProfilingService.mAppTriggers.getMap())
+                .isEmpty();
 
         // Add a trigger that does NOT use background system trace (e.g., OOM).
         ProfilingTriggerData triggerData1 =
@@ -3392,8 +3467,10 @@ public final class ProfilingServiceTests {
                                         FAKE_UID,
                                         APP_PACKAGE_NAME,
                                         ProfilingTrigger.TRIGGER_TYPE_ANOMALY));
-        assertThat(throwable).isNotNull();
-        assertThat(throwable.getMessage()).isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
+        assertWithMessage("throwable").that(throwable).isNotNull();
+        assertWithMessage("throwable.getMessage()")
+                .that(throwable.getMessage())
+                .isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
 
         throwable =
                 assertThrows(
@@ -3403,8 +3480,10 @@ public final class ProfilingServiceTests {
                                         FAKE_UID,
                                         APP_PACKAGE_NAME,
                                         ProfilingTrigger.TRIGGER_TYPE_APP_COMPAT));
-        assertThat(throwable).isNotNull();
-        assertThat(throwable.getMessage()).isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
+        assertWithMessage("throwable").that(throwable).isNotNull();
+        assertWithMessage("throwable.getMessage()")
+                .that(throwable.getMessage())
+                .isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
     }
 
     @Test
@@ -3414,8 +3493,10 @@ public final class ProfilingServiceTests {
                 assertThrows(
                         SecurityException.class,
                         () -> mProfilingService.registerAnomalyCallback(null));
-        assertThat(throwable).isNotNull();
-        assertThat(throwable.getMessage()).isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
+        assertWithMessage("throwable").that(throwable).isNotNull();
+        assertWithMessage("throwable.getMessage()")
+                .that(throwable.getMessage())
+                .isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
     }
 
     @Test
@@ -3433,8 +3514,10 @@ public final class ProfilingServiceTests {
                                         ProfilingTrigger.TRIGGER_TYPE_ANOMALY,
                                         null,
                                         "filename"));
-        assertThat(throwable).isNotNull();
-        assertThat(throwable.getMessage()).isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
+        assertWithMessage("throwable").that(throwable).isNotNull();
+        assertWithMessage("throwable.getMessage()")
+                .that(throwable.getMessage())
+                .isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
 
         throwable =
                 assertThrows(
@@ -3448,8 +3531,10 @@ public final class ProfilingServiceTests {
                                         ProfilingTrigger.TRIGGER_TYPE_APP_COMPAT,
                                         null,
                                         "filename"));
-        assertThat(throwable).isNotNull();
-        assertThat(throwable.getMessage()).isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
+        assertWithMessage("throwable").that(throwable).isNotNull();
+        assertWithMessage("throwable.getMessage()")
+                .that(throwable.getMessage())
+                .isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
     }
 
     /**
@@ -3482,11 +3567,13 @@ public final class ProfilingServiceTests {
 
         // Verify that the session was added to the queue and has a non-zero start time.
         List<TracingSession> queuedSessions = mProfilingService.mQueuedTracingResults.get(FAKE_UID);
-        assertThat(queuedSessions).isNotNull();
-        assertThat(queuedSessions).hasSize(1);
+        assertWithMessage("queuedSessions").that(queuedSessions).isNotNull();
+        assertWithMessage("queuedSessions").that(queuedSessions).hasSize(1);
         TracingSession session = queuedSessions.get(0);
-        expect.that(session.getProfilingStartTimeMs()).isAtLeast(1L);
-        expect.that(session.getFileName()).isEqualTo(fileName);
+        expect.withMessage("session.getProfilingStartTimeMs()")
+                .that(session.getProfilingStartTimeMs())
+                .isAtLeast(1L);
+        expect.withMessage("session.getFileName()").that(session.getFileName()).isEqualTo(fileName);
     }
 
     @Test
@@ -3506,8 +3593,10 @@ public final class ProfilingServiceTests {
                                         true,
                                         null,
                                         null));
-        assertThat(throwable).isNotNull();
-        assertThat(throwable.getMessage()).isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
+        assertWithMessage("throwable").that(throwable).isNotNull();
+        assertWithMessage("throwable.getMessage()")
+                .that(throwable.getMessage())
+                .isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
 
         throwable =
                 assertThrows(
@@ -3523,8 +3612,10 @@ public final class ProfilingServiceTests {
                                         true,
                                         null,
                                         null));
-        assertThat(throwable).isNotNull();
-        assertThat(throwable.getMessage()).isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
+        assertWithMessage("throwable").that(throwable).isNotNull();
+        assertWithMessage("throwable.getMessage()")
+                .that(throwable.getMessage())
+                .isEqualTo(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION);
     }
 
     /**
@@ -3693,10 +3784,14 @@ public final class ProfilingServiceTests {
 
                 JSONObject region = regions.getJSONObject(0);
                 JSONObject targetFocus = region.getJSONObject(PerfettoMetadata.TARGET_FOCUS_KEY);
-                expect.that(FAKE_UID).isEqualTo(targetFocus.getInt(PerfettoMetadata.UID_KEY));
-                expect.that(APP_PACKAGE_NAME)
+                expect.withMessage("FAKE_UID")
+                        .that(FAKE_UID)
+                        .isEqualTo(targetFocus.getInt(PerfettoMetadata.UID_KEY));
+                expect.withMessage("APP_PACKAGE_NAME")
+                        .that(APP_PACKAGE_NAME)
                         .isEqualTo(targetFocus.getString(PerfettoMetadata.PACKAGE_NAME_KEY));
-                expect.that("memory_limit")
+                expect.withMessage("\"memory_limit\"")
+                        .that("memory_limit")
                         .isEqualTo(region.getString(PerfettoMetadata.HIGHLIGHT_REASON_KEY));
                 assertNotNull(region.getJSONObject(PerfettoMetadata.ANOMALY_DETAILS_KEY));
             }
@@ -3772,29 +3867,59 @@ public final class ProfilingServiceTests {
             RateLimiterBase.CollectionEntry[] collectionTwo) {
         assertEquals(collectionOne.length, collectionTwo.length);
         for (int i = 0; i < collectionOne.length; i++) {
-            expect.that(collectionOne[i].mUid).isEqualTo(collectionTwo[i].mUid);
-            expect.that(collectionOne[i].mCost).isEqualTo(collectionTwo[i].mCost);
-            expect.that(collectionOne[i].mTimestamp).isEqualTo(collectionTwo[i].mTimestamp);
+            expect.withMessage("collectionOne[i].mUid")
+                    .that(collectionOne[i].mUid)
+                    .isEqualTo(collectionTwo[i].mUid);
+            expect.withMessage("collectionOne[i].mCost")
+                    .that(collectionOne[i].mCost)
+                    .isEqualTo(collectionTwo[i].mCost);
+            expect.withMessage("collectionOne[i].mTimestamp")
+                    .that(collectionOne[i].mTimestamp)
+                    .isEqualTo(collectionTwo[i].mTimestamp);
         }
     }
 
     // LINT.IfChange(equals)
     private void confirmTracingSessionsEqual(TracingSession s1, TracingSession s2) {
-        expect.that(s1.getProfilingType()).isEqualTo(s2.getProfilingType());
-        expect.that(s1.getUid()).isEqualTo(s2.getUid());
-        expect.that(s1.getPackageName()).isEqualTo(s2.getPackageName());
-        expect.that(s1.getTag()).isEqualTo(s2.getTag());
-        expect.that(s1.getKeyMostSigBits()).isEqualTo(s2.getKeyMostSigBits());
-        expect.that(s1.getKeyLeastSigBits()).isEqualTo(s2.getKeyLeastSigBits());
-        expect.that(s1.getFileName()).isEqualTo(s2.getFileName());
-        expect.that(s1.getRedactedFileName()).isEqualTo(s2.getRedactedFileName());
-        expect.that(s1.getState().getValue()).isEqualTo(s2.getState().getValue());
-        expect.that(s1.getRetryCount()).isEqualTo(s2.getRetryCount());
-        expect.that(s1.getErrorMessage()).isEqualTo(s2.getErrorMessage());
-        expect.that(s1.getErrorStatus()).isEqualTo(s2.getErrorStatus());
-        expect.that(s1.getTriggerType()).isEqualTo(s2.getTriggerType());
-        expect.that(s1.getProfilingStartTimeMs()).isEqualTo(s2.getProfilingStartTimeMs());
-        expect.that(s1.getProfilingRequestTimeMs()).isEqualTo(s2.getProfilingRequestTimeMs());
+        expect.withMessage("s1.getProfilingType()")
+                .that(s1.getProfilingType())
+                .isEqualTo(s2.getProfilingType());
+        expect.withMessage("s1.getUid()").that(s1.getUid()).isEqualTo(s2.getUid());
+        expect.withMessage("s1.getPackageName()")
+                .that(s1.getPackageName())
+                .isEqualTo(s2.getPackageName());
+        expect.withMessage("s1.getTag()").that(s1.getTag()).isEqualTo(s2.getTag());
+        expect.withMessage("s1.getKeyMostSigBits()")
+                .that(s1.getKeyMostSigBits())
+                .isEqualTo(s2.getKeyMostSigBits());
+        expect.withMessage("s1.getKeyLeastSigBits()")
+                .that(s1.getKeyLeastSigBits())
+                .isEqualTo(s2.getKeyLeastSigBits());
+        expect.withMessage("s1.getFileName()").that(s1.getFileName()).isEqualTo(s2.getFileName());
+        expect.withMessage("s1.getRedactedFileName()")
+                .that(s1.getRedactedFileName())
+                .isEqualTo(s2.getRedactedFileName());
+        expect.withMessage("s1.getState().getValue()")
+                .that(s1.getState().getValue())
+                .isEqualTo(s2.getState().getValue());
+        expect.withMessage("s1.getRetryCount()")
+                .that(s1.getRetryCount())
+                .isEqualTo(s2.getRetryCount());
+        expect.withMessage("s1.getErrorMessage()")
+                .that(s1.getErrorMessage())
+                .isEqualTo(s2.getErrorMessage());
+        expect.withMessage("s1.getErrorStatus()")
+                .that(s1.getErrorStatus())
+                .isEqualTo(s2.getErrorStatus());
+        expect.withMessage("s1.getTriggerType()")
+                .that(s1.getTriggerType())
+                .isEqualTo(s2.getTriggerType());
+        expect.withMessage("s1.getProfilingStartTimeMs()")
+                .that(s1.getProfilingStartTimeMs())
+                .isEqualTo(s2.getProfilingStartTimeMs());
+        expect.withMessage("s1.getProfilingRequestTimeMs()")
+                .that(s1.getProfilingRequestTimeMs())
+                .isEqualTo(s2.getProfilingRequestTimeMs());
     }
 
     // LINT.ThenChange(/service/proto/android/os/queue.proto:proto)
@@ -3812,11 +3937,19 @@ public final class ProfilingServiceTests {
     }
 
     private void confirmProfilingTriggerEquals(ProfilingTriggerData t1, ProfilingTriggerData t2) {
-        expect.that(t1.getUid()).isEqualTo(t2.getUid());
-        expect.that(t1.getPackageName()).isEqualTo(t2.getPackageName());
-        expect.that(t1.getTriggerType()).isEqualTo(t2.getTriggerType());
-        expect.that(t1.getRateLimitingPeriodHours()).isEqualTo(t2.getRateLimitingPeriodHours());
-        expect.that(t1.getLastTriggeredTimeMs()).isEqualTo(t2.getLastTriggeredTimeMs());
+        expect.withMessage("t1.getUid()").that(t1.getUid()).isEqualTo(t2.getUid());
+        expect.withMessage("t1.getPackageName()")
+                .that(t1.getPackageName())
+                .isEqualTo(t2.getPackageName());
+        expect.withMessage("t1.getTriggerType()")
+                .that(t1.getTriggerType())
+                .isEqualTo(t2.getTriggerType());
+        expect.withMessage("t1.getRateLimitingPeriodHours()")
+                .that(t1.getRateLimitingPeriodHours())
+                .isEqualTo(t2.getRateLimitingPeriodHours());
+        expect.withMessage("t1.getLastTriggeredTimeMs()")
+                .that(t1.getLastTriggeredTimeMs())
+                .isEqualTo(t2.getLastTriggeredTimeMs());
     }
 
     // LINT.ThenChange(/service/proto/android/os/trigger.proto:proto)
@@ -3830,16 +3963,20 @@ public final class ProfilingServiceTests {
             int status,
             String tag,
             boolean errorExpected) {
-        expect.that(callback.mResultFile).isEqualTo(resultFile);
-        expect.that(callback.mKeyMostSigBits).isEqualTo(keyMostSigBits);
-        expect.that(callback.mKeyLeastSigBits).isEqualTo(keyLeastSigBits);
-        expect.that(callback.mStatus).isEqualTo(status);
-        expect.that(callback.mTag).isEqualTo(tag);
+        expect.withMessage("callback.mResultFile").that(callback.mResultFile).isEqualTo(resultFile);
+        expect.withMessage("callback.mKeyMostSigBits")
+                .that(callback.mKeyMostSigBits)
+                .isEqualTo(keyMostSigBits);
+        expect.withMessage("callback.mKeyLeastSigBits")
+                .that(callback.mKeyLeastSigBits)
+                .isEqualTo(keyLeastSigBits);
+        expect.withMessage("callback.mStatus").that(callback.mStatus).isEqualTo(status);
+        expect.withMessage("callback.mTag").that(callback.mTag).isEqualTo(tag);
 
         if (errorExpected) {
-            expect.that(callback.mError).isNotNull();
+            expect.withMessage("callback.mError").that(callback.mError).isNotNull();
         } else {
-            expect.that(callback.mError).isNull();
+            expect.withMessage("callback.mError").that(callback.mError).isNull();
         }
     }
 
@@ -4006,12 +4143,18 @@ public final class ProfilingServiceTests {
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_OOM, null, null);
 
         // Verify session in active sessions.
-        assertThat(mProfilingService.mActiveTracingSessions.size()).isEqualTo(1);
+        assertWithMessage("mProfilingService.mActiveTracingSessions.size()")
+                .that(mProfilingService.mActiveTracingSessions.size())
+                .isEqualTo(1);
         TracingSession session = mProfilingService.mActiveTracingSessions.valueAt(0);
 
         // Verify key is not 0L.
-        expect.that(session.getKeyMostSigBits()).isNotEqualTo(0L);
-        expect.that(session.getKeyLeastSigBits()).isNotEqualTo(0L);
+        expect.withMessage("session.getKeyMostSigBits()")
+                .that(session.getKeyMostSigBits())
+                .isNotEqualTo(0L);
+        expect.withMessage("session.getKeyLeastSigBits()")
+                .that(session.getKeyLeastSigBits())
+                .isNotEqualTo(0L);
     }
 
     private RateLimiter.EntryGroupWrapper getRateLimiterPastRunsHour() {
