@@ -3598,26 +3598,29 @@ public class ProfilingService extends IProfilingService.Stub {
 
     /** Run through all queued sessions and clean up the ones that are too old. */
     private void maybeCleanupQueue() {
-        List<TracingSession> sessionsToRemove = new ArrayList();
-        // Iterate in reverse so we can remove the index if empty.
-        for (int i = mQueuedTracingResults.size() - 1; i >= 0; i--) {
-            List<TracingSession> sessions = mQueuedTracingResults.valueAt(i);
-            if (sessions != null && !sessions.isEmpty()) {
-                sessionsToRemove.clear();
-                for (int j = 0; j < sessions.size(); j++) {
-                    TracingSession session = sessions.get(j);
-                    if (session.getProfilingStartTimeMs() + QUEUED_RESULT_MAX_RETAINED_DURATION_MS
-                            < System.currentTimeMillis()) {
-                        cleanupTracingSession(session);
-                        sessionsToRemove.add(session);
+        synchronized (mLock) {
+            List<TracingSession> sessionsToRemove = new ArrayList();
+            // Iterate in reverse so we can remove the index if empty.
+            for (int i = mQueuedTracingResults.size() - 1; i >= 0; i--) {
+                List<TracingSession> sessions = mQueuedTracingResults.valueAt(i);
+                if (sessions != null && !sessions.isEmpty()) {
+                    sessionsToRemove.clear();
+                    for (int j = 0; j < sessions.size(); j++) {
+                        TracingSession session = sessions.get(j);
+                        if (session.getProfilingStartTimeMs()
+                                        + QUEUED_RESULT_MAX_RETAINED_DURATION_MS
+                                < System.currentTimeMillis()) {
+                            cleanupTracingSession(session);
+                            sessionsToRemove.add(session);
+                        }
                     }
-                }
-                sessions.removeAll(sessionsToRemove);
-                if (sessions.isEmpty()) {
+                    sessions.removeAll(sessionsToRemove);
+                    if (sessions.isEmpty()) {
+                        mQueuedTracingResults.removeAt(i);
+                    }
+                } else {
                     mQueuedTracingResults.removeAt(i);
                 }
-            } else {
-                mQueuedTracingResults.removeAt(i);
             }
         }
     }
