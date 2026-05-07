@@ -18,15 +18,21 @@ package android.profiling.cts;
 
 import static android.os.ProfilingResult.ERROR_NONE;
 
+import static com.android.dx.mockito.inline.extended.ExtendedMockito.doNothing;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.junit.Assert.fail;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 
 import android.os.Bundle;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
 import android.os.profiling.DeviceConfigHelper;
 import android.os.profiling.Flags;
+import android.os.profiling.ProfilingStatsLog;
 
 import com.android.compatibility.common.util.SystemUtil;
 
@@ -420,5 +426,55 @@ public final class ProfilingTestUtils {
         if (failIfTimedOut && !condition.getAsBoolean()) {
             fail("Test timed out waiting for condition to be met.");
         }
+    }
+
+    /**
+     * Mocks {@link ProfilingStatsLog#write} to do nothing for all common signatures.
+     *
+     * <p><b>Note:</b> The calling test class MUST initialize static mocking for {@link
+     * ProfilingStatsLog} via {@link com.android.modules.utils.testing.ExtendedMockitoRule} prior to
+     * invoking this helper.
+     */
+    public static void mockProfilingStatsLog() {
+        doNothing().when(() -> ProfilingStatsLog.write(anyInt(), anyInt()));
+        doNothing().when(() -> ProfilingStatsLog.write(anyInt(), anyInt(), anyInt()));
+        doNothing().when(() -> ProfilingStatsLog.write(anyInt(), anyInt(), anyInt(), anyBoolean()));
+        doNothing().when(() -> ProfilingStatsLog.write(anyInt(), anyInt(), anyInt(), anyInt()));
+        doNothing()
+                .when(
+                        () ->
+                                ProfilingStatsLog.write(
+                                        anyInt(), anyInt(), anyInt(), anyInt(), anyInt()));
+        doNothing()
+                .when(
+                        () ->
+                                ProfilingStatsLog.write(
+                                        anyInt(),
+                                        anyInt(),
+                                        anyInt(),
+                                        anyBoolean(),
+                                        anyInt(),
+                                        anyBoolean()));
+        doNothing()
+                .when(
+                        () ->
+                                ProfilingStatsLog.write(
+                                        anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+                                        anyLong()));
+        doNothing()
+                .when(
+                        () ->
+                                ProfilingStatsLog.write(
+                                        anyInt(),
+                                        anyInt(),
+                                        anyBoolean(),
+                                        anyInt(),
+                                        anyLong(),
+                                        anyInt(),
+                                        anyInt(),
+                                        anyInt(),
+                                        anyInt(),
+                                        anyInt(),
+                                        anyBoolean()));
     }
 }

@@ -38,7 +38,6 @@ import static android.os.profiling.LoggingHelper.TRIGGER_CALLBACK_STATUS_SUCCESS
 import static android.os.profiling.LoggingHelper.TRIGGER_STATUS_FULFILLED;
 import static android.os.profiling.LoggingHelper.TRIGGER_STATUS_RATE_LIMIT_APP;
 
-import static com.android.dx.mockito.inline.extended.ExtendedMockito.doNothing;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
 
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -91,31 +90,7 @@ public class LoggingHelperTests {
 
     @Before
     public void setUp() {
-        // Ensure ProfilingStatsLog.write does nothing when called.
-        doNothing().when(() -> ProfilingStatsLog.write(anyInt(), anyInt()));
-        doNothing().when(() -> ProfilingStatsLog.write(anyInt(), anyInt(), anyInt(), anyBoolean()));
-        doNothing().when(() -> ProfilingStatsLog.write(anyInt(), anyInt(), anyInt(), anyInt()));
-        doNothing()
-                .when(
-                        () ->
-                                ProfilingStatsLog.write(
-                                        anyInt(), anyInt(), anyInt(), anyInt(), anyInt()));
-        doNothing()
-                .when(
-                        () ->
-                                ProfilingStatsLog.write(
-                                        anyInt(),
-                                        anyInt(),
-                                        anyInt(),
-                                        anyBoolean(),
-                                        anyInt(),
-                                        anyBoolean()));
-        doNothing()
-                .when(
-                        () ->
-                                ProfilingStatsLog.write(
-                                        anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
-                                        anyLong()));
+        ProfilingTestUtils.mockProfilingStatsLog();
     }
 
     @Test

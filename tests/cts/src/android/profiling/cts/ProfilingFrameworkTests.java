@@ -62,6 +62,7 @@ import android.os.ProfilingTrigger;
 import android.os.profiling.DeviceConfigHelper;
 import android.os.profiling.Flags;
 import android.os.profiling.ProfilingService;
+import android.os.profiling.ProfilingStatsLog;
 import android.platform.test.annotations.RequiresFlagsDisabled;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
@@ -71,6 +72,8 @@ import androidx.test.core.app.ApplicationProvider;
 import androidx.test.filters.LargeTest;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnit4;
+
+import com.android.modules.utils.testing.ExtendedMockitoRule;
 
 import com.google.common.truth.Expect;
 
@@ -154,6 +157,10 @@ public final class ProfilingFrameworkTests {
 
     @Rule public final TestName mTestName = new TestName();
 
+    @Rule
+    public final ExtendedMockitoRule mExtendedMockitoRule =
+            new ExtendedMockitoRule.Builder(this).mockStatic(ProfilingStatsLog.class).build();
+
     @Before
     public void setup() throws Exception {
         mContext = ApplicationProvider.getApplicationContext();
@@ -171,6 +178,8 @@ public final class ProfilingFrameworkTests {
         // Ensure there is no lingering profiling files from previous tests.
         assertFalse(Files.exists(Paths.get(mContext.getFilesDir().getPath().toString(),
                 ProfilingManager.OUTPUT_FILE_RELATIVE_PATH)));
+
+        ProfilingTestUtils.mockProfilingStatsLog();
     }
 
     @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingManager.mProfilingService lock.
