@@ -85,6 +85,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 public class ProfilingService extends IProfilingService.Stub {
     private static final String TAG = ProfilingService.class.getSimpleName();
@@ -203,6 +204,11 @@ public class ProfilingService extends IProfilingService.Stub {
     // is supported at a time, but this will be used in future to support multiple.
     @VisibleForTesting
     public ArrayMap<String, TracingSession> mActiveTracingSessions = new ArrayMap<>();
+
+    // TracingSession indexed storage of chained redaction futures.
+    @GuardedBy("mLock")
+    private final ArrayMap<TracingSession, CompletableFuture<Boolean>> mActiveRedactionFutures =
+            new ArrayMap<>();
 
     // System triggered trace is another actively running profiling session, but not included in
     // the active sessions above as it's not associated with a TracingSession until it has been
@@ -3482,15 +3488,28 @@ public class ProfilingService extends IProfilingService.Stub {
         if (DEBUG) Log.d(TAG, "Failed to obtain file descriptor from callbacks.");
     }
 
-    /** Handle a result which required redaction by attempting to kick off redaction process. */
+    /**
+     * Handle a result which required redaction by attempting to kick off redaction process.
+     *
+     * <p>A new {@link CompletableFuture} is returned which will be completed when the redaction
+     * process completes. The future will be completed with the success status of the redaction
+     * process. If the redaction process fails, the future will be completed with false. If the
+     * redaction process is not started, the future will be completed with true.
+     */
     @VisibleForTesting
-    public void handleRedactionRequiredResult(TracingSession session) {
-        CompletableFuture<Boolean> future =
-                mTraceRedactor.scheduleRedaction(session, mRedactionMaxRuntimeAllottedMs);
-        if (future != null) {
-            // If no future is returned, it is because there is already a redaction for this
-            // session in progress, in which case we don't need to do anything
-            future.thenAccept(
+    public CompletableFuture<Boolean> handleRedactionRequiredResult(TracingSession session) {
+        if (session == null) {
+            return CompletableFuture.completedFuture(false);
+        }
+        synchronized (mLock) {
+            CompletableFuture<Boolean> redactionChainedFuture =
+                    mActiveRedactionFutures.get(session);
+            if (redactionChainedFuture != null) {
+                return redactionChainedFuture;
+            }
+
+            // The output of this function will be whether the redaction succeeded or failed
+            Function<Boolean, Boolean> onRedactComplete =
                     (Boolean success) -> {
                         if (success) {
                             advanceTracingSession(session, TracingState.REDACTED);
@@ -3498,7 +3517,17 @@ public class ProfilingService extends IProfilingService.Stub {
                             // Error status should have been set by TraceRedactor
                             advanceTracingSession(session, TracingState.ERROR_OCCURRED);
                         }
-                    });
+                        synchronized (mLock) {
+                            mActiveRedactionFutures.remove(session);
+                        }
+                        return success;
+                    };
+            redactionChainedFuture =
+                    mTraceRedactor
+                            .scheduleRedaction(session, mRedactionMaxRuntimeAllottedMs)
+                            .thenApply(onRedactComplete);
+            mActiveRedactionFutures.put(session, redactionChainedFuture);
+            return redactionChainedFuture;
         }
     }
 
@@ -3649,6 +3678,7 @@ public class ProfilingService extends IProfilingService.Stub {
             Log.d(TAG, "cleanupTracingSession for fileName=" + session.getFileName());
         }
         synchronized (mLock) {
+            mActiveRedactionFutures.remove(session);
             if (mKeepResultInTempDir) {
                 // If {@link mKeepResultInTempDir} is enabled, don't cleanup anything. Continue
                 // progressing as if cleanup is complete.
