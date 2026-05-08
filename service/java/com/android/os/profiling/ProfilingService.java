@@ -107,6 +107,7 @@ public class ProfilingService extends IProfilingService.Stub {
             ".perfetto-stack-sample-unredacted";
     private static final String OUTPUT_FILE_TRIGGER = "trigger-type";
     private static final String OUTPUT_FILE_IN_PROGRESS = "in-progress";
+    private static final String OUTPUT_FILE_UID = "uid";
 
     private static final String PERSIST_SYSTEM_DIR = "system";
     private static final String PERSIST_STORE_DIR = "profiling_service_data";
@@ -1980,7 +1981,11 @@ public class ProfilingService extends IProfilingService.Stub {
                 OUTPUT_FILE_PREFIX
                         + (tag.isEmpty() ? "" : OUTPUT_FILE_SECTION_SEPARATOR + tag)
                         + OUTPUT_FILE_SECTION_SEPARATOR
-                        + getFormattedDate();
+                        + getFormattedDate()
+                        + OUTPUT_FILE_SECTION_SEPARATOR
+                        + OUTPUT_FILE_UID
+                        + OUTPUT_FILE_FIELD_SEPARATOR
+                        + session.getUid();
 
         if (needsRedaction(session)) {
             // For files which will go through the redaction process, set the name here for the file
@@ -2590,7 +2595,11 @@ public class ProfilingService extends IProfilingService.Stub {
                         + OUTPUT_FILE_FIELD_SEPARATOR
                         + triggerType
                         + OUTPUT_FILE_SECTION_SEPARATOR
-                        + getFormattedDate();
+                        + getFormattedDate()
+                        + OUTPUT_FILE_SECTION_SEPARATOR
+                        + OUTPUT_FILE_UID
+                        + OUTPUT_FILE_FIELD_SEPARATOR
+                        + uid;
         String unredactedFullName = baseFileName + OUTPUT_FILE_UNREDACTED_TRACE_SUFFIX;
 
         try {
@@ -3815,7 +3824,7 @@ public class ProfilingService extends IProfilingService.Stub {
             mCalendar = Calendar.getInstance(TimeZone.getTimeZone("GMT"));
         }
         if (mDateFormat == null) {
-            mDateFormat = new SimpleDateFormat("yyyy-MM-dd-HH-mm-ss", Locale.US);
+            mDateFormat = new SimpleDateFormat("yyyy-MM-dd-HH-mm-ss-SSS", Locale.US);
         }
         mCalendar.setTimeInMillis(System.currentTimeMillis());
         return mDateFormat.format(mCalendar.getTime());
