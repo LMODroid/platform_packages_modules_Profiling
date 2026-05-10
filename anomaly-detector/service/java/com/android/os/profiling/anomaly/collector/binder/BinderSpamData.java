@@ -34,8 +34,6 @@ import java.util.Objects;
  * A signal type representing a potential binder spam anomaly to be detected by anomaly detector.
  * Instances of this class contain the specific data collected for binder transactions that are
  * configured by {@link BinderSpamConfig} to be monitored.
- *
- * @hide
  */
 @SystemApi(client = SYSTEM_SERVER)
 @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)

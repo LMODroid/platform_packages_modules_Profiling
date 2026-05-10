@@ -25,8 +25,6 @@ import android.os.profiling.anomaly.flags.Flags;
 /**
  * Marker interface for collected data signals. Implementations of this interface will contain the
  * actual data collected by the platform and delivered to the anomaly detector.
- *
- * @hide
  */
 @SystemApi(client = SYSTEM_SERVER)
 @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)

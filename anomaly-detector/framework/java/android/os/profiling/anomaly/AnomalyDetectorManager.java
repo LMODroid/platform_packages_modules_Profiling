@@ -35,8 +35,6 @@ import java.util.Set;
 
 /**
  * Manager used to interact with the system anomaly detector service.
- *
- * @hide
  */
 @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 @SystemApi
@@ -65,7 +63,6 @@ public final class AnomalyDetectorManager {
      * </ul>
      *
      * @param rules A Set of {@link Rule} objects to be enforced.
-     * @hide
      */
     @RequiresApi(37)
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)

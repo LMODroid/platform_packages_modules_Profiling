@@ -30,8 +30,6 @@ import java.util.Objects;
 
 /**
  * A data class that represents a list of {@link BinderSpamConfig}.
- *
- * @hide
  */
 @SystemApi(client = SYSTEM_SERVER)
 @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)

@@ -26,8 +26,6 @@ import com.android.modules.utils.build.SdkLevel;
 
 /**
  * Class for performing registration for anomaly detector service.
- *
- * @hide
  */
 @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 @SystemApi(client = Client.MODULE_LIBRARIES)

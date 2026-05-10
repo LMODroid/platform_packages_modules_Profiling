@@ -32,7 +32,6 @@ import android.os.profiling.anomaly.flags.Flags;
  *
  * @param <T> The specific type of {@link SignalCollectorConfig} this collector understands.
  * @param <U> The specific type of {@link SignalCollectorData} this collector produces.
- * @hide
  */
 @SystemApi(client = SYSTEM_SERVER)
 @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)

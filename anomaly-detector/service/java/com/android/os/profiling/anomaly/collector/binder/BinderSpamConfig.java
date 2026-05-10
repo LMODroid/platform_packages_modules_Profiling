@@ -36,8 +36,6 @@ import java.util.Objects;
  *
  * <p>Each configuration contains information about a specific AIDL target to collect. The collector
  * will collect {@link BinderSpamData} based on this information.
- *
- * @hide
  */
 @SystemApi(client = SYSTEM_SERVER)
 @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)

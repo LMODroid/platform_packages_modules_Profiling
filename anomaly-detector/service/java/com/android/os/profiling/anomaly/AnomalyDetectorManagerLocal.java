@@ -30,8 +30,6 @@ import com.android.os.profiling.anomaly.collector.SignalCollectorData;
 /**
  * Defines a local interface for the AnomalyDetector service, primarily used by other system server
  * components to register {@link SignalCollector} instances.
- *
- * @hide
  */
 @SystemApi(client = SYSTEM_SERVER)
 @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)

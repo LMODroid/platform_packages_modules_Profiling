@@ -31,8 +31,6 @@ import java.util.UUID;
 /**
  * Represents a unique identifier for a data subscription. This is a value object that wraps a UUID
  * for better type safety, and readability.
- *
- * @hide
  */
 @SystemApi(client = SYSTEM_SERVER)
 @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)

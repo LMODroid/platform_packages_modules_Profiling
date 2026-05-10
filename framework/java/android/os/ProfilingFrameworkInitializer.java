@@ -25,8 +25,6 @@ import android.os.profiling.Flags;
 
 /**
  * Class for performing registration for profiling service.
- *
- * @hide
  */
 @FlaggedApi(Flags.FLAG_TELEMETRY_APIS)
 @SystemApi(client = Client.MODULE_LIBRARIES)

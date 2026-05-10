@@ -28,8 +28,6 @@ import android.os.profiling.anomaly.flags.Flags;
  * <p>This interface serves as a common type for different configurations that define how data
  * collection should be performed by a {@code SignalCollector}. Specific parameters and settings are
  * defined in concrete classes that implement this interface.
- *
- * @hide
  */
 @SystemApi(client = SYSTEM_SERVER)
 @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)

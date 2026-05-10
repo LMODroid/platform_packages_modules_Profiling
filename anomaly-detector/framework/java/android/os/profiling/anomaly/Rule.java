@@ -40,8 +40,6 @@ import java.util.Objects;
  * android.os.profiling.anomaly.AnomalyDetectorManager#setAnomalyDetectorRules}.
  *
  * <p>Use the {@link Builder} to construct {@link Rule} instances.
- *
- * @hide
  */
 @RequiresApi(37)
 @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
@@ -75,8 +73,6 @@ public final class Rule extends RuleInternal {
 
     /**
      * Action to write a detailed report of the anomaly to the system log.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
     public static final int ACTION_TYPE_LOG = RuleInternal.ACTION_TYPE_LOG;
@@ -93,8 +89,6 @@ public final class Rule extends RuleInternal {
      * {@link #BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME}, {@link
      * #BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT}, and {@link
      * #BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS}.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
     public static final String CONDITION_TYPE_BINDER_SPAM = RuleInternal.CONDITION_TYPE_BINDER_SPAM;
@@ -105,8 +99,6 @@ public final class Rule extends RuleInternal {
      * <p>Example: {@code "android.app.IActivityManager"}
      *
      * <p>Used with {@link #CONDITION_TYPE_BINDER_SPAM}.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
     public static final String BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME =
@@ -118,8 +110,6 @@ public final class Rule extends RuleInternal {
      * <p>Example: {@code "startService"}
      *
      * <p>Used with {@link #CONDITION_TYPE_BINDER_SPAM}.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
     public static final String BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME =
@@ -130,8 +120,6 @@ public final class Rule extends RuleInternal {
      * method within the defined interval. This value is an integer.
      *
      * <p>Used with {@link #CONDITION_TYPE_BINDER_SPAM}.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
     public static final String BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT =
@@ -145,8 +133,6 @@ public final class Rule extends RuleInternal {
      * triggers the associated anomaly actions.
      *
      * <p>Used with {@link #CONDITION_TYPE_BINDER_SPAM}.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
     public static final String BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS =
@@ -161,7 +147,6 @@ public final class Rule extends RuleInternal {
      * Returns the name of the rule.
      *
      * @return The name of the rule.
-     * @hide
      */
     @NonNull
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
@@ -178,7 +163,6 @@ public final class Rule extends RuleInternal {
      * representing a specific action.
      *
      * @return A non-null list of {@link AnomalyActionType} integers.
-     * @hide
      */
     @NonNull
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
@@ -195,7 +179,6 @@ public final class Rule extends RuleInternal {
      *
      * @return One of the string constants defined in {@link ConditionType}, for example, {@link
      *     #CONDITION_TYPE_BINDER_SPAM}.
-     * @hide
      */
     @NonNull
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
@@ -218,7 +201,6 @@ public final class Rule extends RuleInternal {
      *
      * @return A non-null {@link Bundle} instance. The Bundle may be empty if the condition type
      *     requires no parameters.
-     * @hide
      */
     @NonNull
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
@@ -229,11 +211,10 @@ public final class Rule extends RuleInternal {
 
     /**
      * Builder class for creating {@link Rule} instances.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
     public static final class Builder extends RuleInternal.Builder {
+
         /**
          * Sets the name of the rule.
          *
@@ -245,7 +226,6 @@ public final class Rule extends RuleInternal {
          *
          * @param name The name of the rule.
          * @return This Builder instance for chaining.
-         * @hide
          */
         @NonNull
         @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
@@ -266,7 +246,6 @@ public final class Rule extends RuleInternal {
          * @param anomalyAction An integer representing one of the constants defined in {@link
          *     AnomalyActionType}.
          * @return This Builder instance for chaining.
-         * @hide
          */
         @NonNull
         @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
@@ -281,7 +260,6 @@ public final class Rule extends RuleInternal {
          *
          * @param conditionType One of the string constants defined in {@link ConditionType}.
          * @return This Builder instance for chaining.
-         * @hide
          */
         @NonNull
         @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
@@ -299,7 +277,6 @@ public final class Rule extends RuleInternal {
          *
          * @param ruleCondition A Bundle containing the condition parameters.
          * @return This Builder instance for chaining.
-         * @hide
          */
         @NonNull
         @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
@@ -317,7 +294,6 @@ public final class Rule extends RuleInternal {
          *     set.
          * @throws IllegalArgumentException if any values are invalid (e.g., unknown action type,
          *     unknown condition type, or invalid Bundle keys for the given condition type).
-         * @hide
          */
         @NonNull
         @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
