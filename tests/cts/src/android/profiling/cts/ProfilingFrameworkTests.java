@@ -1963,33 +1963,34 @@ public final class ProfilingFrameworkTests {
         AppCallback callbackGeneral = new AppCallback();
         mProfilingManager.registerForAllProfilingResults(new ImmediateExecutor(), callbackGeneral);
 
-        // Request profiling so that we can get a file written to temp dir.
-        mProfilingManager.requestProfiling(
-                ProfilingManager.PROFILING_TYPE_STACK_SAMPLING,
-                getOneSecondDurationParamBundle(),
-                null,
-                null,
-                new ImmediateExecutor(),
-                callbackGeneral);
-
-        waitForCallback(callbackGeneral);
-
-        // Get the file name of the result file, this will match the name of the file in temp dir
-        // with only path changed.
-        String resultFile = callbackGeneral.mResult.getResultFilePath();
-        String[] filePathArray = resultFile.split("/");
-        String fileName = filePathArray[filePathArray.length - 1];
-
-        // Reset result on the global listener so we can wait on it again.
-        callbackGeneral.mResult = null;
-
         // Add an anomaly result callback
         AnomalyProfilingManager anomalyProfilingManager = new AnomalyProfilingManager();
         assertWithMessage("anomalyProfilingManager").that(anomalyProfilingManager).isNotNull();
         AnomalyCallback anomalyCallback = new AnomalyCallback();
         anomalyProfilingManager.registerCallback(anomalyCallback);
 
-        // Send anomly with the file name we just obtained.
+        // Request profiling via collectAnomalyProfile to get a file in temp dir with trigger type
+        // in name.
+        anomalyProfilingManager.collectAnomalyProfile(
+                Binder.getCallingUid(),
+                REAL_PACKAGE_NAME,
+                ProfilingManager.PROFILING_TYPE_STACK_SAMPLING,
+                ProfilingTrigger.TRIGGER_TYPE_ANOMALY,
+                null,
+                getOneSecondDurationParamBundle());
+
+        // Wait for the collection to finish and deliver to anomalyCallback
+        waitForCondition(() -> anomalyCallback.mResult != null, TEN_SECONDS_MS, true);
+
+        // Get the file name of the result file.
+        String resultFile = anomalyCallback.mResult.getResultFilePath();
+        String[] filePathArray = resultFile.split("/");
+        String fileName = filePathArray[filePathArray.length - 1];
+
+        // Reset anomalyCallback for later use
+        anomalyCallback.mResult = null;
+
+        // Send anomaly with the file name we just obtained.
         UUID key =
                 anomalyProfilingManager.sendAnomalyProfile(
                         Binder.getCallingUid(),

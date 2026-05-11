@@ -365,6 +365,11 @@ public final class ProfilingTestUtils {
         expect.withMessage("result.getResultFilePath()")
                 .that(result.getResultFilePath())
                 .contains(expectedFileSuffix);
+        if (expectedTriggerType != ProfilingTrigger.TRIGGER_TYPE_NONE) {
+            expect.withMessage("result.getResultFilePath() should contain trigger type")
+                    .that(result.getResultFilePath())
+                    .contains("trigger-type-" + expectedTriggerType);
+        }
         expect.withMessage("result.getTriggerType()")
                 .that(result.getTriggerType())
                 .isEqualTo(expectedTriggerType);
