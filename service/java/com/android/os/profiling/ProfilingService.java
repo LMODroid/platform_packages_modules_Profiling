@@ -1944,18 +1944,10 @@ public class ProfilingService extends IProfilingService.Stub {
         int postProcessingInitialDelayMs;
         byte[] config;
         String suffix;
-        String tag;
         try {
             postProcessingInitialDelayMs = session.getPostProcessingScheduleDelayMs();
             config = session.getConfigBytes();
             suffix = getFileSuffixForRequest(session.getProfilingType());
-
-            // Create a version of tag that is non null, containing only valid filename chars,
-            // and shortened to class defined max size.
-            tag = session.getTag() == null ? "" : removeInvalidFilenameChars(session.getTag());
-            if (tag.length() > TAG_MAX_CHARS_FOR_FILENAME) {
-                tag = tag.substring(0, TAG_MAX_CHARS_FOR_FILENAME);
-            }
         } catch (IllegalArgumentException e) {
             // Request couldn't be processed. This shouldn't happen.
             if (DEBUG) Log.d(TAG, "Request couldn't be processed", e);
@@ -1978,14 +1970,7 @@ public class ProfilingService extends IProfilingService.Stub {
         }
 
         String baseFileName =
-                OUTPUT_FILE_PREFIX
-                        + (tag.isEmpty() ? "" : OUTPUT_FILE_SECTION_SEPARATOR + tag)
-                        + OUTPUT_FILE_SECTION_SEPARATOR
-                        + getFormattedDate()
-                        + OUTPUT_FILE_SECTION_SEPARATOR
-                        + OUTPUT_FILE_UID
-                        + OUTPUT_FILE_FIELD_SEPARATOR
-                        + session.getUid();
+                generateBaseFileName(session.getTriggerType(), session.getTag(), session.getUid());
 
         if (needsRedaction(session)) {
             // For files which will go through the redaction process, set the name here for the file
@@ -2588,18 +2573,7 @@ public class ProfilingService extends IProfilingService.Stub {
         // trigger, and rate limiting allows for capturing the result.
 
         // Create the file names
-        String baseFileName =
-                OUTPUT_FILE_PREFIX
-                        + OUTPUT_FILE_SECTION_SEPARATOR
-                        + OUTPUT_FILE_TRIGGER
-                        + OUTPUT_FILE_FIELD_SEPARATOR
-                        + triggerType
-                        + OUTPUT_FILE_SECTION_SEPARATOR
-                        + getFormattedDate()
-                        + OUTPUT_FILE_SECTION_SEPARATOR
-                        + OUTPUT_FILE_UID
-                        + OUTPUT_FILE_FIELD_SEPARATOR
-                        + uid;
+        String baseFileName = generateBaseFileName(triggerType, tag, uid);
         String unredactedFullName = baseFileName + OUTPUT_FILE_UNREDACTED_TRACE_SUFFIX;
 
         try {
@@ -3828,6 +3802,30 @@ public class ProfilingService extends IProfilingService.Stub {
         }
         mCalendar.setTimeInMillis(System.currentTimeMillis());
         return mDateFormat.format(mCalendar.getTime());
+    }
+
+    private String generateBaseFileName(int triggerType, @Nullable String tag, int uid) {
+        // Create a version of tag that is non null, containing only valid filename chars,
+        // and shortened to class defined max size.
+        String sanitizedTag = tag == null ? "" : removeInvalidFilenameChars(tag);
+        if (sanitizedTag.length() > TAG_MAX_CHARS_FOR_FILENAME) {
+            sanitizedTag = sanitizedTag.substring(0, TAG_MAX_CHARS_FOR_FILENAME);
+        }
+
+        return OUTPUT_FILE_PREFIX
+                + (triggerType > 0
+                        ? OUTPUT_FILE_SECTION_SEPARATOR
+                                + OUTPUT_FILE_TRIGGER
+                                + OUTPUT_FILE_FIELD_SEPARATOR
+                                + triggerType
+                        : "")
+                + (sanitizedTag.isEmpty() ? "" : OUTPUT_FILE_SECTION_SEPARATOR + sanitizedTag)
+                + OUTPUT_FILE_SECTION_SEPARATOR
+                + getFormattedDate()
+                + OUTPUT_FILE_SECTION_SEPARATOR
+                + OUTPUT_FILE_UID
+                + OUTPUT_FILE_FIELD_SEPARATOR
+                + uid;
     }
 
     private static String getFileSuffixForRequest(int profilingType) {
