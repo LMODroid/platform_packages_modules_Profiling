@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package android.profiling.cts;
+package android.profiling.mts;
 
 import static android.profiling.cts.ProfilingTestUtils.getDeviceConfig;
 import static android.profiling.cts.ProfilingTestUtils.overrideDeviceConfig;
@@ -74,6 +74,7 @@ import android.os.profiling.TracingSession;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+import android.profiling.cts.ProfilingTestUtils;
 import android.profiling.utils.PerfettoMetadata;
 import android.profiling.utils.RateLimiterBase;
 import android.util.SparseArray;
@@ -116,7 +117,7 @@ import java.util.concurrent.TimeUnit;
 @RunWith(AndroidJUnit4.class)
 public final class ProfilingServiceTests {
 
-    private static final String APP_PACKAGE_NAME = "com.android.profiling.tests";
+    private static final String APP_PACKAGE_NAME = "com.android.profiling.mts.tests";
     private static final String NOT_THIS_APP_PACKAGE_NAME = "not.my.application";
     private static final String REQUEST_TAG = "some unique string";
 
@@ -3464,9 +3465,8 @@ public final class ProfilingServiceTests {
                 () ->
                         ProfilingStatsLog.write(
                                 eq(ProfilingStatsLog.PROFILING_BACKGROUND_TRACE_STATE),
-                                eq(
-                                        LoggingHelper
-                                                .BACKGROUND_TRACE_STATE_NOT_STARTED_NO_TRIGGERS_REGISTERED)));
+                                eq(LoggingHelper
+                                    .BACKGROUND_TRACE_STATE_NOT_STARTED_NO_TRIGGERS_REGISTERED)));
     }
 
     @Test

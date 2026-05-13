@@ -91,8 +91,8 @@ public class ProfilingMemoryLimiterTests {
         mInstrumentation = InstrumentationRegistry.getInstrumentation();
         executeShellCmd(
                 "device_config put profiling_testing"
-                    + " system_triggered_profiling.testing_package_name"
-                    + " android.profiling.cts.profilingapp");
+                        + " system_triggered_profiling.testing_package_name"
+                        + " android.profiling.cts.profilingapp");
 
         // Ensure profiling is enabled and allow all apps (bypass debuggable check for test).
         executeShellCmd("device_config put profiling system_triggered_profiling_new true");
@@ -114,7 +114,7 @@ public class ProfilingMemoryLimiterTests {
         resetAllConfigs();
         executeShellCmd(
                 "device_config delete profiling_testing"
-                    + " system_triggered_profiling.testing_package_name");
+                        + " system_triggered_profiling.testing_package_name");
 
         if (mResultReceiverFilter != null) {
             mResultReceiverFilter.unregister();

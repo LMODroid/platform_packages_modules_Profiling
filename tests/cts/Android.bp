@@ -59,7 +59,7 @@ android_test {
     jni_libs: [
         "libcts_profiling_module_test_native",
     ],
-    jarjar_rules: "jarjar-rules.txt",
+    jarjar_rules: ":profiling_test_jarjar_rules",
     test_mainline_modules: ["com.google.android.profiling.apex"],
     test_suites: [
         "cts",
@@ -86,4 +86,12 @@ android_test_helper_app {
         "mts-profiling",
     ],
     manifest: "src/android/profiling/cts/profilingapp/AndroidManifestProfilingApp.xml",
+}
+
+filegroup {
+    name: "profiling_shared_test_utils",
+    srcs: [
+        "src/android/profiling/cts/ProfilingTestConstants.java",
+        "src/android/profiling/cts/ProfilingTestUtils.java",
+    ],
 }

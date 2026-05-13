@@ -176,8 +176,11 @@ public final class ProfilingFrameworkTests {
         mProfilingManager.clearProfilingTriggers();
 
         // Ensure there is no lingering profiling files from previous tests.
-        assertFalse(Files.exists(Paths.get(mContext.getFilesDir().getPath().toString(),
-                ProfilingManager.OUTPUT_FILE_RELATIVE_PATH)));
+        assertFalse(
+                Files.exists(
+                        Paths.get(
+                                mContext.getFilesDir().getPath().toString(),
+                                ProfilingManager.OUTPUT_FILE_RELATIVE_PATH)));
 
         ProfilingTestUtils.mockProfilingStatsLog();
     }
@@ -193,7 +196,7 @@ public final class ProfilingFrameworkTests {
                         mContext.getFilesDir().getPath()
                                 + ProfilingManager.OUTPUT_FILE_RELATIVE_PATH);
         if (profilingDir.exists()) {
-                deleteFileRecursive(profilingDir.getAbsolutePath());
+            deleteFileRecursive(profilingDir.getAbsolutePath());
         }
         // Reset last cleanup time to allow old file cleanup on next test.
         mProfilingManager.mLastCleanupMs = 0;
@@ -202,10 +205,10 @@ public final class ProfilingFrameworkTests {
     private void deleteFileRecursive(String path) {
         File file = new File(path);
         if (file.isDirectory()) {
-                File[] children = file.listFiles();
-                if (children != null) {
+            File[] children = file.listFiles();
+            if (children != null) {
                 for (File child : children) {
-                        deleteFileRecursive(child.getAbsolutePath());
+                    deleteFileRecursive(child.getAbsolutePath());
                 }
             }
         }
@@ -1695,20 +1698,15 @@ public final class ProfilingFrameworkTests {
         // limits but less than the process limits.
         overrideSystemTraceDeviceConfigValues(false, ONE_SECOND_MS, ONE_SECOND_MS, FIVE_SECONDS_MS);
         overrideDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_SYSTEM_1_HOUR,
-                10);
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_1_HOUR, 10);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_24_HOUR, 10);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_7_DAY, 10);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_SYSTEM_24_HOUR,
-                10);
-        overrideDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_SYSTEM_7_DAY,
-                10);
-        overrideDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_PROCESS_1_HOUR, Integer.MAX_VALUE);
+                DeviceConfigHelper.MAX_COST_PROCESS_1_HOUR,
+                Integer.MAX_VALUE);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE,
                 DeviceConfigHelper.MAX_COST_PROCESS_24_HOUR,
@@ -1830,8 +1828,7 @@ public final class ProfilingFrameworkTests {
                 DeviceConfigHelper.NAMESPACE,
                 DeviceConfigHelper.MAX_COST_PROCESS_7_DAY,
                 Integer.MAX_VALUE);
-        overrideDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.COST_SYSTEM_TRACE, 1);
+        overrideDeviceConfig(DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.COST_SYSTEM_TRACE, 1);
 
         AppCallback callback = new AppCallback();
 
@@ -2575,8 +2572,10 @@ public final class ProfilingFrameworkTests {
         mProfilingManager.registerForAllProfilingResults(new ImmediateExecutor(), callbackGeneral);
 
         // Wait a bit for cleanup to finish.
-        waitForCondition(() -> !oldFile2.exists() && !oldFile1.exists(),
-                ONE_SECOND_MS, true /* failIfTimedOut */);
+        waitForCondition(
+                () -> !oldFile2.exists() && !oldFile1.exists(),
+                ONE_SECOND_MS,
+                true /* failIfTimedOut */);
 
         // Confirm that old files were deleted.
         expect.withMessage("oldFile1.exists()").that(oldFile1.exists()).isFalse();
@@ -2654,9 +2653,10 @@ public final class ProfilingFrameworkTests {
         waitForCallback(callback);
 
         // Wait a bit more for cleanup to finish.
-        waitForCondition(()
-                             -> !oldFile2.exists() && !oldFile1.exists(),
-            ONE_SECOND_MS, true /* failIfTimedOut */);
+        waitForCondition(
+                () -> !oldFile2.exists() && !oldFile1.exists(),
+                ONE_SECOND_MS,
+                true /* failIfTimedOut */);
 
         // Confirm that old files were deleted.
         expect.withMessage("oldFile1.exists()").that(oldFile1.exists()).isFalse();

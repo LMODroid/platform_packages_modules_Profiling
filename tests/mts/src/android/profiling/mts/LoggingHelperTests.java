@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package android.profiling.cts;
+package android.profiling.mts;
 
 import static android.os.ProfilingManager.PROFILING_TYPE_HEAP_PROFILE;
 import static android.os.ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP;
@@ -48,6 +48,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import android.os.Bundle;
 import android.os.profiling.LoggingHelper;
 import android.os.profiling.ProfilingStatsLog;
+import android.profiling.cts.ProfilingTestUtils;
 import android.profiling.utils.RateLimiterBase;
 
 import androidx.test.runner.AndroidJUnit4;

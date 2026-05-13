@@ -66,7 +66,17 @@ public final class ProfilingTestUtils {
 
     private static final int WAIT_FOR_CONDITION_INCREMENT_MS = 100;
 
-    static class ImmediateExecutor implements Executor {
+    /**
+     * An {@link Executor} that runs the submitted runnable immediately on the calling thread.
+     * Useful for testing synchronous callbacks.
+     */
+    public static class ImmediateExecutor implements Executor {
+        /**
+         * Executes the given command immediately on the calling thread.
+         *
+         * @param r the runnable task to execute
+         */
+        @Override
         public void execute(Runnable r) {
             r.run();
         }

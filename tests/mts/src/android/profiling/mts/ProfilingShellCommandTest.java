@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package android.profiling.cts;
+package android.profiling.mts;
 
 import static com.google.common.truth.Truth.assertThat;
 
