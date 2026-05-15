@@ -37,6 +37,7 @@ public final class TraceRedactor {
     private static final boolean DEBUG = false;
 
     private volatile ExecutorService mExecutor;
+
     private final Object mLock = new Object();
 
     @GuardedBy("mLock")
@@ -67,9 +68,9 @@ public final class TraceRedactor {
      *
      * @param session The tracing session.
      * @param maxRuntimeMs Maximum runtime for redaction in milliseconds.
-     * @return If a redaction is in progress, null will be returned. If no redaction is in progress,
-     *     then a CompletableFuture will be returned which completes with true if successful, and
-     *     false otherwise.
+     * @return If a redaction is already in progress, the existing redaction's {@link
+     *     CompletableFuture} will be returned. Otherwise, a new redaction will be scheduled and the
+     *     new {@link CompletableFuture} will be returned.
      */
     public CompletableFuture<Boolean> scheduleRedaction(TracingSession session, int maxRuntimeMs) {
         if (session == null) {
@@ -81,13 +82,8 @@ public final class TraceRedactor {
             if (future == null) {
                 future = performRedactionAsync(session, maxRuntimeMs);
                 mScheduledRedactions.put(session.getKey(), future);
-                return future;
-            } else {
-                if (DEBUG) {
-                    Log.d(TAG, "Redaction already in progress for session " + session.getKey());
-                }
-                return null;
             }
+            return future;
         }
     }
 

@@ -55,6 +55,7 @@ import android.os.Handler;
 import android.os.IProfilingResultCallback;
 import android.os.Looper;
 import android.os.Message;
+import android.os.ParcelFileDescriptor;
 import android.os.ProfilingManager;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
@@ -69,6 +70,7 @@ import android.os.profiling.ProfilingService.TracingState;
 import android.os.profiling.ProfilingStatsLog;
 import android.os.profiling.ProfilingTriggerData;
 import android.os.profiling.RateLimiter;
+import android.os.profiling.TraceRedactor;
 import android.os.profiling.TracingSession;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
@@ -174,6 +176,7 @@ public final class ProfilingServiceTests {
     private Instrumentation mInstrumentation;
     private ProfilingService mProfilingService;
     private RateLimiter mRateLimiter;
+    private TraceRedactor mTraceRedactor;
     private MemoryAnomalyRateLimiter mMemoryAnomalyRateLimiter;
     private TestLooperManager mLooperManager;
 
@@ -280,6 +283,12 @@ public final class ProfilingServiceTests {
 
         doReturn(true).when(mProfilingService).tempProfileExists(any());
         ProfilingTestUtils.mockProfilingStatsLog();
+
+        mTraceRedactor = spy(mProfilingService.mTraceRedactor);
+        doReturn(new ProfilingTestUtils.ImmediateExecutor())
+                .when(mTraceRedactor)
+                .getRedactionThreadExecutor();
+        mProfilingService.mTraceRedactor = mTraceRedactor;
     }
 
     @After
@@ -2486,6 +2495,8 @@ public final class ProfilingServiceTests {
                         KEY_MOST_SIG_BITS,
                         TRIGGER_TYPE_NONE);
         session.setState(TracingState.PROFILING_FINISHED);
+        // Set profiling start time to ensure the session is not cleaned up by being deemed too old.
+        session.setProfilingStartTimeMs(System.currentTimeMillis());
         queue.add(session);
         mProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
 
@@ -2493,12 +2504,10 @@ public final class ProfilingServiceTests {
         ProfilingResultCallback callback = new ProfilingResultCallback();
         mProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
 
-        // Trigger handle queued results
         mProfilingService.handleQueuedResults(FAKE_UID);
-
+        verify(mProfilingService, times(1)).handleRedactionRequiredResult(any());
         // Confirm that the correct path was called. Callback will be for failed post processing
         // because we cannot copy from this context.
-        verify(mProfilingService, times(1)).handleRedactionRequiredResult(any());
         expect.withMessage("callback.mResultSent").that(callback.mResultSent).isTrue();
         expect.withMessage("callback.mStatus")
                 .that(callback.mStatus)
