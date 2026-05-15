@@ -20,6 +20,7 @@ import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -31,6 +32,7 @@ import static org.mockito.Mockito.when;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Binder;
+import android.os.Bundle;
 import android.os.Process;
 import android.os.UserHandle;
 import android.os.profiling.ProfilingService;
@@ -138,6 +140,30 @@ public final class ProfilingShellCommandTest {
 
         assertThat(executeCommand(new String[] {"trigger", "1", "invalid.package", "0"}))
                 .isEqualTo(-1);
+    }
+
+    @Test
+    public void testRequestProfiling() throws Exception {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+        when(mPackageManager.getPackageUid(eq("com.example.app"), anyInt())).thenReturn(12345);
+
+        assertThat(
+                        executeCommand(
+                                new String[] {
+                                    "request-profiling", "3", "com.example.app", "0", "5000"
+                                }))
+                .isEqualTo(0);
+
+        verify(mService)
+                .requestProfilingInternal(
+                        eq(3),
+                        any(Bundle.class),
+                        eq("shell"),
+                        anyLong(),
+                        anyLong(),
+                        eq("com.example.app"),
+                        eq(12345),
+                        anyLong());
     }
 
     private int executeCommand(String[] args) {

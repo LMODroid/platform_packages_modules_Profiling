@@ -18,6 +18,7 @@ package android.os.profiling;
 
 import android.content.pm.PackageManager;
 import android.os.Binder;
+import android.os.Bundle;
 import android.os.Process;
 import android.os.UserHandle;
 
@@ -25,9 +26,12 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.modules.utils.BasicShellCommandHandler;
 
 import java.io.PrintWriter;
+import java.util.UUID;
 
 /** Shell command handler for ProfilingService. */
 public class ProfilingShellCommand extends BasicShellCommandHandler {
+    private static final String TAG_SHELL = "shell";
+
     private final ProfilingService mService;
 
     public ProfilingShellCommand(ProfilingService service) {
@@ -54,6 +58,7 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
             return switch (cmd) {
                 case "add-trigger" -> runAddTrigger(pw);
                 case "trigger" -> runTrigger(pw);
+                case "request-profiling" -> requestProfiling(pw);
                 default -> handleDefaultCommands(cmd);
             };
         } catch (Exception e) {
@@ -138,7 +143,54 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
                         + target.mUid
                         + ")");
         mService.processTriggerInternal(
-                target.mUid, target.mPackageName, triggerType, "shell", null);
+                target.mUid, target.mPackageName, triggerType, TAG_SHELL, null);
+        return 0;
+    }
+
+    private int requestProfiling(PrintWriter pw) {
+        String profilingStr = getNextArgRequired();
+        int profilingType = Integer.parseInt(profilingStr);
+
+        TargetPackage target = readTargetPackageFromShell();
+        if (target == null) {
+            return -1;
+        }
+
+        String durationString = getNextArg();
+        int durationMs = 60 * 1000;
+        if (durationString != null) {
+            try {
+                durationMs = Integer.parseInt(durationString);
+            } catch (NumberFormatException e) {
+                pw.println("Error: Invalid duration format. Using default " + durationMs + " ms.");
+            }
+        }
+
+        Bundle params = new Bundle();
+        params.putInt("KEY_DURATION_MS", durationMs);
+
+        pw.println(
+                "Requesting "
+                        + profilingType
+                        + " for "
+                        + target.mPackageName
+                        + " (uid "
+                        + target.mUid
+                        + ") with duration "
+                        + durationMs
+                        + " ms");
+
+        final UUID key = UUID.randomUUID();
+
+        mService.requestProfilingInternal(
+                profilingType,
+                params,
+                TAG_SHELL,
+                key.getMostSignificantBits(),
+                key.getLeastSignificantBits(),
+                target.mPackageName,
+                target.mUid,
+                System.currentTimeMillis());
         return 0;
     }
 
@@ -152,6 +204,8 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         pw.println("    Add a profiling trigger for the package.");
         pw.println("  trigger <trigger_type> <package_name> [user_id]");
         pw.println("    Trigger a profiling session using \"shell\" as the tag.");
+        pw.println("  request-profiling <profiling_type> <package_name> [user_id] [duration_ms]");
+        pw.println("    Request a profiling session using \"shell\" as the tag.");
     }
 
     @VisibleForTesting

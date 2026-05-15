@@ -1302,6 +1302,28 @@ public class ProfilingService extends IProfilingService.Stub {
 
         int uid = Binder.getCallingUid();
 
+        requestProfilingInternal(
+                profilingType,
+                params,
+                tag,
+                keyMostSigBits,
+                keyLeastSigBits,
+                packageName,
+                uid,
+                profilingRequestTimeMs);
+    }
+
+    @VisibleForTesting
+    public void requestProfilingInternal(
+            int profilingType,
+            Bundle params,
+            String tag,
+            long keyMostSigBits,
+            long keyLeastSigBits,
+            String packageName,
+            int uid,
+            long profilingRequestTimeMs) {
+
         if (profilingType != ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP
                 && profilingType != ProfilingManager.PROFILING_TYPE_HEAP_PROFILE
                 && profilingType != ProfilingManager.PROFILING_TYPE_STACK_SAMPLING
@@ -1375,9 +1397,7 @@ public class ProfilingService extends IProfilingService.Stub {
 
         // Check with rate limiter if this request is allowed.
         final int status =
-                getRateLimiter()
-                        .isProfilingRequestAllowed(
-                                Binder.getCallingUid(), profilingType, false, params);
+                getRateLimiter().isProfilingRequestAllowed(uid, profilingType, false, params);
         if (DEBUG) Log.d(TAG, "Rate limiter status: " + status);
         if (status == RateLimiter.RATE_LIMIT_RESULT_ALLOWED) {
             // Rate limiter approved, try to start the request.
