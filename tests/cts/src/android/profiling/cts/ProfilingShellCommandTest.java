@@ -123,7 +123,7 @@ public final class ProfilingShellCommandTest {
         when(user10Context.getPackageManager()).thenReturn(pm);
         when(pm.getPackageUid(eq("com.example.app"), anyInt())).thenReturn(54321);
 
-        assertThat(executeCommand(new String[] {"trigger", "2", "com.example.app", "10"}))
+        assertThat(executeCommand(new String[] {"trigger", "2", "com.example.app", "--user", "10"}))
                 .isEqualTo(0);
 
         verify(mContext).createContextAsUser(eq(UserHandle.of(10)), anyInt());
@@ -138,7 +138,7 @@ public final class ProfilingShellCommandTest {
         when(mPackageManager.getPackageUid(anyString(), anyInt()))
                 .thenThrow(new PackageManager.NameNotFoundException());
 
-        assertThat(executeCommand(new String[] {"trigger", "1", "invalid.package", "0"}))
+        assertThat(executeCommand(new String[] {"trigger", "1", "invalid.package", "-u", "0"}))
                 .isEqualTo(-1);
     }
 
@@ -150,7 +150,11 @@ public final class ProfilingShellCommandTest {
         assertThat(
                         executeCommand(
                                 new String[] {
-                                    "request-profiling", "3", "com.example.app", "0", "5000"
+                                    "request-profiling",
+                                    "3",
+                                    "com.example.app",
+                                    "--duration",
+                                    "5000"
                                 }))
                 .isEqualTo(0);
 

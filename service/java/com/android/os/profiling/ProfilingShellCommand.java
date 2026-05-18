@@ -16,11 +16,13 @@
 
 package android.os.profiling;
 
+import android.annotation.Nullable;
 import android.content.pm.PackageManager;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Process;
 import android.os.UserHandle;
+import android.util.SparseArray;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.modules.utils.BasicShellCommandHandler;
@@ -31,6 +33,9 @@ import java.util.UUID;
 /** Shell command handler for ProfilingService. */
 public class ProfilingShellCommand extends BasicShellCommandHandler {
     private static final String TAG_SHELL = "shell";
+
+    private static final int KEY_USER = 1;
+    private static final int KEY_DURATION = 2;
 
     private final ProfilingService mService;
 
@@ -80,14 +85,12 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
     }
 
     /**
-     * Reads the target package name and optional user ID sequentially from the shell stream, and
-     * resolves the per-user UID. The expected format is "<package_name> [<user_id>]", where
-     * <user_id> is optional and defaults to the current user.
+     * Resolves the target package given a package name and optional user ID, defaulting to current
+     * user if not provided.
      */
-    private TargetPackage readTargetPackageFromShell() {
-        String packageName = getNextArgRequired();
-
-        String userIdStr = getNextArg();
+    @Nullable
+    private TargetPackage getTargetPackage(
+            @Nullable String packageName, @Nullable String userIdStr) {
         int userId = userIdStr != null ? Integer.parseInt(userIdStr) : UserHandle.myUserId();
 
         int uid;
@@ -109,7 +112,11 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         String triggerStr = getNextArgRequired();
         int triggerType = Integer.parseInt(triggerStr);
 
-        TargetPackage target = readTargetPackageFromShell();
+        String packageNameStr = getNextArgRequired();
+
+        SparseArray<String> optionalArgs = readOptionalArgsFromShell();
+
+        TargetPackage target = getTargetPackage(packageNameStr, optionalArgs.get(KEY_USER));
         if (target == null) {
             return -1;
         }
@@ -130,7 +137,11 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         String triggerStr = getNextArgRequired();
         int triggerType = Integer.parseInt(triggerStr);
 
-        TargetPackage target = readTargetPackageFromShell();
+        String packageNameStr = getNextArgRequired();
+
+        SparseArray<String> optionalArgs = readOptionalArgsFromShell();
+
+        TargetPackage target = getTargetPackage(packageNameStr, optionalArgs.get(KEY_USER));
         if (target == null) {
             return -1;
         }
@@ -152,12 +163,16 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         String profilingStr = getNextArgRequired();
         int profilingType = Integer.parseInt(profilingStr);
 
-        TargetPackage target = readTargetPackageFromShell();
+        String packageNameStr = getNextArgRequired();
+
+        SparseArray<String> optionalArgs = readOptionalArgsFromShell();
+
+        TargetPackage target = getTargetPackage(packageNameStr, optionalArgs.get(KEY_USER));
         if (target == null) {
             return -1;
         }
 
-        String durationString = getNextArg();
+        String durationString = optionalArgs.get(KEY_DURATION);
         int durationMs = 60 * 1000;
         if (durationString != null) {
             try {
@@ -195,6 +210,27 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         return 0;
     }
 
+    private SparseArray<String> readOptionalArgsFromShell() {
+        SparseArray<String> args = new SparseArray<String>();
+        String arg = null;
+        while ((arg = getNextOption()) != null) {
+            switch (arg) {
+                case "--user":
+                case "-u":
+                    args.put(KEY_USER, getNextArgRequired());
+                    break;
+                case "--duration":
+                case "-d":
+                    args.put(KEY_DURATION, getNextArgRequired());
+                    break;
+                default:
+                    getErrPrintWriter().println("Error: Unknown argument " + arg);
+                    break;
+            }
+        }
+        return args;
+    }
+
     private int clearQueue(PrintWriter pw) {
         pw.println("Clearing the queue...");
         mService.clearQueue();
@@ -208,14 +244,19 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         pw.println("Profiling service commands:");
         pw.println("  help");
         pw.println("    Print this help text.");
-        pw.println("  add-trigger <trigger_type> <package_name> [user_id]");
+        pw.println("  add-trigger <trigger_type> <package_name> [--user user_id]");
         pw.println("    Add a profiling trigger for the package.");
-        pw.println("  trigger <trigger_type> <package_name> [user_id]");
+        pw.println("  trigger <trigger_type> <package_name> [--user user_id]");
         pw.println("    Trigger a profiling session using \"shell\" as the tag.");
-        pw.println("  request-profiling <profiling_type> <package_name> [user_id] [duration_ms]");
+        pw.println(
+                "  request-profiling <profiling_type> <package_name> [--user user_id] [--duration"
+                        + " duration_ms]");
         pw.println("    Request a profiling session using \"shell\" as the tag.");
         pw.println("  clear-queue");
         pw.println("    Clear the queue of completed profiling results.");
+        pw.println(
+                "Note: Argument order is strict for required arguments, but not for optional"
+                        + " arguments.");
     }
 
     @VisibleForTesting
