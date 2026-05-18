@@ -59,6 +59,7 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
                 case "add-trigger" -> runAddTrigger(pw);
                 case "trigger" -> runTrigger(pw);
                 case "request-profiling" -> requestProfiling(pw);
+                case "clear-queue" -> clearQueue(pw);
                 default -> handleDefaultCommands(cmd);
             };
         } catch (Exception e) {
@@ -194,6 +195,13 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         return 0;
     }
 
+    private int clearQueue(PrintWriter pw) {
+        pw.println("Clearing the queue...");
+        mService.clearQueue();
+        pw.println("Queue cleared.");
+        return 0;
+    }
+
     @Override
     public void onHelp() {
         PrintWriter pw = getOutPrintWriter();
@@ -206,6 +214,8 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         pw.println("    Trigger a profiling session using \"shell\" as the tag.");
         pw.println("  request-profiling <profiling_type> <package_name> [user_id] [duration_ms]");
         pw.println("    Request a profiling session using \"shell\" as the tag.");
+        pw.println("  clear-queue");
+        pw.println("    Clear the queue of completed profiling results.");
     }
 
     @VisibleForTesting

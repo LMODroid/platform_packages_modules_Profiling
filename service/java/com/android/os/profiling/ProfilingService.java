@@ -3658,6 +3658,33 @@ public class ProfilingService extends IProfilingService.Stub {
     }
 
     /**
+     * Clear the queue of profiling sessions in any state.
+     *
+     * <p>Used for testing only.
+     */
+    @VisibleForTesting
+    public void clearQueue() {
+        synchronized (mLock) {
+            deletePersistQueueFile();
+            for (int i = 0; i < mQueuedTracingResults.size(); i++) {
+                List<TracingSession> sessions = mQueuedTracingResults.valueAt(i);
+                for (int j = 0; j < sessions.size(); j++) {
+                    TracingSession session = sessions.get(j);
+                    deleteProfilingFiles(session, true, true);
+
+                    CompletableFuture<Boolean> redactionFuture =
+                            mActiveRedactionFutures.remove(session);
+                    if (redactionFuture != null) {
+                        redactionFuture.cancel(true);
+                    }
+                }
+                sessions.clear();
+            }
+            mQueuedTracingResults.clear();
+        }
+    }
+
+    /**
      * Cleanup is intended for when we're done with a queued trace session, whether successful or
      * not.
      *

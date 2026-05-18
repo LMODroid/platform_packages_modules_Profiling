@@ -166,6 +166,15 @@ public final class ProfilingShellCommandTest {
                         anyLong());
     }
 
+    @Test
+    public void testClearQueue() throws Exception {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+
+        assertThat(executeCommand(new String[] {"clear-queue"})).isEqualTo(0);
+
+        verify(mService).clearQueue();
+    }
+
     private int executeCommand(String[] args) {
         return mShellCommand.exec(mBinder, mMockIn, mMockOut, mMockErr, args);
     }

@@ -55,7 +55,6 @@ import android.os.Handler;
 import android.os.IProfilingResultCallback;
 import android.os.Looper;
 import android.os.Message;
-import android.os.ParcelFileDescriptor;
 import android.os.ProfilingManager;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
@@ -2769,6 +2768,44 @@ public final class ProfilingServiceTests {
 
         // Confirm the old result was cleaned up.
         assertEquals(0, mProfilingService.mQueuedTracingResults.size());
+    }
+
+    /** Test that clearQueue works correctly, clearing queue and deleting files. */
+    @Test
+    public void testClearQueue() throws Exception {
+        // Clear all existing queued results.
+        mProfilingService.mQueuedTracingResults.clear();
+
+        int uid = Binder.getCallingUid();
+
+        // Add a session to queue
+        List<TracingSession> queue = new ArrayList<TracingSession>();
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        new Bundle(),
+                        uid,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_LEAST_SIG_BITS,
+                        KEY_MOST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        session.setState(TracingState.PROFILING_FINISHED);
+
+        queue.add(session);
+        mProfilingService.mQueuedTracingResults.put(uid, queue);
+
+        // Verify queue is not empty
+        assertEquals(1, mProfilingService.mQueuedTracingResults.size());
+
+        // Trigger clearQueue
+        mProfilingService.clearQueue();
+
+        // Confirm that the queue is empty
+        assertEquals(0, mProfilingService.mQueuedTracingResults.size());
+
+        // Confirm deletePersistQueueFile was called
+        verify(mProfilingService, times(1)).deletePersistQueueFile();
     }
 
     @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingService lock.
