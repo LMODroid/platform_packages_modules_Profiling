@@ -54,3 +54,39 @@ java_aconfig_library {
         "//frameworks/base:__subpackages__",
     ],
 }
+
+aconfig_declarations {
+    name: "android.os.profiling.anomaly.beta.flags-aconfig",
+    package: "android.os.profiling.anomaly.beta.flags",
+    container: "com.android.profiling",
+    exportable: true,
+    srcs: ["beta_flags.aconfig"],
+}
+
+java_aconfig_library {
+    name: "anomaly-detector-beta-aconfig-flags-lib",
+    aconfig_declarations: "android.os.profiling.anomaly.beta.flags-aconfig",
+    min_sdk_version: "35",
+    apex_available: [
+        "com.android.profiling",
+    ],
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+    visibility: [
+        "//packages/modules/Profiling:__subpackages__",
+    ],
+}
+
+java_aconfig_library {
+    name: "anomaly-detector-beta-exported-aconfig-flags-lib",
+    aconfig_declarations: "android.os.profiling.anomaly.beta.flags-aconfig",
+    min_sdk_version: "36",
+    mode: "exported",
+    apex_available: [
+        "com.android.profiling",
+    ],
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+    visibility: [
+        "//packages/modules/Profiling:__subpackages__",
+        "//frameworks/base:__subpackages__",
+    ],
+}

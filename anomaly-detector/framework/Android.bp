@@ -42,10 +42,12 @@ java_sdk_library {
 
     aconfig_declarations: [
         "android.os.profiling.anomaly.flags-aconfig",
+        "android.os.profiling.anomaly.beta.flags-aconfig",
     ],
 
     static_libs: [
         "anomaly-detector-aconfig-flags-lib",
+        "anomaly-detector-beta-aconfig-flags-lib",
         "modules-utils-build",
     ],
 
