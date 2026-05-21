@@ -17,12 +17,12 @@
 package: "android.os.profiling.anomaly.beta.flags"
 container: "com.android.profiling"
 
-# TODO(b/499356582): Set is_exported to true once it is used in a @FlaggedApi.
+# TODO(b/499358608): Set is_exported to true once it is used in a @FlaggedApi.
 # Temporarily non-exported to avoid presubmit issues.
 flag {
    name: "anomaly_detector_rule_engine"
    namespace: "com_android_profiling"
    is_exported: false
    description: "Enables the Flexible Rule Engine and its APIs."
-   bug: "499356582"
+   bug: "515200981"
 }
