@@ -409,5 +409,5 @@ public final class TracingSession {
 
         return tracingSessionBuilder.build();
     }
-    // LINT.ThenChange(/tests/cts/src/android/profiling/cts/ProfilingServiceTests.java:equals)
+    // LINT.ThenChange(/tests/mts/src/android/profiling/mts/ProfilingServiceTests.java:equals)
 }

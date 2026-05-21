@@ -16,14 +16,16 @@
 
 package android.os.profiling;
 
-import static android.os.profiling.DeviceConfigHelper.updateBoolean;
-import static android.os.profiling.DeviceConfigHelper.updateInt;
-import static android.os.profiling.DeviceConfigHelper.updateLong;
+import static com.android.profiling.utils.DeviceConfigHelper.updateBoolean;
+import static com.android.profiling.utils.DeviceConfigHelper.updateInt;
+import static com.android.profiling.utils.DeviceConfigHelper.updateLong;
 
 import android.annotation.Nullable;
 import android.os.Bundle;
 import android.os.ProfilingManager;
 import android.provider.DeviceConfig;
+
+import com.android.profiling.utils.DeviceConfigHelper;
 
 import perfetto.protos.DataSourceConfigOuterClass.DataSourceConfig;
 import perfetto.protos.FtraceConfigOuterClass.FtraceConfig;

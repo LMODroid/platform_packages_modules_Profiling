@@ -30,11 +30,11 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import android.os.Bundle;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
-import android.os.profiling.DeviceConfigHelper;
 import android.os.profiling.Flags;
 import android.os.profiling.ProfilingStatsLog;
 
 import com.android.compatibility.common.util.SystemUtil;
+import com.android.profiling.utils.DeviceConfigHelper;
 
 import com.google.common.truth.Expect;
 import com.google.errorprone.annotations.FormatMethod;

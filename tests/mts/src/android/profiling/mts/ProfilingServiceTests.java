@@ -60,7 +60,6 @@ import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
 import android.os.ProfilingTriggerValueParcel;
 import android.os.TestLooperManager;
-import android.os.profiling.DeviceConfigHelper;
 import android.os.profiling.Flags;
 import android.os.profiling.LoggingHelper;
 import android.os.profiling.MemoryAnomalyRateLimiter;
@@ -85,6 +84,7 @@ import androidx.test.runner.AndroidJUnit4;
 
 import com.android.compatibility.common.util.SystemUtil;
 import com.android.modules.utils.testing.ExtendedMockitoRule;
+import com.android.profiling.utils.DeviceConfigHelper;
 
 import com.google.common.truth.Expect;
 

@@ -18,8 +18,9 @@ package android.os.profiling;
 
 import static android.os.Process.SYSTEM_UID;
 import static android.os.ProfilingManager.OUTPUT_FILE_RELATIVE_PATH;
-import static android.os.profiling.DeviceConfigHelper.updateBoolean;
-import static android.os.profiling.DeviceConfigHelper.updateInt;
+
+import static com.android.profiling.utils.DeviceConfigHelper.updateBoolean;
+import static com.android.profiling.utils.DeviceConfigHelper.updateInt;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -61,6 +62,7 @@ import android.util.SparseArray;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.profiling.utils.DeviceConfigHelper;
 import com.android.server.SystemService;
 
 import java.io.File;

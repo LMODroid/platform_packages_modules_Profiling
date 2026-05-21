@@ -42,7 +42,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -54,14 +54,13 @@ import android.os.AnomalyRequestResult;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.IProfilingService;
 import android.os.Parcel;
 import android.os.ProfilingManager;
 import android.os.ProfilingResult;
 import android.os.ProfilingServiceHelper;
 import android.os.ProfilingTrigger;
-import android.os.profiling.DeviceConfigHelper;
 import android.os.profiling.Flags;
-import android.os.profiling.ProfilingService;
 import android.os.profiling.ProfilingStatsLog;
 import android.platform.test.annotations.RequiresFlagsDisabled;
 import android.platform.test.annotations.RequiresFlagsEnabled;
@@ -74,6 +73,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnit4;
 
 import com.android.modules.utils.testing.ExtendedMockitoRule;
+import com.android.profiling.utils.DeviceConfigHelper;
 
 import com.google.common.truth.Expect;
 
@@ -1064,7 +1064,7 @@ public final class ProfilingFrameworkTests {
 
         disableRateLimiter();
 
-        mProfilingManager.mProfilingService = spy(new ProfilingService(mContext));
+        mProfilingManager.mProfilingService = mock(IProfilingService.class);
 
         AppCallback callback = new AppCallback();
 
@@ -1093,7 +1093,7 @@ public final class ProfilingFrameworkTests {
         overrideStackSamplingDeviceConfigValues(
                 false, ONE_SECOND_MS, ONE_SECOND_MS, FIVE_SECONDS_MS);
 
-        mProfilingManager.mProfilingService = spy(new ProfilingService(mContext));
+        mProfilingManager.mProfilingService = mock(IProfilingService.class);
 
         AppCallback callback = new AppCallback();
 

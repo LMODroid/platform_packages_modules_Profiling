@@ -29,6 +29,7 @@ java_library {
     libs: [
         "framework-annotations-lib",
         "framework-statsd.stubs.module_lib",
+        "framework-configinfrastructure.stubs.module_lib",
         "jsr305",
     ],
     static_libs: [

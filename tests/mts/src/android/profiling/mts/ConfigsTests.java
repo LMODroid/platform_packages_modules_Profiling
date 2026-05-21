@@ -23,7 +23,6 @@ import static org.junit.Assert.assertThrows;
 import android.os.Bundle;
 import android.os.ProfilingManager;
 import android.os.profiling.Configs;
-import android.os.profiling.DeviceConfigHelper;
 import android.os.profiling.Flags;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
@@ -31,6 +30,8 @@ import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.provider.DeviceConfig;
 
 import androidx.test.runner.AndroidJUnit4;
+
+import com.android.profiling.utils.DeviceConfigHelper;
 
 import com.google.common.truth.Expect;
 

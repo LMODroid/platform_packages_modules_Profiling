@@ -92,5 +92,5 @@ public final class ProfilingTriggerData {
 
         return builder.build();
     }
-    // LINT.ThenChange(/tests/cts/src/android/profiling/cts/ProfilingServiceTests.java:trigger_equals)
+    // LINT.ThenChange(/tests/mts/src/android/profiling/mts/ProfilingServiceTests.java:trigger_equals)
 }

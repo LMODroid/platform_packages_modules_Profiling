@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package android.os.profiling;
+package com.android.profiling.utils;
 
 import android.provider.DeviceConfig;
 
