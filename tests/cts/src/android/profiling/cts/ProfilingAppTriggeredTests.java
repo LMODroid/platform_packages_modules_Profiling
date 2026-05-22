@@ -35,7 +35,7 @@ import static android.profiling.cts.ProfilingTestUtils.OUTPUT_FILE_TRACE_SUFFIX;
 import static android.profiling.cts.ProfilingTestUtils.assertProfilingResultSuccess;
 import static android.profiling.cts.ProfilingTestUtils.executeShellCmd;
 import static android.profiling.cts.ProfilingTestUtils.isProcessAlive;
-import static android.profiling.cts.ProfilingTestUtils.resetAllConfigs;
+import static android.profiling.cts.ProfilingTestUtils.resetOverriddenConfigs;
 import static android.profiling.cts.ProfilingTestUtils.sleep;
 import static android.profiling.cts.ProfilingTestUtils.startSystemTriggeredTraceForTesting;
 import static android.profiling.cts.ProfilingTestUtils.waitForCondition;
@@ -120,7 +120,7 @@ public class ProfilingAppTriggeredTests {
 
     @After
     public void cleanup() {
-        resetAllConfigs();
+        resetOverriddenConfigs();
 
         if (mResultReceiverFilter != null) {
             mResultReceiverFilter.unregister();

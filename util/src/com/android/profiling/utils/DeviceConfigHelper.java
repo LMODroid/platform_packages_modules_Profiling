@@ -21,7 +21,6 @@ import android.provider.DeviceConfig;
 /** Wrapper class for retrieving device configuration values. */
 public final class DeviceConfigHelper {
 
-    // LINT.IfChange(configs)
     // Begin section: Testing specific constants
     // Values here can only be accessed with {@link #getTestBoolean}.
 
@@ -213,7 +212,6 @@ public final class DeviceConfigHelper {
             "profiling_trigger_cold_start_trace_duration_ms";
 
     // End section: Server registered constants
-    // LINT.ThenChange(/tests/cts/src/android/profiling/cts/ProfilingTestUtils.java:reset_configs)
 
     /**
      * Get int param for provided device config name from server side device config namespace or

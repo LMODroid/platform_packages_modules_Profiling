@@ -26,7 +26,8 @@ import static android.profiling.cts.ProfilingTestConstants.REPLY_EXTRA_FILE_VALI
 import static android.profiling.cts.ProfilingTestConstants.REPLY_EXTRA_PROFILING_RESULT;
 import static android.profiling.cts.ProfilingTestUtils.OUTPUT_FILE_JAVA_HEAP_DUMP_SUFFIX;
 import static android.profiling.cts.ProfilingTestUtils.executeShellCmd;
-import static android.profiling.cts.ProfilingTestUtils.resetAllConfigs;
+import static android.profiling.cts.ProfilingTestUtils.overrideDeviceConfig;
+import static android.profiling.cts.ProfilingTestUtils.resetOverriddenConfigs;
 import static android.profiling.cts.ProfilingTestUtils.sleep;
 
 import static com.google.common.truth.Truth.assertWithMessage;
@@ -54,6 +55,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.modules.utils.build.SdkLevel;
 import com.android.modules.utils.testing.ExtendedMockitoRule;
+import com.android.profiling.utils.DeviceConfigHelper;
 
 import com.google.common.truth.Expect;
 
@@ -90,15 +92,16 @@ public class ProfilingMemoryLimiterTests {
     public void setup() {
         mInstrumentation = InstrumentationRegistry.getInstrumentation();
         ProfilingTestUtils.clearQueue();
-        executeShellCmd(
-                "device_config put profiling_testing"
-                        + " system_triggered_profiling.testing_package_name"
-                        + " android.profiling.cts.profilingapp");
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE_TESTING,
+                DeviceConfigHelper.SYSTEM_TRIGGERED_DEBUG_PACKAGE_NAME,
+                "android.profiling.cts.profilingapp");
 
         // Ensure profiling is enabled and allow all apps (bypass debuggable check for test).
-        executeShellCmd("device_config put profiling system_triggered_profiling_new true");
-        executeShellCmd("device_config put profiling system_triggered_profiling_all_apps true");
-        ProfilingTestUtils.overrideDeviceConfig("backstage_power", "anomaly_detector_core_c", true);
+        overrideDeviceConfig(DeviceConfigHelper.NAMESPACE, "system_triggered_profiling_new", true);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE, "system_triggered_profiling_all_apps", true);
+        overrideDeviceConfig("backstage_power", "anomaly_detector_core_c", true);
 
         // Initialize the trigger first. This follows a "set-and-restart" pattern to verify that
         // profiling triggers (configured via addProfilingTriggers) correctly persist for the UID
@@ -112,10 +115,7 @@ public class ProfilingMemoryLimiterTests {
 
     @After
     public void cleanup() {
-        resetAllConfigs();
-        executeShellCmd(
-                "device_config delete profiling_testing"
-                        + " system_triggered_profiling.testing_package_name");
+        resetOverriddenConfigs();
 
         if (mResultReceiverFilter != null) {
             mResultReceiverFilter.unregister();

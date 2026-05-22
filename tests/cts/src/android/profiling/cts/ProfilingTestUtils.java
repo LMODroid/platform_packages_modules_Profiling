@@ -39,11 +39,16 @@ import com.android.profiling.utils.DeviceConfigHelper;
 import com.google.common.truth.Expect;
 import com.google.errorprone.annotations.FormatMethod;
 
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 
 public final class ProfilingTestUtils {
     private static final String TAG = ProfilingTestUtils.class.getSimpleName();
+
+    private static final Map<String, Set<String>> sOverriddenConfigs = new ConcurrentHashMap<>();
 
     // Wait 2 seconds for profiling to get started and collect some data.
     // TODO: b/376440094 - change to query perfetto and confirm profiling is running.
@@ -88,34 +93,48 @@ public final class ProfilingTestUtils {
         return params;
     }
 
-    /** Overrides a device config with a new integer value. */
+    /**
+     * Overrides a device config with a new integer value.
+     *
+     * <p><b>Important:</b> Any test calling this method MUST call {@link #resetOverriddenConfigs()}
+     * in its cleanup/tearDown method to avoid leaking configuration overrides across tests.
+     */
     public static void overrideDeviceConfig(String namespace, String config, int newValue) {
-        executeShellCmd("device_config put %s %s %d", namespace, config, newValue);
-        verifyDeviceConfig(namespace, config, String.valueOf(newValue));
+        overrideDeviceConfig(namespace, config, String.valueOf(newValue));
     }
 
-    /** Overrides a device config with a new string value. */
-    public static void overrideDeviceConfig(String namespace, String config, String newValue) {
-        executeShellCmd("device_config put %s %s %s", namespace, config, newValue);
-        verifyDeviceConfig(namespace, config, newValue);
-    }
-
-    /** Overrides a device config with a new boolean value. */
+    /**
+     * Overrides a device config with a new boolean value.
+     *
+     * <p><b>Important:</b> Any test calling this method MUST call {@link #resetOverriddenConfigs()}
+     * in its cleanup/tearDown method to avoid leaking configuration overrides across tests.
+     */
     public static void overrideDeviceConfig(String namespace, String config, boolean newValue) {
-        executeShellCmd("device_config put %s %s %b", namespace, config, newValue);
-        verifyDeviceConfig(namespace, config, String.valueOf(newValue));
+        overrideDeviceConfig(namespace, config, String.valueOf(newValue));
+    }
+
+    /**
+     * Overrides a device config with a new string value.
+     *
+     * <p><b>Important:</b> Any test calling this method MUST call {@link #resetOverriddenConfigs()}
+     * in its cleanup/tearDown method to avoid leaking configuration overrides across tests.
+     */
+    public static void overrideDeviceConfig(String namespace, String config, String newValue) {
+        executeShellCmdInternal("device_config put %s %s %s", namespace, config, newValue);
+        verifyDeviceConfig(namespace, config, newValue);
+        sOverriddenConfigs
+                .computeIfAbsent(namespace, k -> ConcurrentHashMap.newKeySet())
+                .add(config);
     }
 
     /** Gets the current value of a device config. */
     public static String getDeviceConfig(String namespace, String config) {
-        return executeShellCmd("device_config get %s %s", namespace, config);
+        return executeShellCmdInternal("device_config get %s %s", namespace, config);
     }
 
     /** Deletes a device config override. */
     public static void deleteDeviceConfig(String namespace, String config) {
-        executeShellCmd("device_config delete %s %s", namespace, config);
-        // DO NOT call verifyDeviceConfig. resetAllConfigs batches deleteDeviceConfig, which
-        // increases test runtime dramatically.
+        executeShellCmdInternal("device_config delete %s %s", namespace, config);
     }
 
     /**
@@ -141,175 +160,22 @@ public final class ProfilingTestUtils {
     }
 
     /**
-     * Reset all profiling device configs from both namespaces.
+     * Reset all profiling device configs that were overridden during the test.
      *
-     * <p>This should be called in the cleanup of any test which modified device config values.
-     *
-     * <p>Any config which is overridden in a test must be added here.
+     * <p>This should be called in the cleanup/tearDown method of any test which modified device
+     * config values via {@code overrideDeviceConfig}. It will dynamically revert only the configs
+     * that were tracked as modified during the test run.
      */
-    public static void resetAllConfigs() {
-        // LINT.IfChange(reset_configs)
-        // Testing namespace
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE_TESTING,
-                DeviceConfigHelper.RATE_LIMITER_DISABLE_PROPERTY);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE_TESTING,
-                DeviceConfigHelper.DISABLE_DELETE_TEMPORARY_RESULTS);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE_TESTING,
-                DeviceConfigHelper.SYSTEM_TRIGGERED_DEBUG_PACKAGE_NAME);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE_TESTING,
-                DeviceConfigHelper.DISABLE_SYSTEM_CALLER_ENFORCEMENT);
-
-        // Config namespace
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.KILLSWITCH_SYSTEM_TRACE);
-        deleteDeviceConfig(DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.COST_SYSTEM_TRACE);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_DEFAULT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_MIN);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_MAX);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_DEFAULT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_MIN);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_MAX);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.KILLSWITCH_HEAP_PROFILE);
-        deleteDeviceConfig(DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.COST_HEAP_PROFILE);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.HEAP_PROFILE_TRACK_JAVA_ALLOCATIONS_DEFAULT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.HEAP_PROFILE_FLUSH_TIMEOUT_MS_DEFAULT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_DEFAULT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_MIN);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_MAX);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_DEFAULT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_MIN);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_MAX);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_DEFAULT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MIN);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MAX);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.KILLSWITCH_JAVA_HEAP_DUMP);
-        deleteDeviceConfig(DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.COST_JAVA_HEAP_DUMP);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.JAVA_HEAP_DUMP_DURATION_MS_DEFAULT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.JAVA_HEAP_DUMP_DATA_SOURCE_STOP_TIMEOUT_MS_DEFAULT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_DEFAULT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_MIN);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_MAX);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.KILLSWITCH_STACK_SAMPLING);
-        deleteDeviceConfig(DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.COST_STACK_SAMPLING);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.STACK_SAMPLING_FLUSH_TIMEOUT_MS_DEFAULT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_DEFAULT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_MIN);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_MAX);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_DEFAULT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_MIN);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_MAX);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_DEFAULT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_MIN);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_MAX);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.STACK_SAMPLING_DISCARD_BUFFER_SIZE_KB);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.COST_SYSTEM_TRIGGERED_SYSTEM_TRACE);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.SYSTEM_TRIGGERED_SYSTEM_TRACE_DURATION_MS);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.SYSTEM_TRIGGERED_SYSTEM_TRACE_DISCARD_BUFFER_SIZE_KB);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.SYSTEM_TRIGGERED_SYSTEM_TRACE_RING_BUFFER_SIZE_KB);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.PERSIST_TO_DISK_FREQUENCY_MS);
-        deleteDeviceConfig(DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_1_HOUR);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_PROCESS_1_HOUR);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_24_HOUR);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_PROCESS_24_HOUR);
-        deleteDeviceConfig(DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_7_DAY);
-        deleteDeviceConfig(DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_PROCESS_7_DAY);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.PERFETTO_DESTROY_TIMEOUT_MS);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_RESULT_REDELIVERY_COUNT);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.CLEAR_TEMPORARY_DIRECTORY_FREQUENCY_MS);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.CLEAR_TEMPORARY_DIRECTORY_BOOT_DELAY_MS);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.PROFILING_RECHECK_DELAY_MS);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.REDACTION_CHECK_FREQUENCY_MS);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.REDACTION_MAX_RUNTIME_ALLOTTED_MS);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.PROFILING_TRIGGER_COLD_START_TRACE_DURATION_MS);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MEMORY_ANOMALY_RATE_LIMIT_SYSTEM_QUANTITY);
-        deleteDeviceConfig(
-                DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MEMORY_ANOMALY_RATE_LIMIT_PROCESS_QUANTITY);
-        // LINT.ThenChange(/service/java/com/android/os/profiling/DeviceConfigHelper.java:configs)
+    public static void resetOverriddenConfigs() {
+        synchronized (sOverriddenConfigs) {
+            for (Map.Entry<String, Set<String>> entry : sOverriddenConfigs.entrySet()) {
+                String namespace = entry.getKey();
+                for (String config : entry.getValue()) {
+                    deleteDeviceConfig(namespace, config);
+                }
+            }
+            sOverriddenConfigs.clear();
+        }
     }
 
     /** Sleeps for the given number of milliseconds. */
@@ -330,6 +196,17 @@ public final class ProfilingTestUtils {
      */
     @FormatMethod
     public static String executeShellCmd(String command, Object... args) {
+        String formattedCommand = String.format(command, args).trim();
+        if (formattedCommand.startsWith("device_config")) {
+            throw new IllegalArgumentException(
+                    "Direct device_config commands are not allowed. "
+                            + "Use overrideDeviceConfig or resetOverriddenConfigs instead.");
+        }
+        return executeShellCmdInternal(command, args);
+    }
+
+    @FormatMethod
+    private static String executeShellCmdInternal(String command, Object... args) {
         return SystemUtil.runShellCommand(String.format(command, args));
     }
 

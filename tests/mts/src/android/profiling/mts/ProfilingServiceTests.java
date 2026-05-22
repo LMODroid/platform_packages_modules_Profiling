@@ -18,7 +18,7 @@ package android.profiling.mts;
 
 import static android.profiling.cts.ProfilingTestUtils.getDeviceConfig;
 import static android.profiling.cts.ProfilingTestUtils.overrideDeviceConfig;
-import static android.profiling.cts.ProfilingTestUtils.resetAllConfigs;
+import static android.profiling.cts.ProfilingTestUtils.resetOverriddenConfigs;
 import static android.profiling.cts.ProfilingTestUtils.sleep;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doNothing;
@@ -312,7 +312,7 @@ public final class ProfilingServiceTests {
             mLooperManager.release();
             mLooperManager = null;
         }
-        resetAllConfigs();
+        resetOverriddenConfigs();
     }
 
     /** Test that registering binder callbacks works as expected. */

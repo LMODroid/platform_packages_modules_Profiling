@@ -27,7 +27,7 @@ import static android.profiling.cts.ProfilingTestUtils.getOneSecondDurationParam
 import static android.profiling.cts.ProfilingTestUtils.overrideDeviceConfig;
 import static android.profiling.cts.ProfilingTestUtils.overrideRateLimiter;
 import static android.profiling.cts.ProfilingTestUtils.overrideSystemCallerEnforcement;
-import static android.profiling.cts.ProfilingTestUtils.resetAllConfigs;
+import static android.profiling.cts.ProfilingTestUtils.resetOverriddenConfigs;
 import static android.profiling.cts.ProfilingTestUtils.sleep;
 import static android.profiling.cts.ProfilingTestUtils.startSystemTriggeredTraceForTesting;
 import static android.profiling.cts.ProfilingTestUtils.waitForCondition;
@@ -190,7 +190,7 @@ public final class ProfilingFrameworkTests {
     @After
     public void cleanup() throws Exception {
         mProfilingManager.mProfilingService = null;
-        resetAllConfigs();
+        resetOverriddenConfigs();
 
         File profilingDir =
                 new File(
