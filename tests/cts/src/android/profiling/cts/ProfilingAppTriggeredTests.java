@@ -114,6 +114,7 @@ public class ProfilingAppTriggeredTests {
     public void setup() {
         mInstrumentation = InstrumentationRegistry.getInstrumentation();
         mTestRunningUserId = Process.myUserHandle().getIdentifier();
+        ProfilingTestUtils.clearQueue();
         ProfilingTestUtils.mockProfilingStatsLog();
     }
 

@@ -174,6 +174,7 @@ public final class ProfilingFrameworkTests {
                         android.Manifest.permission.INTERACT_ACROSS_USERS_FULL);
 
         mProfilingManager.clearProfilingTriggers();
+        ProfilingTestUtils.clearQueue();
 
         // Ensure there is no lingering profiling files from previous tests.
         assertFalse(

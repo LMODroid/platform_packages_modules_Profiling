@@ -502,4 +502,9 @@ public final class ProfilingTestUtils {
                                         anyInt(),
                                         anyBoolean()));
     }
+
+    /** Clear the queue of completed profiling results. */
+    public static void clearQueue() {
+        executeShellCmd("cmd profiling_service clear-queue");
+    }
 }

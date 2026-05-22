@@ -89,6 +89,7 @@ public class ProfilingMemoryLimiterTests {
     @Before
     public void setup() {
         mInstrumentation = InstrumentationRegistry.getInstrumentation();
+        ProfilingTestUtils.clearQueue();
         executeShellCmd(
                 "device_config put profiling_testing"
                         + " system_triggered_profiling.testing_package_name"
