@@ -152,9 +152,9 @@ public abstract class RateLimiterBase {
 
     /**
      * Check whether a profiling session with a specified cost is allowed to run per current rate
-     * limiting restrictions. If the request is allowed, it will be stored as having run.
+     * limiting restrictions.
      */
-    public @RateLimitResult int isProfilingRequestAllowed(int uid, int cost) {
+    public @RateLimitResult int hasQuota(int uid, int cost) {
         if (!mDataLoaded.get()) {
             // Requests are rejected before rate limiter data is loaded or if data load fails.
             Log.e(TAG, "Data loading in progress or failed, request denied.");
@@ -201,13 +201,30 @@ public abstract class RateLimiterBase {
                     return status;
                 }
             }
+        }
+        return status;
+    }
 
-            // Request is allowed, iterate through again to record the cost and then return result.
+    /** Record the cost for a profiling request that has been made. */
+    public void recordQuota(int uid, int cost) {
+        final long currentTimeMillis = mInjector.getCurrentTimeMillis();
+        synchronized (mLock) {
             for (int i = 0; i < mPastRuns.size(); i++) {
                 mPastRuns.get(i).add(uid, cost, currentTimeMillis);
             }
         }
         maybePersistToDisk();
+    }
+
+    /**
+     * Check whether a profiling session with a specified cost is allowed to run per current rate
+     * limiting restrictions. If the request is allowed, it will be stored as having run.
+     */
+    public @RateLimitResult int isProfilingRequestAllowed(int uid, int cost) {
+        int status = hasQuota(uid, cost);
+        if (status == RATE_LIMIT_RESULT_ALLOWED) {
+            recordQuota(uid, cost);
+        }
         return status;
     }
 

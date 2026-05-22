@@ -981,6 +981,9 @@ public class ProfilingService extends IProfilingService.Stub {
             case APPROVED:
                 // Session has been approved by rate limiter, so continue on to start profiling.
                 startProfiling(session);
+                // Now that we've started the session, check whether any remaining apps have quota
+                // and if not stop the background trace.
+                checkAndEndSystemTriggeredTraceIfNoEligibleApps();
                 break;
             case PROFILING_STARTED:
                 // Profiling has been successfully started. Next step depends on whether or not the
@@ -2123,9 +2126,10 @@ public class ProfilingService extends IProfilingService.Stub {
                 return;
             }
 
-            String[] packageNames = getPackageNamesRequiringBackgroundTrace();
+            BackgroundTraceEligibility backgroundTraceEligibility =
+                    getBackgroundTraceEligibility(true);
 
-            if (packageNames.length == 0) {
+            if (backgroundTraceEligibility.mPackageNames.length == 0) {
                 // No apps have registered interest in system triggered profiling and no debug
                 // package is set, so don't bother to start a trace for it.
                 if (DEBUG) {
@@ -2139,12 +2143,23 @@ public class ProfilingService extends IProfilingService.Stub {
                 return;
             }
 
+            if (!backgroundTraceEligibility.mAnyAppHasQuota) {
+                if (DEBUG) {
+                    Log.d(TAG, "System triggered trace not started due to no apps having quota.");
+                }
+                LoggingHelper.logProfilingBackgroundTraceState(
+                        LoggingHelper.BACKGROUND_TRACE_STATE_NOT_STARTED_NO_RATE_LIMITING_QUOTA);
+                return;
+            }
+
             String uniqueSessionName =
                     SYSTEM_TRIGGERED_SESSION_NAME_PREFIX + System.currentTimeMillis();
 
             byte[] config =
                     Configs.generateSystemTriggeredTraceConfig(
-                            uniqueSessionName, packageNames, mDebugPackageName != null);
+                            uniqueSessionName,
+                            backgroundTraceEligibility.mPackageNames,
+                            mDebugPackageName != null);
             String outputFile =
                     sTempTracePath
                             + SYSTEM_TRIGGERED_SESSION_NAME_PREFIX
@@ -2669,6 +2684,10 @@ public class ProfilingService extends IProfilingService.Stub {
                             ProfilingResult.ERROR_FAILED_EXECUTING,
                             tag,
                             triggerType);
+
+                    // Check whether any remaining apps have quota and if not stop the background
+                    // trace.
+                    checkAndEndSystemTriggeredTraceIfNoEligibleApps();
                     return;
                 }
             }
@@ -2693,6 +2712,9 @@ public class ProfilingService extends IProfilingService.Stub {
                     ProfilingResult.ERROR_FAILED_EXECUTING,
                     tag,
                     triggerType);
+
+            // Check whether any remaining apps have quota and if not stop the background trace.
+            checkAndEndSystemTriggeredTraceIfNoEligibleApps();
             return;
         }
 
@@ -2726,6 +2748,10 @@ public class ProfilingService extends IProfilingService.Stub {
             session.setErrorMessage(RATE_LIMITER_DISABLED_ERROR_MESSAGE);
         }
         moveSessionToQueue(session, true);
+
+        // Check whether any remaining apps have quota and if not stop the background trace.
+        checkAndEndSystemTriggeredTraceIfNoEligibleApps();
+
         advanceTracingSession(session, TracingState.PROFILING_FINISHED);
 
         maybePersistToDisk();
@@ -3116,47 +3142,138 @@ public class ProfilingService extends IProfilingService.Stub {
         mAnomalyCallback = callback;
     }
 
+    private static final class BackgroundTraceEligibility {
+        final boolean mAnyAppHasQuota;
+        final String[] mPackageNames;
+
+        BackgroundTraceEligibility(boolean anyAppHasQuota, String[] packageNames) {
+            mAnyAppHasQuota = anyAppHasQuota;
+            mPackageNames = packageNames;
+        }
+    }
+
     /**
-     * Get a list of all package names which have registered profiling triggers that require a
-     * background system trace.
+     * Get eligibility for system triggered background tracing, by determining if there are any
+     * registered profiling triggers that require a background system trace and have available rate
+     * limiting quota.
      */
-    private String[] getPackageNamesRequiringBackgroundTrace() {
-        Set<String> packageNamesSet = new ArraySet<>();
+    private BackgroundTraceEligibility getBackgroundTraceEligibility(boolean collectPackageNames) {
+        Set<String> packageNames = new ArraySet<>();
 
         // Iterate over all packages that have registered triggers.
         ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>> packageTriggersMap =
                 mAppTriggers.getMap();
+        boolean anyAppHasQuota = mDebugPackageName != null;
+
         for (int i = 0; i < packageTriggersMap.size(); i++) {
             String packageName = packageTriggersMap.keyAt(i);
             SparseArray<SparseArray<ProfilingTriggerData>> uidTriggersMap =
                     packageTriggersMap.valueAt(i);
             boolean added = false;
+
             // Iterate over all UIDs that have registered triggers for this package.
             for (int j = 0; j < uidTriggersMap.size(); j++) {
+                int uid = uidTriggersMap.keyAt(j);
                 SparseArray<ProfilingTriggerData> triggersByType = uidTriggersMap.valueAt(j);
+
                 // Iterate over all triggers registered for this UID.
                 for (int k = 0; k < triggersByType.size(); k++) {
                     ProfilingTriggerData triggerData = triggersByType.valueAt(k);
                     if (ProfilingTrigger.usesBackgroundSystemTrace(triggerData.getTriggerType())) {
-                        packageNamesSet.add(packageName);
+                        if (collectPackageNames) {
+                            // Add the package name if we're collecting that.
+                            packageNames.add(packageName);
+                        }
+
+                        // Regardless of whether or not we collected the package name, we know that
+                        // this package + uid combination has at least one trigger that requires a
+                        // background system trace, so mark added and exit this loop of triggers.
                         added = true;
-                        break; // Found a trigger, no need to check other triggers for this UID.
+                        break;
                     }
                 }
+
                 if (added) {
-                    break; // Found a trigger, no need to check other UIDs for this package.
+                    if (anyAppHasQuota) {
+                        // If we already found an app with quota then we don't need to continue this
+                        // (middle) loop of uids so break.
+                        break;
+                    } else {
+                        // If we haven't found an app with quota yet, then check this uid's quota.
+                        // If this uid has quota then break out of the middle loop, if not continue
+                        // looking for uids associated with this package that may have quota.
+                        int systemRateLimiterResult =
+                                getRateLimiter()
+                                        .hasQuota(
+                                                uid,
+                                                ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
+                                                true,
+                                                null);
+                        if (systemRateLimiterResult == RateLimiterBase.RATE_LIMIT_RESULT_ALLOWED) {
+                            anyAppHasQuota = true;
+                            break;
+                        }
+                    }
                 }
+            }
+
+            if (!collectPackageNames && anyAppHasQuota) {
+                // If we're not collecting package names then we can exit the outer loop at the
+                // first occurrence of a uid with quota.
+                break;
             }
         }
 
-        if (mDebugPackageName == null || packageNamesSet.contains(mDebugPackageName)) {
-            return packageNamesSet.toArray(new String[0]);
+        if (collectPackageNames && mDebugPackageName != null) {
+            packageNames.add(mDebugPackageName);
         }
 
-        // Add debug package name if mDebugPackageName is set and it's not already in the list.
-        List<String> resultList = new ArrayList<>(packageNamesSet);
-        resultList.add(mDebugPackageName);
-        return resultList.toArray(new String[0]);
+        return new BackgroundTraceEligibility(anyAppHasQuota, packageNames.toArray(new String[0]));
+    }
+
+    private void checkAndEndSystemTriggeredTraceIfNoEligibleApps() {
+        synchronized (mLock) {
+            if (mSystemTriggeredTraceProcess == null || !mSystemTriggeredTraceProcess.isAlive()) {
+                if (DEBUG) {
+                    Log.d(
+                            TAG,
+                            "checkAndEndSystemTriggeredTraceIfNoEligibleApps: Trace process is not"
+                                    + " running, returning.");
+                }
+                return;
+            }
+
+            if (mDebugPackageName != null) {
+                if (DEBUG) {
+                    Log.d(
+                            TAG,
+                            "checkAndEndSystemTriggeredTraceIfNoEligibleApps: Debug package is set,"
+                                    + " returning.");
+                }
+                return;
+            }
+
+            BackgroundTraceEligibility backgroundTraceEligibility =
+                    getBackgroundTraceEligibility(false);
+
+            if (backgroundTraceEligibility.mAnyAppHasQuota) {
+                if (DEBUG) {
+                    Log.d(
+                            TAG,
+                            "checkAndEndSystemTriggeredTraceIfNoEligibleApps: Some app has quota,"
+                                    + " returning.");
+                }
+                return;
+            }
+
+            if (DEBUG) {
+                Log.d(
+                        TAG,
+                        "checkAndEndSystemTriggeredTraceIfNoEligibleApps: No eligible apps remain"
+                                + " for background triggers, ending trace early.");
+            }
+            stopSystemTriggeredTraceLocked();
+        }
     }
 
     private void enforceAnomalyTriggerType(int triggerType) {

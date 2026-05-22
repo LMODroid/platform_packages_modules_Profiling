@@ -59,6 +59,7 @@ public final class LoggingHelper {
     public static final int BACKGROUND_TRACE_STATE_NOT_STARTED_TRIGGERS_NOT_LOADED = 3;
     public static final int BACKGROUND_TRACE_STATE_NOT_STARTED_ALREADY_RUNNING = 4;
     public static final int BACKGROUND_TRACE_STATE_STOPPED = 5;
+    public static final int BACKGROUND_TRACE_STATE_NOT_STARTED_NO_RATE_LIMITING_QUOTA = 6;
 
     public static final int TRIGGER_CALLBACK_STATUS_UNSPECIFIED = 0;
     public static final int TRIGGER_CALLBACK_STATUS_RECEIVED = 1;
@@ -141,6 +142,7 @@ public final class LoggingHelper {
                 BACKGROUND_TRACE_STATE_NOT_STARTED_TRIGGERS_NOT_LOADED,
                 BACKGROUND_TRACE_STATE_NOT_STARTED_ALREADY_RUNNING,
                 BACKGROUND_TRACE_STATE_STOPPED,
+                BACKGROUND_TRACE_STATE_NOT_STARTED_NO_RATE_LIMITING_QUOTA,
             })
     @Retention(RetentionPolicy.SOURCE)
     public @interface BackgroundTraceState {}
