@@ -107,13 +107,14 @@ import java.util.function.Consumer;
 @RunWith(AndroidJUnit4.class)
 public final class ProfilingFrameworkTests {
 
-    // Wait for callback for 5 seconds at a time for up to 60 increments totalling 5 minutes.
-    private static final int CALLBACK_WAIT_TIME_INCREMENT_MS = 5 * 1000;
-    private static final int CALLBACK_WAIT_TIME_INCREMENTS_COUNT = 60;
+    // Wait for callback for up to 5 minutes.
+    private static final long CALLBACK_WAIT_TIMEOUT_MINUTES = 5;
 
-    // Smaller number of increments for cancel case - wait for callback for 5 seconds at a time for
-    // up to 4 increments totalling 20 seconds.
-    private static final int CALLBACK_CANCEL_WAIT_TIME_INCREMENTS_COUNT = 4;
+    // Wait for callback for up to 20 seconds for the cancel case.
+    private static final long CALLBACK_CANCEL_WAIT_TIMEOUT_SECONDS = 20;
+
+    // Wait for anomaly callback for up to 10 seconds.
+    private static final long ANOMALY_CALLBACK_WAIT_TIMEOUT_SECONDS = 10;
 
     // Wait 2 seconds for profiling to finish processing and transfer result to app.
     private static final int WAIT_TIME_FOR_PROFILING_POST_PROCESSING_MS = 2 * 1000;
@@ -296,8 +297,9 @@ public final class ProfilingFrameworkTests {
         waitForCallback(callback);
 
         // Assert that result matches assumptions for success.
-        confirmCollectionSuccess(callback.mResult, OUTPUT_FILE_JAVA_HEAP_DUMP_SUFFIX);
-        dumpTrace(callback.mResult);
+        ProfilingResult result = callback.mResult;
+        confirmCollectionSuccess(result, OUTPUT_FILE_JAVA_HEAP_DUMP_SUFFIX);
+        dumpTrace(result);
     }
 
     /** Test that profiling request for heap profile succeeds and returns a non-empty file. */
@@ -333,8 +335,9 @@ public final class ProfilingFrameworkTests {
         mallocThread.stop();
 
         // Assert that result matches assumptions for success.
-        confirmCollectionSuccess(callback.mResult, OUTPUT_FILE_HEAP_PROFILE_SUFFIX);
-        dumpTrace(callback.mResult);
+        ProfilingResult result = callback.mResult;
+        confirmCollectionSuccess(result, OUTPUT_FILE_HEAP_PROFILE_SUFFIX);
+        dumpTrace(result);
     }
 
     /** Test that profiling request for stack sampling succeeds and returns a non-empty file. */
@@ -367,8 +370,9 @@ public final class ProfilingFrameworkTests {
         busy.stop();
 
         // Assert that result matches assumptions for success.
-        confirmCollectionSuccess(callback.mResult, OUTPUT_FILE_STACK_SAMPLING_SUFFIX);
-        dumpTrace(callback.mResult);
+        ProfilingResult result = callback.mResult;
+        confirmCollectionSuccess(result, OUTPUT_FILE_STACK_SAMPLING_SUFFIX);
+        dumpTrace(result);
     }
 
     /**
@@ -410,8 +414,9 @@ public final class ProfilingFrameworkTests {
         busy.stop();
 
         // Assert that result matches assumptions for success.
-        confirmCollectionSuccess(callback.mResult, OUTPUT_FILE_TRACE_SUFFIX);
-        dumpTrace(callback.mResult);
+        ProfilingResult result = callback.mResult;
+        confirmCollectionSuccess(result, OUTPUT_FILE_TRACE_SUFFIX);
+        dumpTrace(result);
     }
 
     /**
@@ -442,8 +447,9 @@ public final class ProfilingFrameworkTests {
         waitForCallback(callback);
 
         // Assert trace has succeeded.
-        confirmCollectionSuccess(callback.mResult, OUTPUT_FILE_TRACE_SUFFIX);
-        dumpTrace(callback.mResult);
+        ProfilingResult result = callback.mResult;
+        confirmCollectionSuccess(result, OUTPUT_FILE_TRACE_SUFFIX);
+        dumpTrace(result);
     }
 
     /** Test that cancelling java heap dump stops collection and still receives correct result. */
@@ -800,10 +806,11 @@ public final class ProfilingFrameworkTests {
         waitForCallback(callback);
 
         // Assert that used tag matches returned tag.
-        assertTrue(fullTag.equals(callback.mResult.getTag()));
+        ProfilingResult result = callback.mResult;
+        assertTrue(fullTag.equals(result.getTag()));
 
         // Split the path to obtain the filename.
-        String[] pathArray = callback.mResult.getResultFilePath().split("/");
+        String[] pathArray = result.getResultFilePath().split("/");
         // Then split the filename to obtain the tag section.
         String[] nameArray = pathArray[pathArray.length - 1].split("_");
 
@@ -1382,11 +1389,12 @@ public final class ProfilingFrameworkTests {
         waitForCallback(callbackGeneral);
 
         // Finally, confirm that a result was received.
+        ProfilingResult result = callbackGeneral.mResult;
         confirmCollectionSuccess(
-                callbackGeneral.mResult,
+                result,
                 OUTPUT_FILE_TRACE_SUFFIX,
                 ProfilingTrigger.TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE);
-        assertTrue(tag.equals(callbackGeneral.mResult.getTag()));
+        assertTrue(tag.equals(result.getTag()));
     }
 
     /**
@@ -1531,9 +1539,8 @@ public final class ProfilingFrameworkTests {
                 .that(latch.await(duration.toSeconds() + 10, TimeUnit.SECONDS))
                 .isTrue();
 
-        // The latch counts down when collection is complete, but before a callback is necessarily
-        // received, so wait for a bit.
-        sleep(WAIT_TIME_FOR_PROFILING_POST_PROCESSING_MS);
+        // Wait for the callback to receive the result.
+        waitForCallback(callbackGeneral);
 
         // Confirm that a result was received.
         confirmCollectionSuccess(
@@ -1977,15 +1984,16 @@ public final class ProfilingFrameworkTests {
                 getOneSecondDurationParamBundle());
 
         // Wait for the collection to finish and deliver to anomalyCallback
-        waitForCondition(() -> anomalyCallback.mResult != null, TEN_SECONDS_MS, true);
+        waitForAnomalyCallback(anomalyCallback);
 
         // Get the file name of the result file.
-        String resultFile = anomalyCallback.mResult.getResultFilePath();
+        AnomalyRequestResult result = anomalyCallback.mResult;
+        String resultFile = result.getResultFilePath();
         String[] filePathArray = resultFile.split("/");
         String fileName = filePathArray[filePathArray.length - 1];
 
         // Reset anomalyCallback for later use
-        anomalyCallback.mResult = null;
+        anomalyCallback.reset();
 
         // Send anomaly with the file name we just obtained.
         UUID key =
@@ -1998,6 +2006,7 @@ public final class ProfilingFrameworkTests {
 
         // Wait to receive the result.
         waitForCallback(callbackGeneral);
+        waitForAnomalyCallback(anomalyCallback);
 
         // Confirm that result was received and is valid.
         confirmCollectionSuccess(
@@ -2059,6 +2068,9 @@ public final class ProfilingFrameworkTests {
         // We can't wait for nothing to happen, so wait 10 seconds which should be long enough.
         sleep(WAIT_TIME_FOR_TRIGGERED_PROFILING_NO_RESULT);
 
+        // Wait for the anomaly callback to receive the result.
+        waitForAnomalyCallback(anomalyCallback);
+
         // Confirm that no result was received to the app callback.
         expect.withMessage("callbackGeneral.mResult").that(callbackGeneral.mResult).isNull();
 
@@ -2106,6 +2118,9 @@ public final class ProfilingFrameworkTests {
 
         // We can't wait for nothing to happen, so wait 10 seconds which should be long enough.
         sleep(WAIT_TIME_FOR_TRIGGERED_PROFILING_NO_RESULT);
+
+        // Wait for the anomaly callback to receive the result.
+        waitForAnomalyCallback(anomalyCallback);
 
         // Confirm that no result was received to the app callback.
         expect.withMessage("callbackGeneral.mResult").that(callbackGeneral.mResult).isNull();
@@ -2162,8 +2177,9 @@ public final class ProfilingFrameworkTests {
                         REQUEST_TAG_TEXT,
                         null);
 
-        // Wait for the app to receive the result.
+        // Wait for both callbacks to receive results.
         waitForCallback(callbackGeneral);
+        waitForAnomalyCallback(anomalyCallback);
 
         // Confirm that result received by app is as expected.
         confirmCollectionSuccess(
@@ -2216,6 +2232,7 @@ public final class ProfilingFrameworkTests {
                         getOneSecondDurationParamBundle());
 
         waitForCallback(callbackGeneral);
+        waitForAnomalyCallback(anomalyCallback);
 
         // Confirm that result received by app is as expected.
         confirmCollectionSuccess(
@@ -2268,6 +2285,7 @@ public final class ProfilingFrameworkTests {
                         getOneSecondDurationParamBundle());
 
         waitForCallback(callbackGeneral);
+        waitForAnomalyCallback(anomalyCallback);
 
         // Confirm that result received by app is as expected.
         confirmCollectionSuccess(
@@ -2316,6 +2334,9 @@ public final class ProfilingFrameworkTests {
 
         // We can't wait for nothing to happen, so wait 10 seconds which should be long enough.
         sleep(WAIT_TIME_FOR_TRIGGERED_PROFILING_NO_RESULT);
+
+        // Wait for the anomaly callback to receive the result.
+        waitForAnomalyCallback(anomalyCallback);
 
         // Confirm that no result was received to the app callback.
         expect.withMessage("callbackGeneral.mResult").that(callbackGeneral.mResult).isNull();
@@ -2376,6 +2397,9 @@ public final class ProfilingFrameworkTests {
         // We can't wait for nothing to happen, so wait 10 seconds which should be long enough.
         sleep(WAIT_TIME_FOR_TRIGGERED_PROFILING_NO_RESULT);
 
+        // Wait for the anomaly callback to receive the result.
+        waitForAnomalyCallback(anomalyCallback);
+
         // Confirm that no result was received to the app callback.
         expect.withMessage("callbackGeneral.mResult").that(callbackGeneral.mResult).isNull();
 
@@ -2429,6 +2453,9 @@ public final class ProfilingFrameworkTests {
 
         // We can't wait for nothing to happen, so wait 10 seconds which should be long enough.
         sleep(WAIT_TIME_FOR_TRIGGERED_PROFILING_NO_RESULT);
+
+        // Wait for the anomaly callback to receive the result.
+        waitForAnomalyCallback(anomalyCallback);
 
         // Confirm that no result was received to the app callback.
         expect.withMessage("callbackGeneral.mResult").that(callbackGeneral.mResult).isNull();
@@ -2677,35 +2704,43 @@ public final class ProfilingFrameworkTests {
         overrideRateLimiter(false);
     }
 
-    /** Wait for callback to be triggered. Waits for up to 5 minutes, checking every 5 seconds. */
+    /** Wait for callback to be triggered. Waits for up to 5 minutes. */
     private void waitForCallback(AppCallback callback) {
-        waitForCallback(
-                callback, CALLBACK_WAIT_TIME_INCREMENT_MS, CALLBACK_WAIT_TIME_INCREMENTS_COUNT);
+        waitForCallback(callback, CALLBACK_WAIT_TIMEOUT_MINUTES, TimeUnit.MINUTES);
     }
 
-    /**
-     * Wait for callback to be triggered after cancellation. Waits for up to 20 seconds, checking
-     * every 5 seconds.
-     */
+    /** Wait for callback to be triggered after cancellation. Waits for up to 20 seconds. */
     private void waitForCancelCallback(AppCallback callback) {
-        waitForCallback(
-                callback,
-                CALLBACK_WAIT_TIME_INCREMENT_MS,
-                CALLBACK_CANCEL_WAIT_TIME_INCREMENTS_COUNT);
+        waitForCallback(callback, CALLBACK_CANCEL_WAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     }
 
-    /**
-     * Wait for callback to be triggered. Waits up to incrementMs * count, checking every
-     * incrementMs milliseconds.
-     */
-    private void waitForCallback(AppCallback callback, int incrementMs, int count) {
-        for (int i = 0; i < count; i++) {
-            sleep(incrementMs);
-            if (callback.mResult != null) {
-                return;
+    /** Wait for callback to be triggered with a custom timeout. */
+    private void waitForCallback(AppCallback callback, long timeout, TimeUnit unit) {
+        try {
+            if (!callback.await(timeout, unit)) {
+                fail("Test timed out waiting for callback");
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail("Interrupted waiting for callback: " + e.getMessage());
         }
-        fail("Test timed out waiting for callback");
+    }
+
+    /** Wait for anomaly callback to be triggered. Waits for up to 10 seconds. */
+    private void waitForAnomalyCallback(AnomalyCallback callback) {
+        waitForAnomalyCallback(callback, ANOMALY_CALLBACK_WAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    /** Wait for anomaly callback to be triggered with a custom timeout. */
+    private void waitForAnomalyCallback(AnomalyCallback callback, long timeout, TimeUnit unit) {
+        try {
+            if (!callback.await(timeout, unit)) {
+                fail("Test timed out waiting for anomaly callback");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail("Interrupted waiting for anomaly callback: " + e.getMessage());
+        }
     }
 
     /** Assert that result matches a success case, specifically: contains a path and no errors. */
@@ -2726,25 +2761,26 @@ public final class ProfilingFrameworkTests {
     /** Verify that results in anomaly callback match provided expectations. */
     private void confirmAnomalyResult(
             AnomalyCallback callback, int status, UUID key, String tag, boolean fileNotNull) {
-        assertNotNull(callback.mResult);
-        expect.withMessage("callback.mResult.getErrorCode()")
-                .that(callback.mResult.getErrorCode())
+        AnomalyRequestResult result = callback.mResult;
+        assertNotNull(result);
+        expect.withMessage("result.getErrorCode()")
+                .that(result.getErrorCode())
                 .isEqualTo(status);
-        assertEquals(key, callback.mResult.getKey());
-        expect.withMessage("callback.mResult.getTag()")
-                .that(callback.mResult.getTag())
+        assertEquals(key, result.getKey());
+        expect.withMessage("result.getTag()")
+                .that(result.getTag())
                 .isEqualTo(tag);
         if (fileNotNull) {
-            expect.withMessage("callback.mResult.getResultFilePath()")
-                    .that(callback.mResult.getResultFilePath())
+            expect.withMessage("result.getResultFilePath()")
+                    .that(result.getResultFilePath())
                     .isNotNull();
         } else {
-            expect.withMessage("callback.mResult.getResultFilePath()")
-                    .that(callback.mResult.getResultFilePath())
+            expect.withMessage("result.getResultFilePath()")
+                    .that(result.getResultFilePath())
                     .isNull();
         }
-        expect.withMessage("callback.mResult.getUid()")
-                .that(callback.mResult.getUid())
+        expect.withMessage("result.getUid()")
+                .that(result.getUid())
                 .isEqualTo(Binder.getCallingUid());
     }
 
@@ -2852,21 +2888,47 @@ public final class ProfilingFrameworkTests {
 
     public static class AppCallback implements Consumer<ProfilingResult> {
 
-        public ProfilingResult mResult;
+        private final CountDownLatch mLatch = new CountDownLatch(1);
+        public volatile ProfilingResult mResult;
 
         @Override
         public void accept(ProfilingResult result) {
             mResult = result;
+            mLatch.countDown();
+        }
+
+        public boolean await(long timeout, TimeUnit unit) throws InterruptedException {
+            return mLatch.await(timeout, unit);
         }
     }
 
     public static class AnomalyCallback implements Consumer<AnomalyRequestResult> {
 
-        public AnomalyRequestResult mResult;
+        private final Object mLock = new Object();
+        private CountDownLatch mLatch = new CountDownLatch(1);
+        public volatile AnomalyRequestResult mResult;
 
         @Override
         public void accept(AnomalyRequestResult result) {
-            mResult = result;
+            synchronized (mLock) {
+                mResult = result;
+                mLatch.countDown();
+            }
+        }
+
+        public boolean await(long timeout, TimeUnit unit) throws InterruptedException {
+            CountDownLatch latch;
+            synchronized (mLock) {
+                latch = mLatch;
+            }
+            return latch.await(timeout, unit);
+        }
+
+        public void reset() {
+            synchronized (mLock) {
+                mResult = null;
+                mLatch = new CountDownLatch(1);
+            }
         }
     }
 
