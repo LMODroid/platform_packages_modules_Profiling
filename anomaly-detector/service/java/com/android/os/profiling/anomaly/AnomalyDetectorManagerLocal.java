@@ -23,6 +23,8 @@ import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.profiling.anomaly.flags.Flags;
 
+import com.android.os.profiling.anomaly.collector.FlexibleConfig;
+import com.android.os.profiling.anomaly.collector.FlexibleData;
 import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SignalCollectorConfig;
 import com.android.os.profiling.anomaly.collector.SignalCollectorData;
@@ -55,6 +57,23 @@ public interface AnomalyDetectorManagerLocal {
             @NonNull SignalCollector<T, U> collector);
 
     /**
+     * Registers a new flexible {@link SignalCollector} with a unique String name.
+     *
+     * <p>This registration method is used for configurable collectors that share the generic {@link
+     * FlexibleConfig} and {@link FlexibleData} contracts. The rule engine resolves data sources
+     * defined by string names in anomaly rules (e.g., {@code "cpu_collector"}) to these registered
+     * instances at runtime.
+     *
+     * @param name The unique string identifier for the collector, matching the source name used in
+     *     backend rules.
+     * @param collector The flexible {@link SignalCollector} instance to register.
+     * @throws IllegalArgumentException if a collector with the same name is already registered.
+     */
+    @FlaggedApi(android.os.profiling.anomaly.beta.flags.Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    void registerSignalCollector(
+            @NonNull String name, @NonNull SignalCollector<FlexibleConfig, FlexibleData> collector);
+
+    /**
      * Unregisters a {@link SignalCollector} from the AnomalyDetector service.
      *
      * @param <T> The specific type of {@link SignalCollectorConfig} that the collector handles.
@@ -64,4 +83,14 @@ public interface AnomalyDetectorManagerLocal {
      */
     <T extends SignalCollectorConfig, U extends SignalCollectorData> void unregisterSignalCollector(
             @NonNull Class<T> configType, @NonNull Class<U> dataType);
+
+    /**
+     * Unregisters a previously registered flexible {@link SignalCollector} by its String name.
+     *
+     * <p>If a collector with the given name is not registered, this method is a no-op.
+     *
+     * @param name The unique string identifier of the collector to unregister.
+     */
+    @FlaggedApi(android.os.profiling.anomaly.beta.flags.Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    void unregisterSignalCollector(@NonNull String name);
 }

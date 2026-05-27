@@ -20,15 +20,22 @@ import static com.google.common.truth.Truth.assertThat;
 
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
+import android.os.Bundle;
+import android.os.OutcomeReceiver;
+
 import androidx.test.runner.AndroidJUnit4;
 
+import com.android.os.profiling.anomaly.collector.FlexibleConfig;
+import com.android.os.profiling.anomaly.collector.FlexibleData;
 import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SignalCollectorConfig;
 import com.android.os.profiling.anomaly.collector.SignalCollectorData;
+import com.android.os.profiling.anomaly.collector.SubscriptionId;
 import com.android.os.profiling.anomaly.core.SignalTypeId;
 
 import org.junit.Before;
@@ -50,6 +57,7 @@ public final class SignalCollectorRegistryImplTests {
 
     @Mock private SignalCollector<TestConfig, TestData> mTestCollector;
     @Mock private SignalCollector<AnotherConfig, AnotherData> mAnotherTestCollector;
+    @Mock private SignalCollector<FlexibleConfig, FlexibleData> mMockCollector;
     @Mock private Consumer<SignalTypeId> mCallback;
 
     private SignalCollectorRegistryImpl mRegistry;
@@ -209,5 +217,153 @@ public final class SignalCollectorRegistryImplTests {
         mRegistry.unregisterSignalCollector(TestConfig.class, TestData.class);
 
         verify(mCallback, never()).accept(any());
+    }
+
+    @Test
+    public void registerSignalCollector_flexible_success() {
+        mRegistry.registerSignalCollector("test_collector", mMockCollector);
+        SignalCollector<FlexibleConfig, FlexibleData> retrieved =
+                mRegistry.getSignalCollector("test_collector");
+        assertThat(retrieved).isSameInstanceAs(mMockCollector);
+    }
+
+    @Test
+    public void registerSignalCollector_flexible_duplicate_throwsException() {
+        mRegistry.registerSignalCollector("test_collector", mMockCollector);
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> mRegistry.registerSignalCollector("test_collector", mMockCollector));
+    }
+
+    @Test
+    public void unregisterSignalCollector_flexible_success() {
+        mRegistry.registerSignalCollector("test_collector", mMockCollector);
+        mRegistry.unregisterSignalCollector("test_collector");
+        SignalCollector<FlexibleConfig, FlexibleData> retrieved =
+                mRegistry.getSignalCollector("test_collector");
+        assertThat(retrieved).isNull();
+    }
+
+    @Test
+    public void registerSignalCollector_flexible_triggersCallback() {
+        mRegistry.addCollectorRegisteredCallback(mExecutor, mCallback);
+        mRegistry.registerSignalCollector("test_collector", mMockCollector);
+
+        SignalTypeId expectedTypeId = new SignalTypeId("test_collector");
+        verify(mCallback, timeout(TIMEOUT_MS)).accept(expectedTypeId);
+    }
+
+    @Test
+    public void unregisterSignalCollector_flexible_triggersCallback() {
+        mRegistry.registerSignalCollector("test_collector", mMockCollector);
+        mRegistry.addCollectorUnregisteredCallback(mExecutor, mCallback);
+        mRegistry.unregisterSignalCollector("test_collector");
+
+        SignalTypeId expectedTypeId = new SignalTypeId("test_collector");
+        verify(mCallback, timeout(TIMEOUT_MS)).accept(expectedTypeId);
+    }
+
+    @Test
+    public void registerMultipleFlexibleCollectors_independentCallbacks() {
+        mRegistry.addCollectorRegisteredCallback(mExecutor, mCallback);
+
+        mRegistry.registerSignalCollector("collector_a", mMockCollector);
+        mRegistry.registerSignalCollector("collector_b", mMockCollector);
+
+        verify(mCallback, timeout(TIMEOUT_MS)).accept(new SignalTypeId("collector_a"));
+        verify(mCallback, timeout(TIMEOUT_MS)).accept(new SignalTypeId("collector_b"));
+
+        // Use a separate mock for unregistration to avoid invocation count conflicts
+        @SuppressWarnings("unchecked")
+        Consumer<SignalTypeId> unregisterCallback = mock(Consumer.class);
+        mRegistry.addCollectorUnregisteredCallback(mExecutor, unregisterCallback);
+
+        mRegistry.unregisterSignalCollector("collector_a");
+        verify(unregisterCallback, timeout(TIMEOUT_MS)).accept(new SignalTypeId("collector_a"));
+        verify(unregisterCallback, never()).accept(new SignalTypeId("collector_b"));
+    }
+
+    @Test
+    public void getDataFallback_emptyParams_success() {
+        SubscriptionId subId = SubscriptionId.generateNew();
+        SignalCollector<FlexibleConfig, FlexibleData> defaultCollector =
+                new DefaultSignalCollector();
+
+        FlexibleData data = defaultCollector.getData(subId, /* queryParams= */ null);
+        assertThat(data).isNotNull();
+        assertThat(data.getTimestampMillis()).isEqualTo(12345L);
+
+        data = defaultCollector.getData(subId, new Bundle());
+        assertThat(data).isNotNull();
+        assertThat(data.getTimestampMillis()).isEqualTo(12345L);
+    }
+
+    @Test
+    public void getDataFallback_withParams_fallsBackToGetData() {
+        SubscriptionId subId = SubscriptionId.generateNew();
+        SignalCollector<FlexibleConfig, FlexibleData> defaultCollector =
+                new DefaultSignalCollector();
+
+        Bundle params = new Bundle();
+        params.putString("key", "value");
+
+        FlexibleData data = defaultCollector.getData(subId, params);
+        assertThat(data).isNotNull();
+        assertThat(data.getTimestampMillis()).isEqualTo(12345L);
+    }
+
+    @Test
+    public void subscribeDefaultPullOnlyThrowsException() {
+        SignalCollector<FlexibleConfig, FlexibleData> defaultCollector =
+                new DefaultSignalCollector();
+        FlexibleConfig config = new FlexibleConfig(new Bundle());
+        assertThrows(UnsupportedOperationException.class, () -> defaultCollector.subscribe(config));
+    }
+
+    @Test
+    public void flexibleConfigConstructorSuccess() {
+        Bundle params = new Bundle();
+        params.putString("key", "value");
+        FlexibleConfig config = new FlexibleConfig(params);
+        assertThat(config.getParams().getString("key")).isEqualTo("value");
+    }
+
+    @Test
+    public void registerSignalCollector_flexibleClass_throwsException() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        mRegistry.registerSignalCollector(
+                                FlexibleConfig.class, FlexibleData.class, mMockCollector));
+    }
+
+    @Test
+    public void unregisterSignalCollector_flexibleClass_throwsException() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        mRegistry.unregisterSignalCollector(
+                                FlexibleConfig.class, FlexibleData.class));
+    }
+
+    // A minimal implementation of SignalCollector to test default interface methods
+    private static class DefaultSignalCollector
+            implements SignalCollector<FlexibleConfig, FlexibleData> {
+        @Override
+        public SubscriptionId subscribe(
+                FlexibleConfig config, OutcomeReceiver<FlexibleData, Throwable> callback) {
+            return null;
+        }
+
+        @Override
+        public void unsubscribe(SubscriptionId subscriptionId) {}
+
+        @Override
+        public void requestUpdate(SubscriptionId subscriptionId) {}
+
+        @Override
+        public FlexibleData getData(SubscriptionId subscriptionId) {
+            return new FlexibleData(12345L, 100, new Bundle());
+        }
     }
 }

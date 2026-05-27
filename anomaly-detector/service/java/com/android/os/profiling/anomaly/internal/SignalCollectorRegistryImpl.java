@@ -17,10 +17,13 @@
 package com.android.os.profiling.anomaly.internal;
 
 import android.annotation.Hide;
+import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.util.ArrayMap;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.os.profiling.anomaly.collector.FlexibleConfig;
+import com.android.os.profiling.anomaly.collector.FlexibleData;
 import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SignalCollectorConfig;
 import com.android.os.profiling.anomaly.collector.SignalCollectorData;
@@ -48,6 +51,8 @@ public final class SignalCollectorRegistryImpl implements SignalCollectorRegistr
     private final ArrayMap<SignalTypeId, SignalCollector<?, ?>> mRegisteredCollectors =
             new ArrayMap<>();
 
+
+
     /** Map from callback to the executor it should be invoked on. */
     @GuardedBy("mRegisteredCollectors")
     private final ArrayMap<Consumer<SignalTypeId>, Executor> mCollectorRegisteredCallbacks =
@@ -65,6 +70,9 @@ public final class SignalCollectorRegistryImpl implements SignalCollectorRegistr
         Objects.requireNonNull(configType, "Config type cannot be null");
         Objects.requireNonNull(dataType, "Data type cannot be null");
         Objects.requireNonNull(collector, "SignalCollector cannot be null");
+        if (configType == FlexibleConfig.class || dataType == FlexibleData.class) {
+            throw new IllegalArgumentException("Flexible collectors must be registered by name");
+        }
 
         final Map<Consumer<SignalTypeId>, Executor> callbacksToExecute;
         final SignalTypeId signalTypeId = new SignalTypeId(configType, dataType);
@@ -85,10 +93,38 @@ public final class SignalCollectorRegistryImpl implements SignalCollectorRegistr
     }
 
     @Override
+    public void registerSignalCollector(
+            @NonNull String name,
+            @NonNull SignalCollector<FlexibleConfig, FlexibleData> collector) {
+        Objects.requireNonNull(name, "Name cannot be null");
+        Objects.requireNonNull(collector, "SignalCollector cannot be null");
+
+        final Map<Consumer<SignalTypeId>, Executor> callbacksToExecute;
+        final SignalTypeId signalTypeId = new SignalTypeId(name);
+        synchronized (mRegisteredCollectors) {
+            if (mRegisteredCollectors.containsKey(signalTypeId)) {
+                throw new IllegalArgumentException(
+                        "Collector for " + name + " is already registered.");
+            }
+            mRegisteredCollectors.put(signalTypeId, collector);
+            callbacksToExecute = new ArrayMap<>(mCollectorRegisteredCallbacks);
+        }
+
+        for (Map.Entry<Consumer<SignalTypeId>, Executor> entry : callbacksToExecute.entrySet()) {
+            entry.getValue().execute(() -> entry.getKey().accept(signalTypeId));
+        }
+
+        sLog.i("Registered SignalCollector for " + name);
+    }
+
+    @Override
     public <T extends SignalCollectorConfig, U extends SignalCollectorData>
             void unregisterSignalCollector(Class<T> configType, Class<U> dataType) {
         Objects.requireNonNull(configType, "Config type cannot be null");
         Objects.requireNonNull(dataType, "Data type cannot be null");
+        if (configType == FlexibleConfig.class || dataType == FlexibleData.class) {
+            throw new IllegalArgumentException("Flexible collectors must be unregistered by name");
+        }
 
         SignalTypeId signalTypeId = new SignalTypeId(configType, dataType);
         SignalCollector<?, ?> removedCollector;
@@ -108,6 +144,31 @@ public final class SignalCollectorRegistryImpl implements SignalCollectorRegistr
             }
         } else {
             sLog.w("No SignalCollector found for unregistration: " + signalTypeId);
+        }
+    }
+
+    @Override
+    public void unregisterSignalCollector(@NonNull String name) {
+        Objects.requireNonNull(name, "Name cannot be null");
+
+        final SignalTypeId signalTypeId = new SignalTypeId(name);
+        SignalCollector<?, ?> removedCollector;
+        synchronized (mRegisteredCollectors) {
+            removedCollector = mRegisteredCollectors.remove(signalTypeId);
+        }
+
+        if (removedCollector != null) {
+            final Map<Consumer<SignalTypeId>, Executor> callbacksToExecute;
+            synchronized (mRegisteredCollectors) {
+                callbacksToExecute = new ArrayMap<>(mCollectorUnregisteredCallbacks);
+            }
+            sLog.i("Unregistered SignalCollector for " + name);
+            for (Map.Entry<Consumer<SignalTypeId>, Executor> entry :
+                    callbacksToExecute.entrySet()) {
+                entry.getValue().execute(() -> entry.getKey().accept(signalTypeId));
+            }
+        } else {
+            sLog.w("No SignalCollector found for unregistration: " + name);
         }
     }
 
@@ -172,6 +233,23 @@ public final class SignalCollectorRegistryImpl implements SignalCollectorRegistr
             // matches the types in the SignalTypeId.
             @SuppressWarnings("unchecked")
             SignalCollector<T, U> collector = (SignalCollector<T, U>) rawCollector;
+            return collector;
+        }
+    }
+
+    @Override
+    @Nullable
+    public SignalCollector<FlexibleConfig, FlexibleData> getSignalCollector(@NonNull String name) {
+        Objects.requireNonNull(name, "Name cannot be null");
+        final SignalTypeId signalTypeId = new SignalTypeId(name);
+        synchronized (mRegisteredCollectors) {
+            SignalCollector<?, ?> rawCollector = mRegisteredCollectors.get(signalTypeId);
+            if (rawCollector == null) {
+                return null;
+            }
+            @SuppressWarnings("unchecked")
+            SignalCollector<FlexibleConfig, FlexibleData> collector =
+                    (SignalCollector<FlexibleConfig, FlexibleData>) rawCollector;
             return collector;
         }
     }

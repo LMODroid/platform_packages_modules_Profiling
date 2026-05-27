@@ -22,6 +22,7 @@ import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
+import android.os.Bundle;
 import android.os.OutcomeReceiver;
 import android.os.profiling.anomaly.flags.Flags;
 
@@ -42,6 +43,9 @@ public interface SignalCollector<T extends SignalCollectorConfig, U extends Sign
      * platform will start collecting data according to the {@code config} and deliver updates
      * asynchronously via the {@code listener}.
      *
+     * <p>This method should be used for push mode (active mode) subscriptions where the collector
+     * actively pushes data updates to the listener.
+     *
      * @param config The specific configuration for the data stream.
      * @param listener The callback to receive data updates or errors.
      * @return A {@link SubscriptionId} representing the unique handle for this subscription. This
@@ -50,6 +54,22 @@ public interface SignalCollector<T extends SignalCollectorConfig, U extends Sign
      */
     @NonNull
     SubscriptionId subscribe(@NonNull T config, @NonNull OutcomeReceiver<U, Throwable> listener);
+
+    /**
+     * Subscribes to the collector in pull-only (polling) mode based on the provided configuration.
+     * No asynchronous data will be pushed.
+     *
+     * @param config The specific configuration.
+     * @return A {@link SubscriptionId} representing the unique handle for this subscription.
+     * @throws IllegalArgumentException if the configuration is invalid or unsupported.
+     * @throws UnsupportedOperationException if pull-only subscription is not supported by this
+     *     collector.
+     */
+    @FlaggedApi(android.os.profiling.anomaly.beta.flags.Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    @NonNull
+    default SubscriptionId subscribe(@NonNull T config) {
+        throw new UnsupportedOperationException("Pull-only subscription not supported");
+    }
 
     /**
      * Unsubscribes from a previously established data stream using its handle. Once unsubscribed,
@@ -77,6 +97,44 @@ public interface SignalCollector<T extends SignalCollectorConfig, U extends Sign
      */
     @Nullable
     U getData(@NonNull SubscriptionId subscriptionId);
+
+    /**
+     * Retrieves the current, instantaneous value of the data associated with the context identified
+     * by the given {@code subscriptionId} and filtered by {@code queryParams}.
+     *
+     * <p>The collector applies the query parameters it supports and ignores any unrecognized or
+     * unsupported keys in {@code queryParams}.
+     *
+     * <p>The parameters that were successfully applied (filtered or aggregated by) must be
+     * represented directly in the returned {@link FlexibleData}'s payload bundle. The value
+     * returned for these keys does not need to be an exact echo of the requested parameter; rather,
+     * it must represent the <b>actually applied or observed value</b> resulting from the operation.
+     *
+     * <p>For example:
+     *
+     * <ul>
+     *   <li>If the query requests a filter {@code uid = 1000}, and the collector filters by it, it
+     *       returns {@code uid = 1000} in the payload.
+     *   <li>If the query requests an aggregation window {@code bucket_sec = 5}, but the collector
+     *       degrades this to a supported {@code 10} seconds, it must return {@code bucket_sec = 10}
+     *       in the payload to indicate the actual window used.
+     *   <li>If the query requests a threshold filter (e.g., {@code min_sdk = 30}), the collector
+     *       satisfies the contract by returning the specific observed value that matched the
+     *       filter, e.g., {@code sdk_version = 34}.
+     * </ul>
+     *
+     * <p>If the collector does not support query parameters, it can ignore them. The default
+     * implementation falls back to {@link #getData(SubscriptionId)}.
+     *
+     * @param subscriptionId The {@link SubscriptionId} identifying the context.
+     * @param queryParams Parameters to filter/scope the request, or null/empty.
+     * @return The current data snapshot, or null if not available.
+     */
+    @FlaggedApi(android.os.profiling.anomaly.beta.flags.Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    @Nullable
+    default U getData(@NonNull SubscriptionId subscriptionId, @Nullable Bundle queryParams) {
+        return getData(subscriptionId);
+    }
 
     /**
      * Forces an immediate data collection and delivery for a specific active subscription. The
