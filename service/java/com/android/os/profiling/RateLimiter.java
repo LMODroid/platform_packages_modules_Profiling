@@ -27,7 +27,6 @@ import android.profiling.utils.RateLimiterBase;
 import android.provider.DeviceConfig;
 import android.util.Log;
 
-import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.profiling.utils.DeviceConfigHelper;
 
@@ -65,7 +64,6 @@ public class RateLimiter extends RateLimiterBase {
     @VisibleForTesting public volatile long mPersistToDiskFrequency;
 
     /** To be disabled for testing only. */
-    @GuardedBy("mLock")
     private volatile boolean mRateLimiterDisabled = false;
 
     public RateLimiter(HandlerCallback handlerCallback) {
@@ -169,6 +167,24 @@ public class RateLimiter extends RateLimiterBase {
         }
 
         return isProfilingRequestAllowed(uid, getCostForProfiling(profilingType, isTriggered));
+    }
+
+    /**
+     * Check whether a profiling session is allowed to run per current rate limiting restrictions.
+     * Does not record the cost.
+     */
+    public @RateLimitResult int hasQuota(
+            int uid, int profilingType, boolean isTriggered, @Nullable Bundle params) {
+        if (mRateLimiterDisabled && !isTriggered) {
+            return RATE_LIMIT_RESULT_ALLOWED;
+        }
+
+        return hasQuota(uid, getCostForProfiling(profilingType, isTriggered));
+    }
+
+    /** Record the cost for a profiling request that has been made. */
+    public void recordQuota(int uid, int profilingType, boolean isTriggered) {
+        recordQuota(uid, getCostForProfiling(profilingType, isTriggered));
     }
 
     public void maybeUpdateConfigs(DeviceConfig.Properties properties) {

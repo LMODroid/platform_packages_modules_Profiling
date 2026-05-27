@@ -946,6 +946,44 @@ public final class ProfilingServiceTests {
                 weekEntriesOriginal, getRateLimiterPastRunsWeek().getEntriesCopy());
     }
 
+    /** Test that hasQuota does not record cost. */
+    @Test
+    public void testRateLimiter_HasQuotaDoesNotRecordCost() throws Exception {
+        overrideRateLimiterDefaults();
+
+        long currentTimeMillis = System.currentTimeMillis();
+        getRateLimiterPastRunsHour().removeOlderThan(currentTimeMillis);
+
+        assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
+
+        // Check quota.
+        int status =
+                mRateLimiter.hasQuota(
+                        FAKE_UID, ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP, false, null);
+        assertEquals(RateLimiter.RATE_LIMIT_RESULT_ALLOWED, status);
+
+        // Verify that no record was added.
+        assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
+    }
+
+    /** Test that recordQuota records cost. */
+    @Test
+    public void testRateLimiter_RecordQuotaRecordsCost() throws Exception {
+        overrideRateLimiterDefaults();
+
+        long currentTimeMillis = System.currentTimeMillis();
+        getRateLimiterPastRunsHour().removeOlderThan(currentTimeMillis);
+
+        assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
+
+        // Record quota.
+        mRateLimiter.recordQuota(FAKE_UID, ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP, false);
+
+        // Verify that a record was added.
+        assertEquals(1, getRateLimiterPastRunsHour().getEntriesCopy().length);
+        assertEquals(FAKE_UID, getRateLimiterPastRunsHour().getEntriesCopy()[0].mUid);
+    }
+
     /**
      * Test that rate limiter handles no persist file correctly.
      *
@@ -3500,6 +3538,140 @@ public final class ProfilingServiceTests {
 
         // Confirm that startProfilingProcess was called.
         verify(mProfilingService, times(1)).startProfilingProcess(any(), anyString());
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
+    public void testStartSystemTriggeredTrace_AppHasQuota_Started() {
+        // First, clear any existing triggers.
+        mProfilingService.mAppTriggers.getMap().clear();
+
+        // Add a trigger that DOES use background system trace (e.g., ANR).
+        ProfilingTriggerData triggerData =
+                new ProfilingTriggerData(
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        ProfilingTrigger.TRIGGER_TYPE_ANR,
+                        0 /* rateLimitingPeriodHours */);
+        mProfilingService.addTrigger(triggerData, false /* maybePersist */);
+
+        // Stub hasQuota to return ALLOWED
+        doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)
+                .when(mRateLimiter)
+                .hasQuota(
+                        eq(FAKE_UID),
+                        eq(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE),
+                        eq(true),
+                        any());
+
+        // Call startSystemTriggeredTrace directly.
+        mProfilingService.startSystemTriggeredTrace();
+
+        // Confirm that startProfilingProcess was called.
+        verify(mProfilingService, times(1)).startProfilingProcess(any(), anyString());
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
+    public void testStartSystemTriggeredTrace_NoAppHasQuota_NotStarted() {
+        // First, clear any existing triggers.
+        mProfilingService.mAppTriggers.getMap().clear();
+
+        // Add a trigger that DOES use background system trace (e.g., ANR).
+        ProfilingTriggerData triggerData =
+                new ProfilingTriggerData(
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        ProfilingTrigger.TRIGGER_TYPE_ANR,
+                        0 /* rateLimitingPeriodHours */);
+        mProfilingService.addTrigger(triggerData, false /* maybePersist */);
+
+        // Stub hasQuota to return BLOCKED
+        doReturn(RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS)
+                .when(mRateLimiter)
+                .hasQuota(
+                        eq(FAKE_UID),
+                        eq(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE),
+                        eq(true),
+                        any());
+
+        // Call startSystemTriggeredTrace directly.
+        mProfilingService.startSystemTriggeredTrace();
+
+        // Confirm that startProfilingProcess was never called.
+        verify(mProfilingService, never()).startProfilingProcess(any(), anyString());
+
+        // Verify that the expected state was logged.
+        verify(
+                () ->
+                        ProfilingStatsLog.write(
+                                eq(ProfilingStatsLog.PROFILING_BACKGROUND_TRACE_STATE),
+                                eq(
+                                        LoggingHelper
+                                                .BACKGROUND_TRACE_STATE_NOT_STARTED_NO_RATE_LIMITING_QUOTA)));
+    }
+
+    @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingService lock.
+    @Test
+    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
+    public void testCheckAndEndSystemTriggeredTraceIfNoEligibleApps_NoQuota_Stopped()
+            throws Exception {
+        // Setup: Start a system triggered trace (mocking the process)
+        mProfilingService.mSystemTriggeredTraceProcess = mActiveTrace;
+        doReturn(true).when(mActiveTrace).isAlive();
+
+        // Setup triggers so it has something to check
+        mProfilingService.mAppTriggers.getMap().clear();
+        ProfilingTriggerData triggerData =
+                new ProfilingTriggerData(
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        ProfilingTrigger.TRIGGER_TYPE_ANR,
+                        0 /* rateLimitingPeriodHours */);
+        mProfilingService.addTrigger(triggerData, false /* maybePersist */);
+
+        // Stub hasQuota to return BLOCKED (quota ran out)
+        doReturn(RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS)
+                .when(mRateLimiter)
+                .hasQuota(
+                        eq(FAKE_UID),
+                        eq(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE),
+                        eq(true),
+                        any());
+
+        // Ensure debug package is null
+        mProfilingService.handleDebugPackageChangeLocked(null);
+
+        // Create a TracingSession to pass to advanceTracingSession
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+
+        // Stub startProfilingProcess to avoid running real perfetto command
+        doReturn(mActiveTrace).when(mProfilingService).startProfilingProcess(any(), anyString());
+
+        // Call advanceTracingSession with APPROVED state
+        mProfilingService.advanceTracingSession(session, TracingState.APPROVED);
+
+        // Verify that the trace was stopped (process destroyed and field set to null)
+        verify(mActiveTrace, times(1)).destroyForcibly();
+        assertWithMessage("mProfilingService.mSystemTriggeredTraceProcess")
+                .that(mProfilingService.mSystemTriggeredTraceProcess)
+                .isNull();
+
+        // Verify that the expected state was logged.
+        verify(
+                () ->
+                        ProfilingStatsLog.write(
+                                eq(ProfilingStatsLog.PROFILING_BACKGROUND_TRACE_STATE),
+                                eq(LoggingHelper.BACKGROUND_TRACE_STATE_STOPPED)));
     }
 
     @Test
