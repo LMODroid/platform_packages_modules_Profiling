@@ -56,8 +56,8 @@ public final class Rule extends RuleInternal {
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({
         ACTION_TYPE_LOG,
+        ACTION_TYPE_COLLECT_PROFILE,
     })
-    // TODO(b/416804300): Add default and other action once finalized.
     public @interface AnomalyActionType {}
 
     /**
@@ -71,72 +71,6 @@ public final class Rule extends RuleInternal {
     })
     public @interface ConditionType {}
 
-    /**
-     * Action to write a detailed report of the anomaly to the system log.
-     */
-    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-    public static final int ACTION_TYPE_LOG = RuleInternal.ACTION_TYPE_LOG;
-
-    /**
-     * Condition type for monitoring excessive Binder Inter-Process Calls (IPCs), also known as
-     * 'Binder Spam'.
-     *
-     * <p>Binder Spam is characterized by an application making an unusually high number of IPCs to
-     * a specific Binder interface and method within a defined time window.
-     *
-     * <p>When using this condition type, the associated {@link #getRuleCondition()} bundle must
-     * only contain the following keys {@link #BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME},
-     * {@link #BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME}, {@link
-     * #BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT}, and {@link
-     * #BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS}.
-     */
-    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-    public static final String CONDITION_TYPE_BINDER_SPAM = RuleInternal.CONDITION_TYPE_BINDER_SPAM;
-
-    /**
-     * {@link Bundle} key for the fully qualified name of the AIDL interface to monitor.
-     *
-     * <p>Example: {@code "android.app.IActivityManager"}
-     *
-     * <p>Used with {@link #CONDITION_TYPE_BINDER_SPAM}.
-     */
-    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-    public static final String BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME =
-            RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME;
-
-    /**
-     * {@link Bundle} key for the name of the method within the AIDL interface to monitor.
-     *
-     * <p>Example: {@code "startService"}
-     *
-     * <p>Used with {@link #CONDITION_TYPE_BINDER_SPAM}.
-     */
-    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-    public static final String BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME =
-            RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME;
-
-    /**
-     * {@link Bundle} key for the maximum number of allowed calls to the specified interface and
-     * method within the defined interval. This value is an integer.
-     *
-     * <p>Used with {@link #CONDITION_TYPE_BINDER_SPAM}.
-     */
-    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-    public static final String BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT =
-            RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT;
-
-    /**
-     * {@link Bundle} key for the duration of the sliding time window in milliseconds used to count
-     * Binder calls. This value is a long.
-     *
-     * <p>Exceeding the {@link #BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT} within this interval
-     * triggers the associated anomaly actions.
-     *
-     * <p>Used with {@link #CONDITION_TYPE_BINDER_SPAM}.
-     */
-    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-    public static final String BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS =
-            RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS;
 
     // Private constructor used by the Builder.
     private Rule(Builder builder) {

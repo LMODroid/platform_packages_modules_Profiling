@@ -39,7 +39,7 @@ import java.util.Set;
 public class RuleInternal {
     private static final String RULE_KEY_PREFIX = "android.os.profiling.anomaly.Rule.";
 
-    /**
+    /*
      * The integer values for @IntDef definitions
      *
      * <p>The integer value 0 - 1000 is reserved for Android Platform use.
@@ -47,7 +47,6 @@ public class RuleInternal {
     /** Action to write a detailed report of the anomaly to the system log. */
     public static final int ACTION_TYPE_LOG = 1;
 
-    // TODO: b/482942778 - Also add this to the Rule class
     /** Action to collect a profile of the package the anomaly originated from. */
     public static final int ACTION_TYPE_COLLECT_PROFILE = 2;
 
@@ -293,7 +292,6 @@ public class RuleInternal {
         ACTION_TYPE_COLLECT_PROFILE,
     })
     // LINT.ThenChange(/anomaly-detector/tests/scripts/generate_anomaly_rules.py:supported_actions)
-    // TODO(b/416804300): Add default and other action once finalized.
     public @interface AnomalyActionTypeInternal {}
 
     /**
