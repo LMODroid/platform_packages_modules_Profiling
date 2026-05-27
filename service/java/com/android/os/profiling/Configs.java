@@ -930,13 +930,15 @@ public final class Configs {
         TraceConfig.Builder builder = TraceConfig.newBuilder();
 
         if (Flags.redactStackSampling()) {
-            // Add 2 buffers, one for the package list and one for the stack sampling data.
+            // Add base buffer for required data sources
             TraceConfig.BufferConfig buffer0 =
                     TraceConfig.BufferConfig.newBuilder()
                             .setSizeKb(sStackSamplingDiscardBufferSizeKb)
                             .setFillPolicy(TraceConfig.BufferConfig.FillPolicy.DISCARD)
                             .build();
             builder.addBuffers(buffer0);
+
+            // Add buffer for stack sampling data
             TraceConfig.BufferConfig buffer1 =
                     TraceConfig.BufferConfig.newBuilder()
                             .setSizeKb(bufferSizeKb)
@@ -959,7 +961,38 @@ public final class Configs {
                             .build();
             builder.addDataSources(dataSourcePackagesList);
 
-            // Use target buffer 1 as we created a buffer 0 for the package list.
+            // Process stats config is required as it is used to build the process lifecycles start
+            // events for trace redactor.
+            ProcessStatsConfig processStatsConfig =
+                    ProcessStatsConfig.newBuilder().setScanAllProcessesOnStart(true).build();
+            DataSourceConfig dataSourceConfigProcessStats =
+                    DataSourceConfig.newBuilder()
+                            .setName("linux.process_stats")
+                            .setTargetBuffer(0)
+                            .setProcessStatsConfig(processStatsConfig)
+                            .build();
+            TraceConfig.DataSource dataSourceProcessStats =
+                    TraceConfig.DataSource.newBuilder()
+                            .setConfig(dataSourceConfigProcessStats)
+                            .build();
+            builder.addDataSources(dataSourceProcessStats);
+
+            FtraceConfig.Builder ftraceConfigBuilder = FtraceConfig.newBuilder();
+            ftraceConfigBuilder
+                    // Required for trace redactor to build the process lifecycles end events.
+                    .addFtraceEvents("sched/sched_process_free");
+
+            DataSourceConfig dataSourceConfigFtrace =
+                    DataSourceConfig.newBuilder()
+                            .setName("linux.ftrace")
+                            .setTargetBuffer(0)
+                            .setFtraceConfig(ftraceConfigBuilder.build())
+                            .build();
+            TraceConfig.DataSource dataSourceFtrace =
+                    TraceConfig.DataSource.newBuilder().setConfig(dataSourceConfigFtrace).build();
+            builder.addDataSources(dataSourceFtrace);
+
+            // Use target buffer 1 which is the stack sampling data buffer
             addStackSamplingGeneralConfigs(
                     builder, 1 /* targetBuffer */, packageName, stackSamplingParams);
         } else {
