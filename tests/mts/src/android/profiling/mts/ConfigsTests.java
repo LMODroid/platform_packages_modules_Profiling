@@ -183,10 +183,10 @@ public final class ConfigsTests {
         expect.withMessage("config.getDurationMs()")
                 .that(config.getDurationMs())
                 .isEqualTo(DeviceConfigHelper.DEFAULT_STACK_SAMPLING_DURATION_MS_DEFAULT);
-        // Stack sampling adds 2 data sources, perf and package_list
+        // Stack sampling adds 4 data sources: perf, package_list, process_stats, and ftrace
         expect.withMessage("config.getDataSourcesCount()")
                 .that(config.getDataSourcesCount())
-                .isEqualTo(2);
+                .isEqualTo(4);
 
         // Check for linux.perf
         TraceConfig.DataSource dsPerf =
@@ -209,6 +209,12 @@ public final class ConfigsTests {
 
         // Check for android.packages_list.
         assertPackagesListDataSource(config);
+
+        // Check for linux.process_stats
+        assertProcessStatsDataSource(config);
+
+        // Check for linux.ftrace
+        assertFtraceDataSourceForStackSampling(config);
     }
 
     @Test
@@ -474,6 +480,46 @@ public final class ConfigsTests {
                                 + ".getPackageNameFilterList()")
                 .that(dsPackagesList.getConfig().getPackagesListConfig().getPackageNameFilterList())
                 .contains(PACKAGE_NAME);
+    }
+
+    private void assertProcessStatsDataSource(TraceConfig config) {
+        TraceConfig.DataSource dsProcessStats =
+                config.getDataSourcesList().stream()
+                        .filter(d -> d.getConfig().getName().equals("linux.process_stats"))
+                        .findFirst()
+                        .orElse(null);
+        assertWithMessage("dsProcessStats").that(dsProcessStats).isNotNull();
+        expect.withMessage("dsProcessStats.getConfig().getTargetBuffer()")
+                .that(dsProcessStats.getConfig().getTargetBuffer())
+                .isEqualTo(0);
+        expect.withMessage(
+                        "dsProcessStats.getConfig().getProcessStatsConfig()"
+                                + ".getScanAllProcessesOnStart()")
+                .that(
+                        dsProcessStats
+                                .getConfig()
+                                .getProcessStatsConfig()
+                                .getScanAllProcessesOnStart())
+                .isTrue();
+    }
+
+    /**
+     * Asserts all the fields for the linux.ftrace data source that are specific to the stack
+     * sampling configuration.
+     */
+    private void assertFtraceDataSourceForStackSampling(TraceConfig config) {
+        TraceConfig.DataSource dsFtrace =
+                config.getDataSourcesList().stream()
+                        .filter(d -> d.getConfig().getName().equals("linux.ftrace"))
+                        .findFirst()
+                        .orElse(null);
+        assertWithMessage("dsFtrace").that(dsFtrace).isNotNull();
+        expect.withMessage("dsFtrace.getConfig().getTargetBuffer()")
+                .that(dsFtrace.getConfig().getTargetBuffer())
+                .isEqualTo(0);
+        expect.withMessage("dsFtrace.getConfig().getFtraceConfig().getFtraceEventsList()")
+                .that(dsFtrace.getConfig().getFtraceConfig().getFtraceEventsList())
+                .contains("sched/sched_process_free");
     }
 
     private void verifyKillswitch(int profilingType, String property, String expectedMessage) {
