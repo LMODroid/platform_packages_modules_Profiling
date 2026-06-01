@@ -211,7 +211,7 @@ public final class ConfigsTests {
         assertPackagesListDataSource(config);
 
         // Check for linux.process_stats
-        assertProcessStatsDataSource(config);
+        assertStackSamplingProcessStatsDataSource(config);
 
         // Check for linux.ftrace
         assertFtraceDataSourceForStackSampling(config);
@@ -482,7 +482,7 @@ public final class ConfigsTests {
                 .contains(PACKAGE_NAME);
     }
 
-    private void assertProcessStatsDataSource(TraceConfig config) {
+    private void assertStackSamplingProcessStatsDataSource(TraceConfig config) {
         TraceConfig.DataSource dsProcessStats =
                 config.getDataSourcesList().stream()
                         .filter(d -> d.getConfig().getName().equals("linux.process_stats"))
@@ -500,6 +500,9 @@ public final class ConfigsTests {
                                 .getConfig()
                                 .getProcessStatsConfig()
                                 .getScanAllProcessesOnStart())
+                .isTrue();
+        expect.withMessage("dsProcessStats.getConfig().getProcessStatsConfig()" + ".get()")
+                .that(dsProcessStats.getConfig().getProcessStatsConfig().getRecordThreadNames())
                 .isTrue();
     }
 

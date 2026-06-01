@@ -966,7 +966,10 @@ public final class Configs {
             // Process stats config is required as it is used to build the process lifecycles start
             // events for trace redactor.
             ProcessStatsConfig processStatsConfig =
-                    ProcessStatsConfig.newBuilder().setScanAllProcessesOnStart(true).build();
+                    ProcessStatsConfig.newBuilder()
+                            .setScanAllProcessesOnStart(true)
+                            .setRecordThreadNames(true)
+                            .build();
             DataSourceConfig dataSourceConfigProcessStats =
                     DataSourceConfig.newBuilder()
                             .setName("linux.process_stats")
