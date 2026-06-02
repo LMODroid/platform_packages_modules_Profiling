@@ -13,3 +13,4 @@
 # limitations under the License.
 
 rule android.os.profiling.anomaly.flags.** android.os.profiling.anomaly.cts.flags.@1
+rule android.os.profiling.anomaly.beta.flags.** android.os.profiling.anomaly.cts.beta.flags.@1

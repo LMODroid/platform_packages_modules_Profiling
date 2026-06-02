@@ -33,6 +33,7 @@ android_test {
         "ctstestrunner-axt",
         "cts-wm-util",
         "anomaly-detector-aconfig-flags-lib",
+        "anomaly-detector-beta-exported-aconfig-flags-lib",
         "junit",
     ],
     libs: [

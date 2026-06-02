@@ -16,11 +16,16 @@
 
 package android.os.profiling.anomaly;
 
+import static android.os.profiling.anomaly.beta.flags.Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE;
+
+import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.annotation.StringDef;
 import android.os.Bundle;
+import android.os.PersistableBundle;
 import android.util.ArraySet;
 
 import java.lang.annotation.ElementType;
@@ -28,6 +33,9 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -65,7 +73,12 @@ public class RuleInternal {
      */
     // LINT.IfChange(anomaly_binder_spam_tag)
     public static final String CONDITION_TYPE_BINDER_SPAM = RULE_KEY_PREFIX + "binder_spam";
+
     // LINT.ThenChange(LoggingHelper.java:anomaly_binder_spam_tag)
+
+    /** Condition type for a flexible rule using the AST engine. */
+    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public static final String CONDITION_TYPE_FLEXIBLE_RULE = RULE_KEY_PREFIX + "flexible_rule";
 
     /**
      * {@link Bundle} key for the fully qualified name of the AIDL interface to monitor.
@@ -128,6 +141,8 @@ public class RuleInternal {
     /** The name of the rule. */
     private final String mName;
 
+    private final long mRuleId;
+
     /**
      * The list of actions to execute when the rule's condition (see {@link #getConditionType()}) is
      * met. Each element must be a value from {@link AnomalyActionTypeInternal}.
@@ -147,12 +162,28 @@ public class RuleInternal {
      */
     private final Bundle mRuleCondition;
 
+    private final Set<RuleDataSourceInternal> mDataSources;
+    private final AstNodeInternal mConditionTree;
+    private final PersistableBundle mReportConfig;
+    private final Set<RuleEnablementInternal> mRulesToEnable;
+    private final long[] mRulesToDisable;
+
     // constructor used by the Builder.
     protected RuleInternal(Builder builder) {
         mName = builder.mName;
+        mRuleId = builder.mRuleId;
         mAnomalyActions = new ArrayList<>(builder.mAnomalyActions);
         mConditionType = builder.mConditionType;
         mRuleCondition = builder.mRuleCondition;
+        mDataSources = Collections.unmodifiableSet(new ArraySet<>(builder.mDataSources));
+        mConditionTree = builder.mConditionTree;
+        mReportConfig =
+                builder.mReportConfig != null
+                        ? new PersistableBundle(builder.mReportConfig)
+                        : new PersistableBundle();
+        mRulesToEnable = Collections.unmodifiableSet(new ArraySet<>(builder.mRulesToEnable));
+        mRulesToDisable =
+                builder.mRulesToDisable.stream().mapToLong(l -> l).distinct().sorted().toArray();
     }
 
     /**
@@ -163,6 +194,10 @@ public class RuleInternal {
     @NonNull
     public String getName() {
         return mName;
+    }
+
+    public long getRuleId() {
+        return mRuleId;
     }
 
     /**
@@ -210,7 +245,33 @@ public class RuleInternal {
      */
     @NonNull
     public Bundle getRuleCondition() {
-        return new Bundle(mRuleCondition);
+        return mRuleCondition != null ? new Bundle(mRuleCondition) : new Bundle();
+    }
+
+    @NonNull
+    public Set<RuleDataSourceInternal> getDataSourcesInternal() {
+        return mDataSources;
+    }
+
+    public AstNodeInternal getConditionTreeInternal() {
+        return mConditionTree;
+    }
+
+    @NonNull
+    public PersistableBundle getReportConfig() {
+        return mReportConfig != null
+                ? new PersistableBundle(mReportConfig)
+                : new PersistableBundle();
+    }
+
+    @NonNull
+    public Set<RuleEnablementInternal> getRulesToEnableInternal() {
+        return mRulesToEnable;
+    }
+
+    @NonNull
+    public long[] getRulesToDisable() {
+        return mRulesToDisable.clone();
     }
 
     /*
@@ -231,6 +292,10 @@ public class RuleInternal {
             return false;
         }
 
+        if (mRuleId != rule.mRuleId) {
+            return false;
+        }
+
         if (!mConditionType.equals(rule.mConditionType)) {
             return false;
         }
@@ -242,18 +307,54 @@ public class RuleInternal {
         }
 
         // Compare mRuleCondition
-        if (mRuleCondition.size() != rule.mRuleCondition.size()) {
+        if (mRuleCondition == null && rule.mRuleCondition != null) {
+            return false;
+        } else if (mRuleCondition != null && rule.mRuleCondition == null) {
+            return false;
+        } else if (mRuleCondition != null && rule.mRuleCondition != null) {
+            if (mRuleCondition.size() != rule.mRuleCondition.size()) {
+                return false;
+            }
+            for (String key : mRuleCondition.keySet()) {
+                if (!rule.mRuleCondition.containsKey(key)) {
+                    return false;
+                }
+                Object value1 = mRuleCondition.get(key);
+                Object value2 = rule.mRuleCondition.get(key);
+                if (!Objects.deepEquals(value1, value2)) {
+                    return false;
+                }
+            }
+        }
+
+        if (!Objects.equals(mConditionTree, rule.mConditionTree)) {
             return false;
         }
-        for (String key : mRuleCondition.keySet()) {
-            if (!rule.mRuleCondition.containsKey(key)) {
+
+        if (!mDataSources.equals(rule.mDataSources)) {
+            return false;
+        }
+
+        if (mReportConfig.size() != rule.mReportConfig.size()) {
+            return false;
+        }
+        for (String key : mReportConfig.keySet()) {
+            if (!rule.mReportConfig.containsKey(key)) {
                 return false;
             }
-            Object value1 = mRuleCondition.get(key);
-            Object value2 = rule.mRuleCondition.get(key);
-            if (!Objects.equals(value1, value2)) {
+            Object value1 = mReportConfig.get(key);
+            Object value2 = rule.mReportConfig.get(key);
+            if (!Objects.deepEquals(value1, value2)) {
                 return false;
             }
+        }
+
+        if (!mRulesToEnable.equals(rule.mRulesToEnable)) {
+            return false;
+        }
+
+        if (!Arrays.equals(mRulesToDisable, rule.mRulesToDisable)) {
+            return false;
         }
 
         return true;
@@ -261,18 +362,38 @@ public class RuleInternal {
 
     @Override
     public int hashCode() {
-        int result = Objects.hash(mName, mConditionType);
+        int result =
+                Objects.hash(
+                        mName,
+                        mRuleId,
+                        mConditionType,
+                        mConditionTree,
+                        mDataSources,
+                        mRulesToEnable);
 
         // Hash for mAnomalyActions, order-independent
         result = 31 * result + new ArraySet<>(mAnomalyActions).hashCode();
 
+        // Hash for mRulesToDisable
+        result = 31 * result + Arrays.hashCode(mRulesToDisable);
+
         // Hash for mRuleCondition, order-independent for keys
         int bundleHash = 0;
-        for (String key : mRuleCondition.keySet()) {
-            Object value = mRuleCondition.get(key);
-            bundleHash += Objects.hash(key, value);
+        if (mRuleCondition != null) {
+            for (String key : mRuleCondition.keySet()) {
+                Object value = mRuleCondition.get(key);
+                bundleHash += Objects.hash(key, Arrays.deepHashCode(new Object[] {value}));
+            }
         }
         result = 31 * result + bundleHash;
+
+        // Hash for mReportConfig
+        int reportBundleHash = 0;
+        for (String key : mReportConfig.keySet()) {
+            Object value = mReportConfig.get(key);
+            reportBundleHash += Objects.hash(key, Arrays.deepHashCode(new Object[] {value}));
+        }
+        result = 31 * result + reportBundleHash;
 
         return result;
     }
@@ -293,15 +414,14 @@ public class RuleInternal {
     // LINT.ThenChange(/anomaly-detector/tests/scripts/generate_anomaly_rules.py:supported_actions)
     public @interface AnomalyActionTypeInternal {}
 
-    /**
-     * Defines the possible types of conditions a {@link Rule} can represent.
-     */
+    /** Defines the possible types of conditions a {@link Rule} can represent. */
     @Hide
     @Target(ElementType.TYPE_USE)
     @Retention(RetentionPolicy.SOURCE)
     // LINT.IfChange(supported_condition_types)
     @StringDef({
         CONDITION_TYPE_BINDER_SPAM,
+        CONDITION_TYPE_FLEXIBLE_RULE,
     })
     // LINT.ThenChange(
     //     /anomaly-detector/tests/scripts/generate_anomaly_rules.py:supported_condition_types)
@@ -313,9 +433,16 @@ public class RuleInternal {
     @Hide
     public static class Builder {
         private String mName = "";
+        private long mRuleId = 0L;
+        private boolean mIsRuleIdSet = false;
         private final Set<@AnomalyActionTypeInternal Integer> mAnomalyActions = new ArraySet<>();
         private @ConditionTypeInternal String mConditionType;
         private Bundle mRuleCondition;
+        private Set<RuleDataSourceInternal> mDataSources = new ArraySet<>();
+        private AstNodeInternal mConditionTree;
+        private PersistableBundle mReportConfig = new PersistableBundle();
+        private Set<RuleEnablementInternal> mRulesToEnable = new ArraySet<>();
+        private List<Long> mRulesToDisable = new ArrayList<>();
 
         /**
          * Sets the name of the rule.
@@ -327,6 +454,19 @@ public class RuleInternal {
         public Builder setName(@NonNull String name) {
             Objects.requireNonNull(name, "name cannot be null");
             mName = name;
+            return this;
+        }
+
+        /**
+         * Sets the 64-bit ID of the rule.
+         *
+         * @param ruleId The 64-bit ID of the rule.
+         * @return This Builder instance for chaining.
+         */
+        @NonNull
+        public Builder setRuleId(long ruleId) {
+            mRuleId = ruleId;
+            mIsRuleIdSet = true;
             return this;
         }
 
@@ -375,6 +515,116 @@ public class RuleInternal {
         }
 
         /**
+         * Adds a collection of data sources to the rule.
+         *
+         * @param dataSources The data sources to add.
+         * @return This Builder instance for chaining.
+         */
+        @NonNull
+        public Builder addDataSourcesInternal(
+                @NonNull Collection<RuleDataSourceInternal> dataSources) {
+            Objects.requireNonNull(dataSources, "dataSources cannot be null");
+            for (RuleDataSourceInternal source : dataSources) {
+                addDataSourceInternal(source);
+            }
+            return this;
+        }
+
+        /**
+         * Adds a data source to the rule.
+         *
+         * @param dataSource The data source to add.
+         * @return This Builder instance for chaining.
+         */
+        @NonNull
+        public Builder addDataSourceInternal(@NonNull RuleDataSourceInternal dataSource) {
+            Objects.requireNonNull(dataSource, "dataSource cannot be null");
+            mDataSources.add(dataSource);
+            return this;
+        }
+
+        /**
+         * Sets the condition tree for the rule.
+         *
+         * @param conditionTree The AST condition tree.
+         * @return This Builder instance for chaining.
+         */
+        @NonNull
+        public Builder setConditionTreeInternal(@Nullable AstNodeInternal conditionTree) {
+            mConditionTree = conditionTree;
+            return this;
+        }
+
+        /**
+         * Sets the report configuration for the rule.
+         *
+         * @param reportConfig The report configuration bundle.
+         * @return This Builder instance for chaining.
+         */
+        @NonNull
+        public Builder setReportConfig(@NonNull PersistableBundle reportConfig) {
+            Objects.requireNonNull(reportConfig, "reportConfig cannot be null");
+            mReportConfig = reportConfig;
+            return this;
+        }
+
+        /**
+         * Adds a rule to enable when this rule triggers.
+         *
+         * @param ruleToEnable The rule to enable.
+         * @return This Builder instance for chaining.
+         */
+        @NonNull
+        public Builder addRuleToEnableInternal(@NonNull RuleEnablementInternal ruleToEnable) {
+            Objects.requireNonNull(ruleToEnable, "ruleToEnable cannot be null");
+            mRulesToEnable.add(ruleToEnable);
+            return this;
+        }
+
+        /**
+         * Adds rules to enable when this rule triggers.
+         *
+         * @param rulesToEnable The rules to enable.
+         * @return This Builder instance for chaining.
+         */
+        @NonNull
+        public Builder addRulesToEnableInternal(
+                @NonNull Collection<RuleEnablementInternal> rulesToEnable) {
+            Objects.requireNonNull(rulesToEnable, "rulesToEnable cannot be null");
+            for (RuleEnablementInternal rule : rulesToEnable) {
+                addRuleToEnableInternal(rule);
+            }
+            return this;
+        }
+
+        /**
+         * Adds a rule to disable when this rule triggers.
+         *
+         * @param ruleToDisable The rule to disable.
+         * @return This Builder instance for chaining.
+         */
+        @NonNull
+        public Builder addRuleToDisable(long ruleToDisable) {
+            mRulesToDisable.add(ruleToDisable);
+            return this;
+        }
+
+        /**
+         * Adds rules to disable when this rule triggers.
+         *
+         * @param rulesToDisable The rules to disable.
+         * @return This Builder instance for chaining.
+         */
+        @NonNull
+        public Builder addRulesToDisable(@NonNull long... rulesToDisable) {
+            Objects.requireNonNull(rulesToDisable, "rulesToDisable cannot be null");
+            for (long rule : rulesToDisable) {
+                addRuleToDisable(rule);
+            }
+            return this;
+        }
+
+        /**
          * Builds the {@link RuleInternal} instance.
          *
          * @return The configured {@link RuleInternal} object.
@@ -399,14 +649,56 @@ public class RuleInternal {
             if (mConditionType == null) {
                 throw new IllegalStateException("ConditionType must be set.");
             }
-            if (mRuleCondition == null) {
-                throw new IllegalStateException("RuleCondition Bundle must be set.");
-            }
             if (mAnomalyActions.isEmpty()) {
                 throw new IllegalStateException("AnomalyActions must be set.");
             }
 
-            validateRuleConditionBundle();
+            if (CONDITION_TYPE_FLEXIBLE_RULE.equals(mConditionType)) {
+                if (mConditionTree == null) {
+                    throw new IllegalStateException(
+                            "ConditionTree must be set for flexible rules.");
+                }
+                if (!mIsRuleIdSet) {
+                    throw new IllegalStateException("RuleId must be set for flexible rules.");
+                }
+                if (mRuleCondition != null && !mRuleCondition.isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "RuleCondition Bundle must not be set for flexible rules.");
+                }
+
+                Set<Long> enableIds = new ArraySet<>();
+                for (RuleEnablementInternal enablement : mRulesToEnable) {
+                    if (!enableIds.add(enablement.getRuleId())) {
+                        throw new IllegalArgumentException(
+                                "Duplicate Rule ID '"
+                                        + enablement.getRuleId()
+                                        + "' in rulesToEnable.");
+                    }
+                }
+                for (long disableId : mRulesToDisable) {
+                    if (enableIds.contains(disableId)) {
+                        throw new IllegalArgumentException(
+                                "Rule ID '"
+                                        + disableId
+                                        + "' cannot be in both rulesToEnable and rulesToDisable.");
+                    }
+                }
+            } else {
+                if (mRuleCondition == null) {
+                    throw new IllegalStateException("RuleCondition Bundle must be set.");
+                }
+                if (mConditionTree != null
+                        || !mDataSources.isEmpty()
+                        || !mReportConfig.isEmpty()
+                        || !mRulesToEnable.isEmpty()
+                        || !mRulesToDisable.isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "Flexible rule fields (ConditionTree, DataSources, ReportConfig, "
+                                    + "RulesToEnable, RulesToDisable) "
+                                    + "cannot be set for non-flexible condition types.");
+                }
+                validateRuleConditionBundle();
+            }
         }
 
         /**

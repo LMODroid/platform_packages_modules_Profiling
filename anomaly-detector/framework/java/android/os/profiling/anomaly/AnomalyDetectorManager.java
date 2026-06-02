@@ -86,12 +86,57 @@ public final class AnomalyDetectorManager {
                 rule -> {
                     RuleParcel ruleParcel = new RuleParcel();
                     ruleParcel.name = rule.getName();
+                    ruleParcel.ruleId = rule.getRuleId();
                     ruleParcel.anomalyActions = convertListToIntArray(rule.getAnomalyActions());
                     ruleParcel.conditionType = rule.getConditionType();
-                    ruleParcel.ruleCondition = rule.getRuleCondition();
+                    if (Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(rule.getConditionType())) {
+                        ruleParcel.dataSources = new ArrayList<>();
+                        for (RuleDataSourceInternal source : rule.getDataSourcesInternal()) {
+                            RuleDataSourceParcel sourceParcel = new RuleDataSourceParcel();
+                            sourceParcel.alias = source.getAlias();
+                            sourceParcel.collectorName = source.getCollectorName();
+                            sourceParcel.isTrigger = source.isTrigger();
+                            sourceParcel.configParams = source.getConfigParams();
+                            ruleParcel.dataSources.add(sourceParcel);
+                        }
+                        if (rule.getConditionTreeInternal() != null) {
+                            ruleParcel.conditionTree =
+                                    convertAstNodeInternalToParcel(
+                                            rule.getConditionTreeInternal(), /* depth= */ 0);
+                        }
+                        ruleParcel.reportConfig = rule.getReportConfig();
+
+                        ruleParcel.rulesToEnable = new ArrayList<>();
+                        for (RuleEnablementInternal enablement : rule.getRulesToEnableInternal()) {
+                            RuleEnablementParcel enablementParcel = new RuleEnablementParcel();
+                            enablementParcel.ruleId = enablement.getRuleId();
+                            enablementParcel.ttlMillis = enablement.getTtl().toMillis();
+                            ruleParcel.rulesToEnable.add(enablementParcel);
+                        }
+
+                        ruleParcel.rulesToDisable = rule.getRulesToDisable();
+                    } else {
+                        ruleParcel.ruleCondition = rule.getRuleCondition();
+                    }
                     ruleParcels.add(ruleParcel);
                 });
         return ruleParcels;
+    }
+
+    private static AstNodeParcel convertAstNodeInternalToParcel(AstNodeInternal node, int depth) {
+        if (depth > AstNodeInternal.MAX_AST_TREE_DEPTH) {
+            throw new IllegalArgumentException("AST tree depth exceeded maximum limit");
+        }
+        AstNodeParcel parcel = new AstNodeParcel();
+        parcel.nodeType = node.getNodeType();
+        parcel.params = node.getParams();
+        parcel.children = new ArrayList<>();
+        if (node.getChildrenInternal() != null) {
+            for (AstNodeInternal child : node.getChildrenInternal()) {
+                parcel.children.add(convertAstNodeInternalToParcel(child, depth + 1));
+            }
+        }
+        return parcel;
     }
 
     private static int[] convertListToIntArray(List<Integer> anomalyAction) {

@@ -16,22 +16,30 @@
 
 package android.os.profiling.anomaly;
 
+import static android.os.profiling.anomaly.beta.flags.Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE;
+
 import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.RequiresApi;
 import android.annotation.StringDef;
+import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.os.Bundle;
+import android.os.PersistableBundle;
 import android.os.profiling.anomaly.flags.Flags;
+import android.util.ArraySet;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Defines a rule for detecting system anomalies.
@@ -61,16 +69,18 @@ public final class Rule extends RuleInternal {
     })
     public @interface AnomalyActionType {}
 
-    /**
-     * Defines the possible types of conditions a {@link Rule} can represent.
-     */
+    /** Defines the possible types of conditions a {@link Rule} can represent. */
     @Hide
     @Retention(RetentionPolicy.SOURCE)
     @StringDef({
         CONDITION_TYPE_BINDER_SPAM,
+        CONDITION_TYPE_FLEXIBLE_RULE,
     })
     public @interface ConditionType {}
 
+    private volatile Set<RuleDataSource> mCachedDataSources;
+    private volatile AstNode mCachedConditionTree;
+    private volatile Set<RuleEnablement> mCachedRulesToEnable;
 
     // Private constructor used by the Builder.
     private Rule(Builder builder) {
@@ -81,12 +91,25 @@ public final class Rule extends RuleInternal {
      * Returns the name of the rule.
      *
      * @return The name of the rule.
+     * @see #getRuleId()
      */
     @NonNull
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
     @Override
     public String getName() {
         return super.getName();
+    }
+
+    /**
+     * Returns the 64-bit ID of the rule.
+     *
+     * @return The 64-bit ID of the rule.
+     */
+    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    @Override
+    public long getRuleId() {
+        return super.getRuleId();
     }
 
     /**
@@ -144,6 +167,122 @@ public final class Rule extends RuleInternal {
     }
 
     /**
+     * Returns the required data sources for flexible rules.
+     *
+     * @return a list of data sources
+     */
+    @NonNull
+    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public Set<RuleDataSource> getDataSources() {
+        Set<RuleDataSource> cached = mCachedDataSources;
+        if (cached == null) {
+            Set<RuleDataSourceInternal> dataSources = super.getDataSourcesInternal();
+            Set<RuleDataSource> result = new ArraySet<>();
+            for (RuleDataSourceInternal source : dataSources) {
+                if (source instanceof RuleDataSource) {
+                    result.add((RuleDataSource) source);
+                } else {
+                    result.add(
+                            new RuleDataSource.Builder(source.getAlias(), source.getCollectorName())
+                                    .setTrigger(source.isTrigger())
+                                    .setConfigParams(source.getConfigParams())
+                                    .build());
+                }
+            }
+            cached = Collections.unmodifiableSet(result);
+            mCachedDataSources = cached;
+        }
+        return cached;
+    }
+
+    /**
+     * Returns the AST root node for flexible rules.
+     *
+     * @return the AST condition tree
+     * @throws IllegalStateException if this rule does not have a condition tree (e.g., legacy
+     *     rules)
+     */
+    @NonNull
+    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public AstNode getConditionTree() {
+        AstNode cached = mCachedConditionTree;
+        if (cached == null) {
+            AstNodeInternal tree = super.getConditionTreeInternal();
+            if (tree == null) {
+                throw new IllegalStateException(
+                        "Condition tree is not available for condition type: "
+                                + getConditionType());
+            }
+            if (tree instanceof AstNode) {
+                cached = (AstNode) tree;
+            } else {
+                cached =
+                        new AstNode.Builder(tree.getNodeType())
+                                .setChildrenInternal(tree.getChildrenInternal())
+                                .setParams(tree.getParams())
+                                .build();
+            }
+            mCachedConditionTree = cached;
+        }
+        return cached;
+    }
+
+    /**
+     * Returns the flexible reporting configuration.
+     *
+     * @return the configuration bundle
+     */
+    @NonNull
+    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public PersistableBundle getReportConfig() {
+        return super.getReportConfig();
+    }
+
+    /**
+     * Returns the rules to enable when this rule triggers.
+     *
+     * @return a list of rules to enable. Can be empty.
+     */
+    @NonNull
+    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    @SuppressLint("MethodNameTense")
+    public Set<RuleEnablement> getRulesToEnable() {
+        Set<RuleEnablement> cached = mCachedRulesToEnable;
+        if (cached == null) {
+            Set<RuleEnablementInternal> rulesToEnable = super.getRulesToEnableInternal();
+            Set<RuleEnablement> result = new ArraySet<>();
+            for (RuleEnablementInternal rule : rulesToEnable) {
+                if (rule instanceof RuleEnablement) {
+                    result.add((RuleEnablement) rule);
+                } else {
+                    result.add(new RuleEnablement(rule.getRuleId(), rule.getTtl()));
+                }
+            }
+            cached = Collections.unmodifiableSet(result);
+            mCachedRulesToEnable = cached;
+        }
+        return cached;
+    }
+
+    /**
+     * Returns the rules to disable when this rule triggers.
+     *
+     * @return an array of rule IDs to disable
+     * @see #getRuleId()
+     */
+    @NonNull
+    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    @SuppressLint("MethodNameTense")
+    public long[] getRulesToDisable() {
+        return super.getRulesToDisable();
+    }
+
+    /**
      * Builder class for creating {@link Rule} instances.
      */
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
@@ -170,6 +309,24 @@ public final class Rule extends RuleInternal {
                 throw new IllegalArgumentException("name cannot be empty or blank");
             }
             super.setName(name);
+            return this;
+        }
+
+        /**
+         * Sets the 64-bit ID of the rule.
+         *
+         * <p>This ID is used to correlate rules across the system. It is mandatory for flexible
+         * rules.
+         *
+         * @param ruleId The 64-bit ID of the rule.
+         * @return This Builder instance for chaining.
+         */
+        @NonNull
+        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+        @Override
+        public Builder setRuleId(long ruleId) {
+            super.setRuleId(ruleId);
             return this;
         }
 
@@ -217,6 +374,131 @@ public final class Rule extends RuleInternal {
         @Override
         public Builder setRuleCondition(@NonNull Bundle ruleCondition) {
             super.setRuleCondition(ruleCondition);
+            return this;
+        }
+
+        /**
+         * Adds a data source to the flexible rule.
+         *
+         * @param dataSource the data source to add
+         * @return This Builder instance for chaining
+         */
+        @NonNull
+        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+        public Builder addDataSource(@NonNull RuleDataSource dataSource) {
+            super.addDataSourceInternal(dataSource);
+            return this;
+        }
+
+        /**
+         * Adds a collection of data sources to the flexible rule.
+         *
+         * @param dataSources the data sources to add
+         * @return This Builder instance for chaining
+         */
+        @NonNull
+        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+        public Builder addDataSources(@NonNull Collection<RuleDataSource> dataSources) {
+            Objects.requireNonNull(dataSources, "dataSources cannot be null");
+            for (RuleDataSource source : dataSources) {
+                super.addDataSourceInternal(source);
+            }
+            return this;
+        }
+
+        /**
+         * Sets the condition tree for the flexible rule.
+         *
+         * @param conditionTree the AST condition tree
+         * @return This Builder instance for chaining
+         */
+        @NonNull
+        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+        public Builder setConditionTree(@NonNull AstNode conditionTree) {
+            Objects.requireNonNull(conditionTree, "conditionTree cannot be null");
+            super.setConditionTreeInternal(conditionTree);
+            return this;
+        }
+
+        /**
+         * Sets the flexible reporting configuration for the rule.
+         *
+         * @param reportConfig the reporting configuration bundle
+         * @return This Builder instance for chaining
+         */
+        @NonNull
+        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+        public Builder setReportConfig(@NonNull PersistableBundle reportConfig) {
+            super.setReportConfig(reportConfig);
+            return this;
+        }
+
+        /**
+         * Adds a rule to enable when this rule triggers.
+         *
+         * @param ruleToEnable the rule to enable
+         * @return This Builder instance for chaining
+         */
+        @NonNull
+        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+        @SuppressLint({"MethodNameTense", "MissingGetterMatchingBuilder"})
+        public Builder addRuleToEnable(@NonNull RuleEnablement ruleToEnable) {
+            Objects.requireNonNull(ruleToEnable, "ruleToEnable cannot be null");
+            super.addRuleToEnableInternal(ruleToEnable);
+            return this;
+        }
+
+        /**
+         * Adds rules to enable when this rule triggers.
+         *
+         * @param rulesToEnable the collection of rules to enable
+         * @return This Builder instance for chaining
+         */
+        @NonNull
+        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+        @SuppressLint({"MethodNameTense", "MissingGetterMatchingBuilder"})
+        public Builder addRulesToEnable(@NonNull Collection<RuleEnablement> rulesToEnable) {
+            Objects.requireNonNull(rulesToEnable, "rulesToEnable cannot be null");
+            for (RuleEnablement rule : rulesToEnable) {
+                super.addRuleToEnableInternal(rule);
+            }
+            return this;
+        }
+
+        /**
+         * Adds a rule ID to disable when this rule triggers.
+         *
+         * @param ruleToDisable the rule ID to disable
+         * @return This Builder instance for chaining
+         */
+        @NonNull
+        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+        @SuppressLint({"MethodNameTense", "MissingGetterMatchingBuilder"})
+        public Builder addRuleToDisable(long ruleToDisable) {
+            super.addRuleToDisable(ruleToDisable);
+            return this;
+        }
+
+        /**
+         * Adds rule IDs to disable when this rule triggers.
+         *
+         * @param rulesToDisable the array of rule IDs to disable
+         * @return This Builder instance for chaining
+         */
+        @NonNull
+        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+        @SuppressLint({"MethodNameTense", "MissingGetterMatchingBuilder"})
+        public Builder addRulesToDisable(@NonNull long... rulesToDisable) {
+            Objects.requireNonNull(rulesToDisable, "rulesToDisable cannot be null");
+            super.addRulesToDisable(rulesToDisable);
             return this;
         }
 

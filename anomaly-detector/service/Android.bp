@@ -48,6 +48,7 @@ java_defaults {
     ],
     static_libs: [
         "anomaly-detector-aconfig-flags-lib",
+        "anomaly-detector-beta-aconfig-flags-lib",
         "anomaly-detector-rules-proto-lite",
         "anomaly-detector-ratelimiter-proto-lite",
         "anomaly-detector-ratelimiter-config-proto-lite",
