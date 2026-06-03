@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.wrapper;
 
+import android.annotation.Hide;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -24,9 +25,8 @@ import java.util.Objects;
 
 /**
  * Real implementation using the Android Context.
- *
- * @hide
  */
+@Hide
 public final class ContextSystemServiceFetcher implements SystemServiceFetcher {
     private final Context mContext;
 

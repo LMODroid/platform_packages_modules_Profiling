@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
@@ -24,9 +25,8 @@ import java.util.function.Consumer;
 
 /**
  * Interface for {@link AnomalyProfilingManager} to allow for mocking in tests.
- *
- * @hide
  */
+@Hide
 public interface AnomalyProfilingClient {
     /**
      * Register a callback to receive profiling results.

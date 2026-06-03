@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.ratelimiter;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.os.Handler;
 import android.os.OutcomeReceiver;
@@ -42,9 +43,8 @@ import java.util.TreeMap;
  *
  * <p>Dependencies such as the clock, configuration, and state store are injected to facilitate
  * testing. This class is thread-safe.
- *
- * @hide
  */
+@Hide
 public final class ProfilingRateLimiterImpl implements ProfilingRateLimiter {
     private static final LogUtil sLog = new LogUtil("ProfilingRateLimiterImpl");
 

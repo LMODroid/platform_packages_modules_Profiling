@@ -16,11 +16,12 @@
 
 package com.android.os.profiling.anomaly.core;
 
+import android.annotation.Hide;
+
 /**
  * Interface for a component that executes a specific action in response to an anomaly.
- *
- * @hide
  */
+@Hide
 public interface AnomalyHandler {
     /**
      * Executes the action based on the details in the report.

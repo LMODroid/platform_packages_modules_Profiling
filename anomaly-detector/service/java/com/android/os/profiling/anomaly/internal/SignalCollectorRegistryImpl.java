@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.internal;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.util.ArrayMap;
 
@@ -36,9 +37,8 @@ import java.util.function.Consumer;
 
 /**
  * Implementation of {@link SignalCollectorRegistry}.
- *
- * @hide
  */
+@Hide
 public final class SignalCollectorRegistryImpl implements SignalCollectorRegistry {
     private static final String TAG = "SignalCollectorRegistry";
     private static final LogUtil sLog = new LogUtil(TAG);

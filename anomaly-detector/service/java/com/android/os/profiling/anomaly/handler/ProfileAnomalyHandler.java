@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.handler;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.content.pm.PackageManager;
 import android.os.AnomalyProfilingClient;
@@ -41,9 +42,8 @@ import java.util.Map;
 
 /**
  * Handler class for starting a profiling session through ProfilingManager
- *
- * @hide
  */
+@Hide
 public final class ProfileAnomalyHandler implements AnomalyHandler {
     private static final LogUtil sLog = new LogUtil("ProfileAnomalyHandler");
 

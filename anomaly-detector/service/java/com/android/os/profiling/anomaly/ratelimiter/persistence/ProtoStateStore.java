@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.ratelimiter.persistence;
 
+import android.annotation.Hide;
 import android.os.OutcomeReceiver;
 import android.util.AtomicFile;
 
@@ -33,9 +34,8 @@ import java.util.concurrent.Executor;
 /**
  * A Protobuf-based implementation of {@link RateLimiterStateStore} that persists the state to disk
  * using {@link AtomicFile} for safe, atomic writes.
- *
- * @hide
  */
+@Hide
 public final class ProtoStateStore implements RateLimiterStateStore {
     private static final LogUtil sLog = new LogUtil("ProtoStateStore");
 

@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.core;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.os.profiling.anomaly.RuleInternal;
 
@@ -24,9 +25,8 @@ import android.os.profiling.anomaly.RuleInternal;
  *
  * <p>This object acts as a type-safe container for different attributes that hold the details of
  * the report.
- *
- * @hide
  */
+@Hide
 public interface AnomalyReport {
     /** Returns the rule that was triggered to generate this report. */
     RuleInternal getRule();

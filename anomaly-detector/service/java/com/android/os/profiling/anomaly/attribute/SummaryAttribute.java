@@ -16,11 +16,12 @@
 
 package com.android.os.profiling.anomaly.attribute;
 
+import android.annotation.Hide;
+
 import com.android.os.profiling.anomaly.core.AnomalyAttribute;
 
 /**
  * An attribute that provides a human-readable summary for logging.
- *
- * @hide
  */
+@Hide
 public record SummaryAttribute(String summary) implements AnomalyAttribute {}

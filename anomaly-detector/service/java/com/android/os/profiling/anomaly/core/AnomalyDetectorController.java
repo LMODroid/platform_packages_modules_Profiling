@@ -16,15 +16,15 @@
 
 package com.android.os.profiling.anomaly.core;
 
+import android.annotation.Hide;
 import android.os.profiling.anomaly.RuleInternal;
 
 import java.util.Set;
 
 /**
  * Controller for the anomaly detector.
- *
- * @hide
  */
+@Hide
 public interface AnomalyDetectorController {
     /**
      * Sets the rules to be used for anomaly detection.

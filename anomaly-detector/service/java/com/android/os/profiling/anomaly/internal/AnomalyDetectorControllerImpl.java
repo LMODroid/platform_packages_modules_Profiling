@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.internal;
 
+import android.annotation.Hide;
 import android.os.OutcomeReceiver;
 import android.os.profiling.anomaly.RuleInternal;
 import android.os.profiling.anomaly.RuleInternal.AnomalyActionTypeInternal;
@@ -44,9 +45,8 @@ import java.util.concurrent.Executor;
 /**
  * An implementation of the {@link AnomalyDetectorController}. This class is responsible for
  * managing the rules and signal collectors for anomaly detection.
- *
- * @hide
  */
+@Hide
 public class AnomalyDetectorControllerImpl
         implements AnomalyDetectorController, AnomalyDetector.OnAnomalyDetectedListener {
 

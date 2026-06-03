@@ -19,6 +19,7 @@ package com.android.os.profiling.anomaly.collector.binder;
 import static android.annotation.SystemApi.Client.SYSTEM_SERVER;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.app.ActivityManager;
@@ -103,7 +104,7 @@ public final class BinderSpamConfig {
         return mCallerImportanceList;
     }
 
-    /** @hide */
+    @Hide
     public static final class Builder {
         @VisibleForTesting static final Duration MINIMUM_WINDOW_SIZE = Duration.ofSeconds(1);
         private String mInterfaceName;

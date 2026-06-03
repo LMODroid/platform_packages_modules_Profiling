@@ -16,14 +16,15 @@
 
 package com.android.os.profiling.anomaly.wrapper;
 
+import android.annotation.Hide;
+
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * A wrapper class for a singleton background {@link ExecutorService}.
- *
- * @hide
  */
+@Hide
 public class ExecutorServiceWrapper {
 
     private static final ExecutorService sIOExecutor = Executors.newSingleThreadExecutor();

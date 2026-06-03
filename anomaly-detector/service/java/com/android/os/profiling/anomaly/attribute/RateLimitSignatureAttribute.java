@@ -16,14 +16,15 @@
 
 package com.android.os.profiling.anomaly.attribute;
 
+import android.annotation.Hide;
+
 import com.android.os.profiling.anomaly.core.AnomalyAttribute;
 
 import java.util.Map;
 
 /**
  * An attribute that provides a generic key-value map to be used as a rate-limiting signature.
- *
- * @hide
  */
+@Hide
 public record RateLimitSignatureAttribute(Map<String, String> signature)
         implements AnomalyAttribute {}

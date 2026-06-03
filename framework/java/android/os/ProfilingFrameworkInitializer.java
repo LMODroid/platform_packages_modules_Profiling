@@ -16,6 +16,7 @@
 package android.os;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.annotation.SystemApi.Client;
@@ -55,7 +56,7 @@ public class ProfilingFrameworkInitializer {
         sProfilingServiceManager = profilingServiceManager;
     }
 
-    /** @hide */
+    @Hide
     public static ProfilingServiceManager getProfilingServiceManager() {
         return sProfilingServiceManager;
     }

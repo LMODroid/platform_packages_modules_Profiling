@@ -17,6 +17,7 @@
 package android.os.profiling.anomaly;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.RequiresApi;
@@ -45,13 +46,13 @@ import java.util.Objects;
 @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
 @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public final class Rule extends RuleInternal {
+
     /**
      * Defines the types of actions to be executed by the {@code
      * com.android.os.profiling.anomaly.AnomalyDetectorService} when an anomaly is detected based on
      * the {@link Rule}.
-     *
-     * @hide
      */
+    @Hide
     @Target(ElementType.TYPE_USE)
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({
@@ -62,9 +63,8 @@ public final class Rule extends RuleInternal {
 
     /**
      * Defines the possible types of conditions a {@link Rule} can represent.
-     *
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @StringDef({
         CONDITION_TYPE_BINDER_SPAM,

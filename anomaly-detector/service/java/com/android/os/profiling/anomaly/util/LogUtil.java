@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.util;
 
+import android.annotation.Hide;
 import android.os.Build;
 import android.util.Log;
 
@@ -24,9 +25,8 @@ import com.android.internal.annotations.VisibleForTesting;
 /**
  * Utility class for logging. Only messages that are loggable for the given tag/log level are
  * effectively logged when using a release build.
- *
- * @hide
  */
+@Hide
 public final class LogUtil {
     private final Logger mLogger;
     private final boolean mIsDebuggable;

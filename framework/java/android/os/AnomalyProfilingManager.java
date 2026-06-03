@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -41,9 +42,8 @@ import java.util.function.Consumer;
  * key. This key should be used for mapping results/status updates back to the requests which it
  * relates to. Additionally, this key should be used for {@link #stopProfiling} to stop an ongoing
  * profiling session.
- *
- * @hide
  */
+@Hide
 public final class AnomalyProfilingManager implements AnomalyProfilingClient {
 
     private static final String TAG = AnomalyProfilingManager.class.getSimpleName();

@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.internal;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.annotation.WorkerThread;
 import android.os.Bundle;
@@ -44,9 +45,8 @@ import java.util.stream.Collectors;
 /**
  * An implementation of {@link RuleStorage} that persists {@link RuleInternal} objects to disk using
  * Java Proto Lite and {@link AtomicFile} for safe, atomic writes.
- *
- * @hide
  */
+@Hide
 public final class RuleStorageImpl implements RuleStorage {
 
     private static final String TAG = "RuleStorageImpl";

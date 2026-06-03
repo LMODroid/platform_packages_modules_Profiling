@@ -18,6 +18,7 @@ package android.os;
 import static android.os.ProfilingManager.TRIGGER_ALL;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.os.profiling.Flags;
@@ -160,7 +161,8 @@ public final class ProfilingTrigger {
     // LINT.ThenChange(:trigger_intdef)
 
     // LINT.IfChange(trigger_intdef)
-    /** @hide */
+
+    @Hide
     @IntDef(
             value = {
                 TRIGGER_TYPE_NONE,
@@ -269,9 +271,8 @@ public final class ProfilingTrigger {
 
     /**
      * Convert to value parcel. Used for binder.
-     *
-     * @hide
      */
+    @Hide
     public ProfilingTriggerValueParcel toValueParcel() {
         ProfilingTriggerValueParcel valueParcel = new ProfilingTriggerValueParcel();
 
@@ -284,9 +285,8 @@ public final class ProfilingTrigger {
     /**
      * Check whether the trigger type is valid for request use. Note that this means that a value of
      * {@link TRIGGER_TYPE_NONE} will return false.
-     *
-     * @hide
      */
+    @Hide
     public static boolean isValidRequestTriggerType(int triggerType) {
         return triggerType == TRIGGER_TYPE_APP_FULLY_DRAWN
                 || triggerType == TRIGGER_TYPE_ANR
@@ -306,9 +306,8 @@ public final class ProfilingTrigger {
 
     /**
      * Check whether the provided trigger type is one of the anomaly trigger types.
-     *
-     * @hide
      */
+    @Hide
     public static boolean isAnomalyTriggerType(int triggerType) {
         if (!android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()) {
             // If the flag is off then it can't be an anomaly trigger.
@@ -322,9 +321,8 @@ public final class ProfilingTrigger {
 
     /**
      * Check whether the provided trigger type uses background system trace.
-     *
-     * @hide
      */
+    @Hide
     public static boolean usesBackgroundSystemTrace(int triggerType) {
         // LINT.IfChange(use_background_system_trace)
         // Explicitly exclude triggers that don't use background system trace.

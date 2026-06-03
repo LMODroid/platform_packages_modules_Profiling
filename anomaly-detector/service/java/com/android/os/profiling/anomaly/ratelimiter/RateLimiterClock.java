@@ -16,12 +16,13 @@
 
 package com.android.os.profiling.anomaly.ratelimiter;
 
+import android.annotation.Hide;
+
 /**
  * An interface to abstract time-related operations, primarily for making the rate limiter logic
  * testable.
- *
- * @hide
  */
+@Hide
 public interface RateLimiterClock {
     /**
      * Returns the current time in milliseconds since the epoch (wall-clock time). This is

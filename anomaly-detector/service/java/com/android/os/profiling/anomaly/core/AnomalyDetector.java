@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.core;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.os.profiling.anomaly.RuleInternal;
 import android.os.profiling.anomaly.RuleInternal.ConditionTypeInternal;
@@ -27,9 +28,8 @@ import java.util.Set;
  *
  * <p>Each detector is responsible for evaluating data against a single {@link RuleInternal} and
  * reporting when an anomaly is found.
- *
- * @hide
  */
+@Hide
 public abstract class AnomalyDetector {
 
     /** Listener for when an anomaly is detected. */

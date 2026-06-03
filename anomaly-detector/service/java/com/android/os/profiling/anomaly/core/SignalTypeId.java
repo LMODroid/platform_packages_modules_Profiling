@@ -16,6 +16,8 @@
 
 package com.android.os.profiling.anomaly.core;
 
+import android.annotation.Hide;
+
 import com.android.os.profiling.anomaly.collector.SignalCollectorConfig;
 import com.android.os.profiling.anomaly.collector.SignalCollectorData;
 
@@ -24,9 +26,8 @@ import java.util.Objects;
 /**
  * Represents a unique type of signal, defined by a pair of {@link SignalCollectorConfig} and {@link
  * SignalCollectorData} classes.
- *
- * @hide
  */
+@Hide
 public record SignalTypeId(
         Class<? extends SignalCollectorConfig> configClass,
         Class<? extends SignalCollectorData> dataClass) {

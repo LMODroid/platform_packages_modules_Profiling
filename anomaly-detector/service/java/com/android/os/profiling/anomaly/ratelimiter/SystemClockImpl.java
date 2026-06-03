@@ -16,13 +16,14 @@
 
 package com.android.os.profiling.anomaly.ratelimiter;
 
+import android.annotation.Hide;
+
 /**
  * The default, production implementation of the {@link RateLimiterClock} interface. This
  * implementation delegates to {@link System#currentTimeMillis()} to provide the real system
  * wall-clock time.
- *
- * @hide
  */
+@Hide
 public final class SystemClockImpl implements RateLimiterClock {
     @Override
     public long currentTimeMillis() {

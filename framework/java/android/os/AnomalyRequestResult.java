@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -26,9 +27,8 @@ import java.util.UUID;
 
 /**
  * Anomaly detector specific profiling result.
- *
- * @hide
  */
+@Hide
 public class AnomalyRequestResult {
 
     // Result codes 100-199 are reserved for anomaly and may be used here. Do not define codes here

@@ -18,6 +18,7 @@ package com.android.os.profiling.anomaly.handler;
 
 import static android.os.ProfilingManager.KEY_DURATION_MS;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.AnomalyProfilingClient;
@@ -49,9 +50,8 @@ import java.util.concurrent.Executor;
 /**
  * A helper class that helps the anomaly detector to communicate with Profiling manager, so it can
  * obtain a profile of the process that causes an anomaly.
- *
- * @hide
  */
+@Hide
 public class ProfilingSessionHelper {
     private static final LogUtil sLog = new LogUtil("ProfilingSessionHelper");
 

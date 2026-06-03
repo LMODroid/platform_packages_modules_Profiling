@@ -16,15 +16,15 @@
 
 package com.android.os.profiling.anomaly.ratelimiter.persistence;
 
+import android.annotation.Hide;
 import android.os.OutcomeReceiver;
 
 /**
  * An interface that abstracts the persistence logic for the rate limiter's state. Implementations
  * are responsible for reading and writing {@link RateLimiterState} to and from a durable storage
  * medium.
- *
- * @hide
  */
+@Hide
 public interface RateLimiterStateStore {
     /**
      * Reads the rate limiter state from persistent storage asynchronously.

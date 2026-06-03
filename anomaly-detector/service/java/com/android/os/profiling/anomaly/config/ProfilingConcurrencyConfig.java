@@ -16,11 +16,12 @@
 
 package com.android.os.profiling.anomaly.config;
 
+import android.annotation.Hide;
+
 /**
  * An interface for providing configuration values related to profiling session concurrency.
- *
- * @hide
  */
+@Hide
 public interface ProfilingConcurrencyConfig {
     /** Returns the maximum number of concurrent profiling sessions allowed on the device. */
     int getDeviceMaxConcurrentSessions();

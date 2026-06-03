@@ -16,6 +16,8 @@
 
 package com.android.os.profiling.anomaly.handler;
 
+import android.annotation.Hide;
+
 import com.android.os.profiling.anomaly.attribute.SummaryAttribute;
 import com.android.os.profiling.anomaly.core.AnomalyHandler;
 import com.android.os.profiling.anomaly.core.AnomalyReport;
@@ -23,9 +25,8 @@ import com.android.os.profiling.anomaly.util.LogUtil;
 
 /**
  * Logs a report of the anomaly to logcat.
- *
- * @hide
  */
+@Hide
 public final class LogAnomalyHandler implements AnomalyHandler {
     private static final String TAG = "LogAnomalyHandler";
     private static final LogUtil sLog = new LogUtil(TAG);

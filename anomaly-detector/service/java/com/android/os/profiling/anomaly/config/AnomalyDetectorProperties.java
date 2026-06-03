@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.config;
 
+import android.annotation.Hide;
 import android.provider.DeviceConfig;
 import android.provider.DeviceConfig.OnPropertiesChangedListener;
 import android.provider.DeviceConfig.Properties;
@@ -32,9 +33,8 @@ import java.util.concurrent.Executors;
  *
  * <p>This class listens for changes in a single namespace and broadcasts the updated properties to
  * its own listeners.
- *
- * @hide
  */
+@Hide
 public final class AnomalyDetectorProperties {
     @VisibleForTesting public static final String NAMESPACE = "com_android_profiling";
 

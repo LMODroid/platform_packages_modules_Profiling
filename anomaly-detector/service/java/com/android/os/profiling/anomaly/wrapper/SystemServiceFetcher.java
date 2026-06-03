@@ -16,14 +16,14 @@
 
 package com.android.os.profiling.anomaly.wrapper;
 
+import android.annotation.Hide;
 import android.app.ActivityManager;
 import android.content.pm.PackageManager;
 
 /**
  * Interface to abstract system service access.
- *
- * @hide
  */
+@Hide
 public interface SystemServiceFetcher {
     /**
      * @return The {@link ActivityManager} system service.

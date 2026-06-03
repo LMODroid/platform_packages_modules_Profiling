@@ -19,6 +19,7 @@ package android.os.profiling.anomaly;
 import static android.Manifest.permission.CONFIGURE_ANOMALY_DETECTOR;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.RequiresApi;
 import android.annotation.RequiresPermission;
@@ -42,7 +43,7 @@ import java.util.Set;
 public final class AnomalyDetectorManager {
     private final IAnomalyDetectorService mService;
 
-    /** @hide */
+    @Hide
     public AnomalyDetectorManager(Context context, IAnomalyDetectorService service) {
         mService = service;
     }

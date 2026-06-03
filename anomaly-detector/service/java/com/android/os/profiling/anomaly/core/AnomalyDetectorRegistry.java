@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.core;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.os.profiling.anomaly.RuleInternal.ConditionTypeInternal;
 
@@ -26,9 +27,8 @@ import com.android.os.profiling.anomaly.core.AnomalyDetector.AnomalyDetectorFact
  *
  * <p>This class maps condition types to the factories that can create the appropriate anomaly
  * detectors.
- *
- * @hide
  */
+@Hide
 public interface AnomalyDetectorRegistry {
     /**
      * Returns the factory for a given condition type.

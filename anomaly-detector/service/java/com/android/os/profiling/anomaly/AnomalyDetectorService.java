@@ -19,6 +19,7 @@ package com.android.os.profiling.anomaly;
 import static android.Manifest.permission.CONFIGURE_ANOMALY_DETECTOR;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.PermissionManuallyEnforced;
 import android.content.BroadcastReceiver;
@@ -91,9 +92,8 @@ import java.util.concurrent.Executors;
  * Flags#FLAG_ANOMALY_DETECTOR_CORE_C} flag. It is started by the SystemServer only when this flag
  * is enabled. As a result, the entire class is annotated with {@link FlaggedApi} to signify that
  * its existence and all of its APIs are conditional upon this feature flag.
- *
- * @hide
  */
+@Hide
 @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public final class AnomalyDetectorService extends SystemService {
     static final String FULL_BINDER_SPAM_DETECTION_CONFIG_FILE_NAME =

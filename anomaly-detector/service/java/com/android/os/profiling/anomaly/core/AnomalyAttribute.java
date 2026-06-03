@@ -16,9 +16,10 @@
 
 package com.android.os.profiling.anomaly.core;
 
+import android.annotation.Hide;
+
 /**
  * A marker interface for all classes that can be used as attributes in an {@link AnomalyReport}.
- *
- * @hide
  */
+@Hide
 public interface AnomalyAttribute {}

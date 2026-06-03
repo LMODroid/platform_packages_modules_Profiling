@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.internal;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.os.profiling.anomaly.RuleInternal.ConditionTypeInternal;
 import android.util.ArrayMap;
@@ -31,9 +32,8 @@ import java.util.Set;
 
 /**
  * The default implementation of the {@link AnomalyDetectorRegistry}.
- *
- * @hide
  */
+@Hide
 public final class AnomalyDetectorRegistryImpl implements AnomalyDetectorRegistry {
     private static final String TAG = "AnomalyDetectorRegistry";
     private static final LogUtil sLog = new LogUtil(TAG);

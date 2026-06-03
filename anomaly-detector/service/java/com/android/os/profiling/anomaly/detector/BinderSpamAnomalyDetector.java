@@ -19,6 +19,7 @@ package com.android.os.profiling.anomaly.detector;
 import static android.os.ProfilingManager.KEY_SAMPLE_BINDER_ONLY;
 import static android.os.ProfilingManager.PROFILING_TYPE_STACK_SAMPLING;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.os.Bundle;
 import android.os.OutcomeReceiver;
@@ -60,9 +61,8 @@ import java.util.function.LongSupplier;
 
 /**
  * Anomaly detector for binder spamming.
- *
- * @hide
  */
+@Hide
 public final class BinderSpamAnomalyDetector extends AnomalyDetector {
     private static final String TAG = "BinderSpamAnomalyDetector";
     private static final LogUtil sLog = new LogUtil(TAG);

@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.core;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 
 import com.android.os.profiling.anomaly.collector.SignalCollector;
@@ -27,9 +28,8 @@ import java.util.function.Consumer;
 
 /**
  * A thread-safe registry for {@link SignalCollector} instances.
- *
- * @hide
  */
+@Hide
 public interface SignalCollectorRegistry {
     /**
      * Registers a new {@link SignalCollector} with the anomaly detector.

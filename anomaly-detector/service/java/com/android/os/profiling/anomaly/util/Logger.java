@@ -16,14 +16,14 @@
 
 package com.android.os.profiling.anomaly.util;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
 /**
  * An interface to abstract the action of logging.
- *
- * @hide
  */
+@Hide
 interface Logger {
     /** Send a {@link android.util.Log#DEBUG} log message. */
     int d(@NonNull String tag, @NonNull String msg);

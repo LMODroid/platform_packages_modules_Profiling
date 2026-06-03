@@ -16,6 +16,8 @@
 
 package com.android.os.profiling.anomaly.ratelimiter.persistence;
 
+import android.annotation.Hide;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -28,9 +30,8 @@ import java.util.Map;
  * <p>This class is not thread-safe and is intended to be managed by a single, synchronized owner.
  * It acts as a clean data container, separating the rate-limiting state from the logic that uses
  * it.
- *
- * @hide
  */
+@Hide
 public final class RateLimiterState {
     /**
      * A list of timestamps representing the last few device-wide profiling requests. Used to

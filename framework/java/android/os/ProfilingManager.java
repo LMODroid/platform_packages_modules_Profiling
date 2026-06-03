@@ -19,6 +19,7 @@ import static android.os.Build.VERSION.SDK_INT;
 import static android.os.ProfilingTrigger.TriggerType;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -147,44 +148,40 @@ public final class ProfilingManager {
     /* End public API defined keys. */
 
     /* Begin not-public API defined keys/values. */
+
     /**
      * Can be used with profiling type {@link #PROFILING_TYPE_HEAP_PROFILE}, {@link
      * #PROFILING_TYPE_STACK_SAMPLING}, or {@link #PROFILING_TYPE_SYSTEM_TRACE}. Value of type int.
-     *
-     * @hide
      */
+    @Hide
     public static final String KEY_DURATION_MS = "KEY_DURATION_MS";
 
     /**
      * Can only be used with profiling type {@link #PROFILING_TYPE_HEAP_PROFILE}. Value of type
      * long.
-     *
-     * @hide
      */
+    @Hide
     public static final String KEY_SAMPLING_INTERVAL_BYTES = "KEY_SAMPLING_INTERVAL_BYTES";
 
     /**
      * Can only be used with profiling type {@link #PROFILING_TYPE_HEAP_PROFILE}. Value of type
      * boolean.
-     *
-     * @hide
      */
+    @Hide
     public static final String KEY_TRACK_JAVA_ALLOCATIONS = "KEY_TRACK_JAVA_ALLOCATIONS";
 
     /**
      * Can be used with profiling types {@link #PROFILING_TYPE_STACK_SAMPLING}, or {@link
      * #PROFILING_TYPE_SYSTEM_TRACE} if {@link #KEY_COLLECT_STACK_SAMPLING} is set to true. Value of
      * type int.
-     *
-     * @hide
      */
+    @Hide
     public static final String KEY_FREQUENCY_HZ = "KEY_FREQUENCY_HZ";
 
     /**
      * Can be used with all profiling types. Value of type int.
-     *
-     * @hide
      */
+    @Hide
     public static final String KEY_SIZE_KB = "KEY_SIZE_KB";
 
     /**
@@ -193,46 +190,43 @@ public final class ProfilingManager {
      *
      * <p>Value of type int must be one of: {@link VALUE_BUFFER_FILL_POLICY_DISCARD} {@link
      * VALUE_BUFFER_FILL_POLICY_RING_BUFFER}
-     *
-     * @hide
      */
+    @Hide
     public static final String KEY_BUFFER_FILL_POLICY = "KEY_BUFFER_FILL_POLICY";
 
-    /** @hide */
+    @Hide
     public static final int VALUE_BUFFER_FILL_POLICY_DISCARD = 1;
 
-    /** @hide */
+    @Hide
     public static final int VALUE_BUFFER_FILL_POLICY_RING_BUFFER = 2;
 
     /**
      * Can be used with profiling types {@link #PROFILING_TYPE_STACK_SAMPLING}, or {@link
      * #PROFILING_TYPE_SYSTEM_TRACE} if {@link #KEY_COLLECT_STACK_SAMPLING} is set to true. Value of
      * type boolean.
-     *
-     * @hide
      */
+    @Hide
     public static final String KEY_SAMPLE_BINDER_ONLY = "KEY_SAMPLE_BINDER_ONLY";
 
     /**
      * Can only be used with profiling type {@link #PROFILING_TYPE_SYSTEM_TRACE}. Value of type
      * boolean.
-     *
-     * @hide
      */
+    @Hide
     public static final String KEY_COLLECT_STACK_SAMPLING = "KEY_COLLECT_STACK_SAMPLING";
 
     /**
      * Relative path from app files dir to location of profiling output files.
-     *
-     * @hide
      */
+    @Hide
     public static final String OUTPUT_FILE_RELATIVE_PATH = "/profiling/";
 
     /* End not-public API defined keys/values. */
 
     /**
-     * @hide *
+     * *
      */
+    @Hide
     @IntDef(
             prefix = {"PROFILING_TYPE_"},
             value = {
@@ -247,17 +241,17 @@ public final class ProfilingManager {
     private final Object mLock = new Object();
     private final Context mContext;
 
-    /** @hide **/
+    @Hide
     @VisibleForTesting
     @GuardedBy("mLock")
     public long mLastCleanupMs = 0L;
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     @GuardedBy("mLock")
     public final ArrayList<ProfilingRequestCallbackWrapper> mCallbacks = new ArrayList<>();
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     @GuardedBy("mLock")
     public IProfilingService mProfilingService;
@@ -271,22 +265,21 @@ public final class ProfilingManager {
     private Consumer<AnrWarningResult> mAnrWarningListener;
 
     // LINT.IfChange(TriggerTypes)
+
     /**
      * All triggers. Used for {@link #addAllProfilingTriggers}.
      *
      * <p>This is the same as {@link ProfilingTriggerData#TRIGGER_ALL} so it should be kept in sync.
-     *
-     * @hide
      */
+    @Hide
     public static final int TRIGGER_ALL = -1;
 
     // LINT.ThenChange(packages/modules/Profiling/service/java/com/android/os/profiling/ProfilingTriggerData.java:TriggerTypes)
 
     /**
      * Constructor for ProfilingManager.
-     *
-     * @hide
      */
+    @Hide
     public ProfilingManager(Context context) {
         mContext = context;
     }
@@ -881,7 +874,7 @@ public final class ProfilingManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     @GuardedBy("mLock")
     public @Nullable IProfilingService getOrCreateIProfilingServiceLocked(

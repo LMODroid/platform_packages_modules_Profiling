@@ -17,6 +17,7 @@
 package android.os;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -78,7 +79,7 @@ public final class ProfilingResult implements Parcelable {
 
     // Result codes 100-199 are reserved for anomaly and defined in {@link AnomalyRequestResult}.
 
-    /** @hide */
+    @Hide
     @IntDef(
             value = {
                 ERROR_NONE,
@@ -93,7 +94,7 @@ public final class ProfilingResult implements Parcelable {
     @Retention(RetentionPolicy.SOURCE)
     @interface ErrorCode {}
 
-    /** @hide */
+    @Hide
     public ProfilingResult(
             @ErrorCode int errorCode,
             String resultFilePath,
@@ -108,7 +109,8 @@ public final class ProfilingResult implements Parcelable {
     }
 
     // LINT.IfChange(from_parcel)
-    /** @hide */
+
+    @Hide
     public ProfilingResult(@NonNull Parcel in) {
         mErrorCode = in.readInt();
         mResultFilePath = in.readString();
@@ -185,7 +187,8 @@ public final class ProfilingResult implements Parcelable {
     }
 
     // LINT.IfChange(equals)
-    /** @hide */
+
+    @Hide
     @Override
     public boolean equals(@Nullable Object other) {
         if (other == null || !(other instanceof ProfilingResult)) {
@@ -206,7 +209,7 @@ public final class ProfilingResult implements Parcelable {
                 && TextUtils.equals(mErrorMessage, o.getErrorMessage());
     }
 
-    /** @hide */
+    @Hide
     @Override
     public int hashCode() {
         return Objects.hash(mErrorCode, mResultFilePath, mTag, mErrorMessage, mTriggerType);

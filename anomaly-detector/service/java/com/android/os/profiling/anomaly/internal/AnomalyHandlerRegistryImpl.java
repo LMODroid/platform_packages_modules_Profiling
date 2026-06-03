@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.internal;
 
+import android.annotation.Hide;
 import android.os.profiling.anomaly.RuleInternal;
 import android.os.profiling.anomaly.RuleInternal.AnomalyActionTypeInternal;
 import android.util.SparseArray;
@@ -30,9 +31,8 @@ import com.android.os.profiling.anomaly.wrapper.SystemServiceFetcher;
 
 /**
  * A registry for mapping action types to their handlers.
- *
- * @hide
  */
+@Hide
 public final class AnomalyHandlerRegistryImpl implements AnomalyHandlerRegistry {
     private final SparseArray<AnomalyHandler> mHandlers = new SparseArray<>();
 

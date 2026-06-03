@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.core;
 
+import android.annotation.Hide;
 import android.os.OutcomeReceiver;
 import android.os.profiling.anomaly.RuleInternal;
 
@@ -24,9 +25,8 @@ import java.util.concurrent.Executor;
 
 /**
  * Interface for asynchronous local disk storage of rules.
- *
- * @hide
  */
+@Hide
 public interface RuleStorage {
 
     /**

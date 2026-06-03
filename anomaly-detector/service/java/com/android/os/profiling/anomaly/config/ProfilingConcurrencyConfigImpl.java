@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.config;
 
+import android.annotation.Hide;
 import android.provider.DeviceConfig;
 
 import com.android.internal.annotations.VisibleForTesting;
@@ -23,9 +24,8 @@ import com.android.internal.annotations.VisibleForTesting;
 /**
  * The default, production implementation of the {@link ProfilingConcurrencyConfig} interface. This
  * implementation retrieves settings from {@link DeviceConfig}.
- *
- * @hide
  */
+@Hide
 public final class ProfilingConcurrencyConfigImpl implements ProfilingConcurrencyConfig {
     private static final String KEY_PREFIX = "anomaly_ratelimiter.";
 

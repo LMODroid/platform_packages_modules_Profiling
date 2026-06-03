@@ -16,11 +16,12 @@
 
 package com.android.os.profiling.anomaly.attribute;
 
+import android.annotation.Hide;
+
 import com.android.os.profiling.anomaly.core.AnomalyAttribute;
 
 /**
  * An attribute that provides the UID of an offending entity.
- *
- * @hide
  */
+@Hide
 public record UidAttribute(int uid) implements AnomalyAttribute {}

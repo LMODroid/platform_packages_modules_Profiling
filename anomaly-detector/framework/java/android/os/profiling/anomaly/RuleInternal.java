@@ -16,6 +16,7 @@
 
 package android.os.profiling.anomaly;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.StringDef;
@@ -33,9 +34,8 @@ import java.util.Set;
 
 /**
  * Base class for rules for detecting system anomalies.
- *
- * @hide
  */
+@Hide
 public class RuleInternal {
     private static final String RULE_KEY_PREFIX = "android.os.profiling.anomaly.Rule.";
 
@@ -281,9 +281,8 @@ public class RuleInternal {
      * Defines the types of actions to be executed by the {@code
      * com.android.os.profiling.anomaly.AnomalyDetectorService} when an anomaly is detected based on
      * the {@link Rule}.
-     *
-     * @hide
      */
+    @Hide
     @Target(ElementType.TYPE_USE)
     @Retention(RetentionPolicy.SOURCE)
     // LINT.IfChange(supported_actions)
@@ -296,9 +295,8 @@ public class RuleInternal {
 
     /**
      * Defines the possible types of conditions a {@link Rule} can represent.
-     *
-     * @hide
      */
+    @Hide
     @Target(ElementType.TYPE_USE)
     @Retention(RetentionPolicy.SOURCE)
     // LINT.IfChange(supported_condition_types)
@@ -311,9 +309,8 @@ public class RuleInternal {
 
     /**
      * Builder class for creating {@link RuleInternal} instances.
-     *
-     * @hide
      */
+    @Hide
     public static class Builder {
         private String mName = "";
         private final Set<@AnomalyActionTypeInternal Integer> mAnomalyActions = new ArraySet<>();

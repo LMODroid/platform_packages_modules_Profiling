@@ -16,14 +16,15 @@
 
 package com.android.os.profiling.anomaly.ratelimiter;
 
+import android.annotation.Hide;
+
 import java.util.Map;
 
 /**
  * An interface that abstracts the source of configuration values for the rate limiter, primarily
  * for making the logic testable.
- *
- * @hide
  */
+@Hide
 public interface RateLimiterConfig {
     /**
      * Returns the duration of the rolling window for the device-wide frequency limit, in

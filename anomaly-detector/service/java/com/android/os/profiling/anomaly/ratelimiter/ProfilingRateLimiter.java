@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.ratelimiter;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.os.profiling.anomaly.RuleInternal.ConditionTypeInternal;
 
@@ -24,9 +25,8 @@ import java.util.Map;
 /**
  * Interface for the rate limiting mechanism, designed to safeguard system performance by governing
  * the frequency of profiling requests.
- *
- * @hide
  */
+@Hide
 public interface ProfilingRateLimiter {
     /**
      * Checks if a profiling request is allowed based on a hierarchical set of rate-limiting rules.

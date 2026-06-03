@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.attribute;
 
+import android.annotation.Hide;
 import android.os.Bundle;
 import android.os.ProfilingManager;
 
@@ -23,9 +24,8 @@ import com.android.os.profiling.anomaly.core.AnomalyAttribute;
 
 /**
  * An attribute that contains parameters used for starting a profiling session with ProfilingManager
- *
- * @hide
  */
+@Hide
 public record ProfilingParamsAttribute(
         long maxSessionDurationMs,
         @ProfilingManager.ProfilingType int profilingType,

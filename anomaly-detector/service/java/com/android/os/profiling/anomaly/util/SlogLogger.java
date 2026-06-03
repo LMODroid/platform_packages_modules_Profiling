@@ -16,15 +16,15 @@
 
 package com.android.os.profiling.anomaly.util;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.util.Slog;
 
 /**
  * A real implementation of the Logger interface that uses Slog.
- *
- * @hide
  */
+@Hide
 class SlogLogger implements Logger {
     @Override
     public int d(@NonNull String tag, @NonNull String msg) {

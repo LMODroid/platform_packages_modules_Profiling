@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.ratelimiter;
 
+import android.annotation.Hide;
 import android.provider.DeviceConfig;
 import android.util.Base64;
 
@@ -38,9 +39,8 @@ import java.util.concurrent.TimeUnit;
  * The default, production implementation of the {@link RateLimiterConfig} interface. This
  * implementation retrieves rate limiter settings from {@link DeviceConfig}, allowing for remote
  * configuration of thresholds and cool-down periods.
- *
- * @hide
  */
+@Hide
 public final class RateLimiterConfigImpl implements RateLimiterConfig {
     private static final LogUtil sLog = new LogUtil("RateLimiterConfigImpl");
 
