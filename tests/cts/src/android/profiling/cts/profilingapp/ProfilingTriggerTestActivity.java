@@ -21,6 +21,7 @@ import static android.profiling.cts.ProfilingTestConstants.ACTION_INIT_AND_ADD_A
 import static android.profiling.cts.ProfilingTestConstants.ACTION_INIT_AND_REQUEST_RUNNING_TRACE;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_KEY;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_AND_ALLOCATE_MEMORY;
+import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_AND_CPU_LOOP;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_AND_REPORT_FULLY_DRAWN;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_PROFILING_CALLBACK;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_SETUP_KILL_FORCE_STOP_TRIGGER;
@@ -64,6 +65,7 @@ public class ProfilingTriggerTestActivity extends Activity {
 
     private final List<ByteBuffer> mAllocations = new ArrayList<>();
     private volatile boolean mStopAllocation = false;
+    private volatile boolean mStopCpuLoop = false;
     private int mExpectedTriggerType = ProfilingTrigger.TRIGGER_TYPE_NONE;
 
     @Override
@@ -88,6 +90,7 @@ public class ProfilingTriggerTestActivity extends Activity {
             case ACTION_SETUP_KILL_FORCE_STOP_TRIGGER -> setupKillForceStopTrigger();
             case ACTION_SETUP_KILL_TASK_MANAGER_TRIGGER -> setupKillTaskManagerTrigger();
             case ACTION_SETUP_KILL_RECENTS_TRIGGER -> setupKillRecentsTrigger();
+            case ACTION_REGISTER_AND_CPU_LOOP -> registerAndCpuLoop();
             default -> {
                 Log.e(TAG, "Unknown action: " + action);
                 finish();
@@ -164,6 +167,21 @@ public class ProfilingTriggerTestActivity extends Activity {
                                         "Caught OutOfMemoryError after allocating " + allocated,
                                         e);
                             }
+                        })
+                .start();
+    }
+
+    private void registerAndCpuLoop() {
+        Log.i(TAG, "registerAndCpuLoop starting");
+        registerCallback();
+        new Thread(
+                        () -> {
+                            Log.i(TAG, "CPU loop thread started");
+                            while (!mStopCpuLoop) {
+                                // Just some busy work
+                                Math.sin(Math.random());
+                            }
+                            Log.i(TAG, "CPU loop thread finished");
                         })
                 .start();
     }
@@ -272,7 +290,14 @@ public class ProfilingTriggerTestActivity extends Activity {
 
         @Override
         public void accept(ProfilingResult result) {
-            Log.d(TAG, "Profiling result received: " + result.toString());
+            Log.d(
+                    TAG,
+                    "Profiling result received: status="
+                            + result.getErrorCode()
+                            + " error="
+                            + result.getErrorMessage()
+                            + " path="
+                            + result.getResultFilePath());
 
             if (mExpectedTriggerType != ProfilingTrigger.TRIGGER_TYPE_NONE
                     && result.getTriggerType() != mExpectedTriggerType) {
@@ -286,6 +311,7 @@ public class ProfilingTriggerTestActivity extends Activity {
             }
 
             mStopAllocation = true;
+            mStopCpuLoop = true;
 
             // Validates the result file in the test app context. The result file is stored under
             // test app's file directory and can't be accessed by host app directly. We validate the
