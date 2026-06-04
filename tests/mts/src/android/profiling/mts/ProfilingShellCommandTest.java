@@ -17,6 +17,7 @@
 package android.profiling.mts;
 
 import static com.google.common.truth.Truth.assertThat;
+import static com.google.common.truth.Truth.assertWithMessage;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -43,6 +44,7 @@ import androidx.test.runner.AndroidJUnit4;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
@@ -143,11 +145,12 @@ public final class ProfilingShellCommandTest {
     }
 
     @Test
-    public void testRequestProfiling() throws Exception {
+    public void testRequestProfiling_withDuration() throws Exception {
         doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
         when(mPackageManager.getPackageUid(eq("com.example.app"), anyInt())).thenReturn(12345);
 
-        assertThat(
+        assertWithMessage("request-profiling command exit code")
+                .that(
                         executeCommand(
                                 new String[] {
                                     "request-profiling",
@@ -158,16 +161,82 @@ public final class ProfilingShellCommandTest {
                                 }))
                 .isEqualTo(0);
 
+        ArgumentCaptor<Bundle> bundleCaptor = ArgumentCaptor.forClass(Bundle.class);
         verify(mService)
                 .requestProfilingInternal(
                         eq(3),
-                        any(Bundle.class),
+                        bundleCaptor.capture(),
                         eq("shell"),
                         anyLong(),
                         anyLong(),
                         eq("com.example.app"),
                         eq(12345),
                         anyLong());
+
+        Bundle bundle = bundleCaptor.getValue();
+        assertWithMessage("bundle contains KEY_DURATION_MS")
+                .that(bundle.containsKey("KEY_DURATION_MS"))
+                .isTrue();
+        assertWithMessage("KEY_DURATION_MS value")
+                .that(bundle.getInt("KEY_DURATION_MS"))
+                .isEqualTo(5000);
+    }
+
+    @Test
+    public void testRequestProfiling_noDuration_defaultApplied() throws Exception {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+        when(mPackageManager.getPackageUid(eq("com.example.app"), anyInt())).thenReturn(12345);
+
+        assertWithMessage("request-profiling command exit code")
+                .that(executeCommand(new String[] {"request-profiling", "3", "com.example.app"}))
+                .isEqualTo(0);
+
+        ArgumentCaptor<Bundle> bundleCaptor = ArgumentCaptor.forClass(Bundle.class);
+        verify(mService)
+                .requestProfilingInternal(
+                        eq(3),
+                        bundleCaptor.capture(),
+                        eq("shell"),
+                        anyLong(),
+                        anyLong(),
+                        eq("com.example.app"),
+                        eq(12345),
+                        anyLong());
+
+        Bundle bundle = bundleCaptor.getValue();
+        assertWithMessage("bundle contains KEY_DURATION_MS")
+                .that(bundle.containsKey("KEY_DURATION_MS"))
+                .isTrue();
+        assertWithMessage("KEY_DURATION_MS value")
+                .that(bundle.getInt("KEY_DURATION_MS"))
+                .isEqualTo(60000);
+    }
+
+    @Test
+    public void testRequestProfiling_javaHeapDump_noDuration() throws Exception {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+        when(mPackageManager.getPackageUid(eq("com.example.app"), anyInt())).thenReturn(12345);
+
+        assertWithMessage("request-profiling command exit code")
+                .that(executeCommand(new String[] {"request-profiling", "1", "com.example.app"}))
+                .isEqualTo(0);
+
+        ArgumentCaptor<Bundle> bundleCaptor = ArgumentCaptor.forClass(Bundle.class);
+        verify(mService)
+                .requestProfilingInternal(
+                        eq(1),
+                        bundleCaptor.capture(),
+                        eq("shell"),
+                        anyLong(),
+                        anyLong(),
+                        eq("com.example.app"),
+                        eq(12345),
+                        anyLong());
+
+        Bundle bundle = bundleCaptor.getValue();
+        assertWithMessage("bundle contains KEY_DURATION_MS")
+                .that(bundle.containsKey("KEY_DURATION_MS"))
+                .isFalse();
     }
 
     @Test

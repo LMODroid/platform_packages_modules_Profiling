@@ -21,6 +21,7 @@ import android.content.pm.PackageManager;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Process;
+import android.os.ProfilingManager;
 import android.os.UserHandle;
 import android.util.SparseArray;
 
@@ -173,17 +174,29 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         }
 
         String durationString = optionalArgs.get(KEY_DURATION);
-        int durationMs = 60 * 1000;
-        if (durationString != null) {
-            try {
-                durationMs = Integer.parseInt(durationString);
-            } catch (NumberFormatException e) {
-                pw.println("Error: Invalid duration format. Using default " + durationMs + " ms.");
-            }
-        }
 
         Bundle params = new Bundle();
-        params.putInt("KEY_DURATION_MS", durationMs);
+        if (profilingType == ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP) {
+            if (durationString != null) {
+                pw.println("Warning: Duration is not supported for Java heap dumps. Ignoring.");
+            }
+        } else {
+            int durationMs = 60 * 1000;
+            if (durationString != null) {
+                try {
+                    durationMs = Integer.parseInt(durationString);
+                } catch (NumberFormatException e) {
+                    pw.println(
+                            "Error: Invalid duration format. Using default " + durationMs + " ms.");
+                }
+            }
+            params.putInt("KEY_DURATION_MS", durationMs);
+        }
+
+        String durationLog =
+                params.containsKey("KEY_DURATION_MS")
+                        ? " with duration " + params.getInt("KEY_DURATION_MS") + " ms"
+                        : "";
 
         pw.println(
                 "Requesting "
@@ -192,9 +205,8 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
                         + target.mPackageName
                         + " (uid "
                         + target.mUid
-                        + ") with duration "
-                        + durationMs
-                        + " ms");
+                        + ")"
+                        + durationLog);
 
         final UUID key = UUID.randomUUID();
 
@@ -252,6 +264,15 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
                 "  request-profiling <profiling_type> <package_name> [--user user_id] [--duration"
                         + " duration_ms]");
         pw.println("    Request a profiling session using \"shell\" as the tag.");
+        pw.println("    Supported profiling_type values:");
+        pw.println("      1: Java Heap Dump (duration not supported)");
+        pw.println("      2: Heap Profile (duration supported)");
+        pw.println("      3: Stack Sampling (duration supported)");
+        pw.println("      4: System Trace (duration supported)");
+        pw.println("    Note: The default duration when triggered via shell is 60 seconds for");
+        pw.println("          types supporting duration. You can customize this with --duration.");
+        pw.println("          Setting a duration is recommended as there is no ability to stop");
+        pw.println("          the session manually when using this flow.");
         pw.println("  clear-queue");
         pw.println("    Clear the queue of completed profiling results.");
         pw.println(
