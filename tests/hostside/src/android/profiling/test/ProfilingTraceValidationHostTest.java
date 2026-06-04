@@ -53,6 +53,7 @@ public class ProfilingTraceValidationHostTest extends BaseHostJUnit4Test {
     // android.profiling.cts.ProfilingTestConstants in CtsProfilingTestApp.
     private static final int ACTION_REGISTER_AND_CPU_LOOP = 11;
     private static final int ACTION_REGISTER_PROFILING_CALLBACK = 6;
+    private static final int ACTION_REGISTER_AND_ALLOCATE_LOOP = 12;
 
     private static final int TRACE_PROCESSOR_TIMEOUT_MS = 30000;
     private static final int POLL_INTERVAL_MS = 1000;
@@ -105,6 +106,19 @@ public class ProfilingTraceValidationHostTest extends BaseHostJUnit4Test {
                         ".perfetto-java-heap-dump",
                         "SELECT count(*) FROM heap_graph_object",
                         ACTION_REGISTER_PROFILING_CALLBACK,
+                        this::parseQueryCount);
+        assertWithMessage("Query count").that(count).isGreaterThan(0);
+    }
+
+    /** Validates that Heap Profile collects expected heap allocations for the target app. */
+    @Test
+    public void testHeapProfileValidation() throws Exception {
+        int count =
+                runValidationTest(
+                        /* profilingType= */ 2,
+                        ".perfetto-heap-profile",
+                        "SELECT count(*) FROM heap_profile_allocation",
+                        ACTION_REGISTER_AND_ALLOCATE_LOOP,
                         this::parseQueryCount);
         assertWithMessage("Query count").that(count).isGreaterThan(0);
     }

@@ -20,6 +20,7 @@ import static android.profiling.cts.ProfilingTestConstants.ACTION_INIT_AND_ADD_A
 import static android.profiling.cts.ProfilingTestConstants.ACTION_INIT_AND_ADD_APP_FULLY_DRAWN_TRIGGER;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_INIT_AND_REQUEST_RUNNING_TRACE;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_KEY;
+import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_AND_ALLOCATE_LOOP;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_AND_ALLOCATE_MEMORY;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_AND_CPU_LOOP;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_AND_REPORT_FULLY_DRAWN;
@@ -91,6 +92,7 @@ public class ProfilingTriggerTestActivity extends Activity {
             case ACTION_SETUP_KILL_TASK_MANAGER_TRIGGER -> setupKillTaskManagerTrigger();
             case ACTION_SETUP_KILL_RECENTS_TRIGGER -> setupKillRecentsTrigger();
             case ACTION_REGISTER_AND_CPU_LOOP -> registerAndCpuLoop();
+            case ACTION_REGISTER_AND_ALLOCATE_LOOP -> registerAndAllocateLoop();
             default -> {
                 Log.e(TAG, "Unknown action: " + action);
                 finish();
@@ -182,6 +184,30 @@ public class ProfilingTriggerTestActivity extends Activity {
                                 Math.sin(Math.random());
                             }
                             Log.i(TAG, "CPU loop thread finished");
+                        })
+                .start();
+    }
+
+    private void registerAndAllocateLoop() {
+        Log.i(TAG, "registerAndAllocateLoop starting");
+        registerCallback();
+
+        new Thread(
+                        () -> {
+                            Log.i(TAG, "Allocation thread started");
+                            while (!mStopAllocation) {
+                                try {
+                                    mAllocations.add(ByteBuffer.allocateDirect(1024 * 1024)); // 1MB
+                                    Thread.sleep(100); // every 100ms
+                                } catch (InterruptedException e) {
+                                    Thread.currentThread().interrupt();
+                                    break;
+                                } catch (OutOfMemoryError e) {
+                                    Log.e(TAG, "OOM in allocation loop", e);
+                                    break;
+                                }
+                            }
+                            Log.i(TAG, "Allocation thread finished");
                         })
                 .start();
     }
