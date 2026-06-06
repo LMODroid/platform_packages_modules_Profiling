@@ -16,6 +16,7 @@
 package android.os;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.annotation.SystemApi.Client;
@@ -25,8 +26,6 @@ import android.os.profiling.Flags;
 
 /**
  * Class for performing registration for profiling service.
- *
- * @hide
  */
 @FlaggedApi(Flags.FLAG_TELEMETRY_APIS)
 @SystemApi(client = Client.MODULE_LIBRARIES)
@@ -42,7 +41,7 @@ public class ProfilingFrameworkInitializer {
      * initialization.
      *
      * @param profilingServiceManager instance of {@link ProfilingServiceManager} that allows the
-     * profiling module to register/obtain profiling binder services.
+     *     profiling module to register/obtain profiling binder services.
      */
     public static void setProfilingServiceManager(
             @NonNull ProfilingServiceManager profilingServiceManager) {
@@ -57,23 +56,22 @@ public class ProfilingFrameworkInitializer {
         sProfilingServiceManager = profilingServiceManager;
     }
 
-    /** @hide */
+    @Hide
     public static ProfilingServiceManager getProfilingServiceManager() {
         return sProfilingServiceManager;
     }
 
     /**
-     * Called by {@link SystemServiceRegistry}'s static initializer and registers profiling
-     * services to {@link Context}, so that {@link Context#getSystemService} can return them.
+     * Called by {@link SystemServiceRegistry}'s static initializer and registers profiling services
+     * to {@link Context}, so that {@link Context#getSystemService} can return them.
      *
-     * @throws IllegalStateException if this is called from anywhere besides
-     * {@link SystemServiceRegistry}
+     * @throws IllegalStateException if this is called from anywhere besides {@link
+     *     SystemServiceRegistry}
      */
     public static void registerServiceWrappers() {
         SystemServiceRegistry.registerContextAwareService(
                 Context.PROFILING_SERVICE,
                 ProfilingManager.class,
-                context -> new ProfilingManager(context)
-        );
+                context -> new ProfilingManager(context));
     }
 }

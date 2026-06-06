@@ -21,7 +21,13 @@ package {
 
 android_test {
     name: "CtsProfilingModuleTests",
-    defaults: ["cts_defaults"],
+    defaults: [
+        "cts_defaults",
+        "modules-utils-extended-mockito-rule-defaults",
+    ],
+    data: [
+        ":CtsProfilingTestApp",
+    ],
     static_libs: [
         "androidx.test.rules",
         "androidx.test.ext.truth",
@@ -29,16 +35,20 @@ android_test {
         "ctstestrunner-axt",
         "cts-wm-util",
         "modules-utils-build",
-        "service-profiling",
         "profiling_flags_not_exported_lib",
         "framework-profiling.impl",
         "testng",
+        "anomaly-detector-aconfig-flags-lib",
+        "frameworks-base-testutils",
+        "util-profiling",
+        "mockito-target-extended-minus-junit4",
     ],
     libs: [
         "android.test.runner.stubs.system",
         "android.test.base.stubs.system",
         "android.test.mock.stubs.system",
         "junit",
+        "framework-configinfrastructure.stubs.module_lib",
     ],
     // include both the 32 and 64 bit versions
     compile_multilib: "both",
@@ -48,7 +58,7 @@ android_test {
     jni_libs: [
         "libcts_profiling_module_test_native",
     ],
-    jarjar_rules: "jarjar-rules.txt",
+    jarjar_rules: ":profiling_test_jarjar_rules",
     test_mainline_modules: ["com.google.android.profiling.apex"],
     test_suites: [
         "cts",
@@ -58,4 +68,29 @@ android_test {
     ],
     min_sdk_version: "35",
     sdk_version: "module_current",
+}
+
+android_test_helper_app {
+    name: "CtsProfilingTestApp",
+    defaults: ["cts_defaults"],
+    sdk_version: "system_current",
+    srcs: [
+        "src/android/profiling/cts/profilingapp/**/*.java",
+        "src/android/profiling/cts/ProfilingTestConstants.java",
+    ],
+    min_sdk_version: "35",
+    target_sdk_version: "35",
+    test_suites: [
+        "general-tests",
+        "mts-profiling",
+    ],
+    manifest: "src/android/profiling/cts/profilingapp/AndroidManifestProfilingApp.xml",
+}
+
+filegroup {
+    name: "profiling_shared_test_utils",
+    srcs: [
+        "src/android/profiling/cts/ProfilingTestConstants.java",
+        "src/android/profiling/cts/ProfilingTestUtils.java",
+    ],
 }

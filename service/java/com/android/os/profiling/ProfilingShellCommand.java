@@ -1,0 +1,287 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package android.os.profiling;
+
+import android.annotation.Nullable;
+import android.content.pm.PackageManager;
+import android.os.Binder;
+import android.os.Bundle;
+import android.os.Process;
+import android.os.ProfilingManager;
+import android.os.UserHandle;
+import android.util.SparseArray;
+
+import com.android.internal.annotations.VisibleForTesting;
+import com.android.modules.utils.BasicShellCommandHandler;
+
+import java.io.PrintWriter;
+import java.util.UUID;
+
+/** Shell command handler for ProfilingService. */
+public class ProfilingShellCommand extends BasicShellCommandHandler {
+    private static final String TAG_SHELL = "shell";
+
+    private static final int KEY_USER = 1;
+    private static final int KEY_DURATION = 2;
+
+    private final ProfilingService mService;
+
+    public ProfilingShellCommand(ProfilingService service) {
+        mService = service;
+    }
+
+    @Override
+    public int onCommand(String cmd) {
+        if (cmd == null) {
+            return handleDefaultCommands(cmd);
+        }
+
+        int callingUid = getCallingUid();
+        if (callingUid != Process.ROOT_UID && callingUid != Process.SHELL_UID) {
+            getErrPrintWriter()
+                    .println(
+                            "Permission Denial: profiling shell commands"
+                                    + " are not accessible from this caller");
+            return -1;
+        }
+
+        PrintWriter pw = getOutPrintWriter();
+        try {
+            return switch (cmd) {
+                case "add-trigger" -> runAddTrigger(pw);
+                case "trigger" -> runTrigger(pw);
+                case "request-profiling" -> requestProfiling(pw);
+                case "clear-queue" -> clearQueue(pw);
+                default -> handleDefaultCommands(cmd);
+            };
+        } catch (Exception e) {
+            pw.println("Exception: " + e.getMessage());
+            e.printStackTrace(pw);
+            return -1;
+        }
+    }
+
+    private static final class TargetPackage {
+        final String mPackageName;
+        final int mUid;
+
+        TargetPackage(String packageName, int uid) {
+            mPackageName = packageName;
+            mUid = uid;
+        }
+    }
+
+    /**
+     * Resolves the target package given a package name and optional user ID, defaulting to current
+     * user if not provided.
+     */
+    @Nullable
+    private TargetPackage getTargetPackage(
+            @Nullable String packageName, @Nullable String userIdStr) {
+        int userId = userIdStr != null ? Integer.parseInt(userIdStr) : UserHandle.myUserId();
+
+        int uid;
+        try {
+            uid =
+                    mService.getContext()
+                            .createContextAsUser(UserHandle.of(userId), 0)
+                            .getPackageManager()
+                            .getPackageUid(packageName, 0);
+        } catch (PackageManager.NameNotFoundException e) {
+            getErrPrintWriter()
+                    .println("Error: Package " + packageName + " not found for user " + userId);
+            return null;
+        }
+        return new TargetPackage(packageName, uid);
+    }
+
+    private int runAddTrigger(PrintWriter pw) {
+        String triggerStr = getNextArgRequired();
+        int triggerType = Integer.parseInt(triggerStr);
+
+        String packageNameStr = getNextArgRequired();
+
+        SparseArray<String> optionalArgs = readOptionalArgsFromShell();
+
+        TargetPackage target = getTargetPackage(packageNameStr, optionalArgs.get(KEY_USER));
+        if (target == null) {
+            return -1;
+        }
+
+        pw.println(
+                "Adding trigger "
+                        + triggerType
+                        + " for "
+                        + target.mPackageName
+                        + " (uid "
+                        + target.mUid
+                        + ")");
+        mService.addTrigger(target.mUid, target.mPackageName, triggerType, 0);
+        return 0;
+    }
+
+    private int runTrigger(PrintWriter pw) {
+        String triggerStr = getNextArgRequired();
+        int triggerType = Integer.parseInt(triggerStr);
+
+        String packageNameStr = getNextArgRequired();
+
+        SparseArray<String> optionalArgs = readOptionalArgsFromShell();
+
+        TargetPackage target = getTargetPackage(packageNameStr, optionalArgs.get(KEY_USER));
+        if (target == null) {
+            return -1;
+        }
+
+        pw.println(
+                "Triggering "
+                        + triggerType
+                        + " for "
+                        + target.mPackageName
+                        + " (uid "
+                        + target.mUid
+                        + ")");
+        mService.processTriggerInternal(
+                target.mUid, target.mPackageName, triggerType, TAG_SHELL, null);
+        return 0;
+    }
+
+    private int requestProfiling(PrintWriter pw) {
+        String profilingStr = getNextArgRequired();
+        int profilingType = Integer.parseInt(profilingStr);
+
+        String packageNameStr = getNextArgRequired();
+
+        SparseArray<String> optionalArgs = readOptionalArgsFromShell();
+
+        TargetPackage target = getTargetPackage(packageNameStr, optionalArgs.get(KEY_USER));
+        if (target == null) {
+            return -1;
+        }
+
+        String durationString = optionalArgs.get(KEY_DURATION);
+
+        Bundle params = new Bundle();
+        if (profilingType == ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP) {
+            if (durationString != null) {
+                pw.println("Warning: Duration is not supported for Java heap dumps. Ignoring.");
+            }
+        } else {
+            int durationMs = 60 * 1000;
+            if (durationString != null) {
+                try {
+                    durationMs = Integer.parseInt(durationString);
+                } catch (NumberFormatException e) {
+                    pw.println(
+                            "Error: Invalid duration format. Using default " + durationMs + " ms.");
+                }
+            }
+            params.putInt("KEY_DURATION_MS", durationMs);
+        }
+
+        String durationLog =
+                params.containsKey("KEY_DURATION_MS")
+                        ? " with duration " + params.getInt("KEY_DURATION_MS") + " ms"
+                        : "";
+
+        pw.println(
+                "Requesting "
+                        + profilingType
+                        + " for "
+                        + target.mPackageName
+                        + " (uid "
+                        + target.mUid
+                        + ")"
+                        + durationLog);
+
+        final UUID key = UUID.randomUUID();
+
+        mService.requestProfilingInternal(
+                profilingType,
+                params,
+                TAG_SHELL,
+                key.getMostSignificantBits(),
+                key.getLeastSignificantBits(),
+                target.mPackageName,
+                target.mUid,
+                System.currentTimeMillis());
+        return 0;
+    }
+
+    private SparseArray<String> readOptionalArgsFromShell() {
+        SparseArray<String> args = new SparseArray<String>();
+        String arg = null;
+        while ((arg = getNextOption()) != null) {
+            switch (arg) {
+                case "--user":
+                case "-u":
+                    args.put(KEY_USER, getNextArgRequired());
+                    break;
+                case "--duration":
+                case "-d":
+                    args.put(KEY_DURATION, getNextArgRequired());
+                    break;
+                default:
+                    getErrPrintWriter().println("Error: Unknown argument " + arg);
+                    break;
+            }
+        }
+        return args;
+    }
+
+    private int clearQueue(PrintWriter pw) {
+        pw.println("Clearing the queue...");
+        mService.clearQueue();
+        pw.println("Queue cleared.");
+        return 0;
+    }
+
+    @Override
+    public void onHelp() {
+        PrintWriter pw = getOutPrintWriter();
+        pw.println("Profiling service commands:");
+        pw.println("  help");
+        pw.println("    Print this help text.");
+        pw.println("  add-trigger <trigger_type> <package_name> [--user user_id]");
+        pw.println("    Add a profiling trigger for the package.");
+        pw.println("  trigger <trigger_type> <package_name> [--user user_id]");
+        pw.println("    Trigger a profiling session using \"shell\" as the tag.");
+        pw.println(
+                "  request-profiling <profiling_type> <package_name> [--user user_id] [--duration"
+                        + " duration_ms]");
+        pw.println("    Request a profiling session using \"shell\" as the tag.");
+        pw.println("    Supported profiling_type values:");
+        pw.println("      1: Java Heap Dump (duration not supported)");
+        pw.println("      2: Heap Profile (duration supported)");
+        pw.println("      3: Stack Sampling (duration supported)");
+        pw.println("      4: System Trace (duration supported)");
+        pw.println("    Note: The default duration when triggered via shell is 60 seconds for");
+        pw.println("          types supporting duration. You can customize this with --duration.");
+        pw.println("          Setting a duration is recommended as there is no ability to stop");
+        pw.println("          the session manually when using this flow.");
+        pw.println("  clear-queue");
+        pw.println("    Clear the queue of completed profiling results.");
+        pw.println(
+                "Note: Argument order is strict for required arguments, but not for optional"
+                        + " arguments.");
+    }
+
+    @VisibleForTesting
+    public int getCallingUid() {
+        return Binder.getCallingUid();
+    }
+}

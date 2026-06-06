@@ -16,10 +16,16 @@
 
 package android.os.profiling;
 
+import static com.android.profiling.utils.DeviceConfigHelper.updateBoolean;
+import static com.android.profiling.utils.DeviceConfigHelper.updateInt;
+import static com.android.profiling.utils.DeviceConfigHelper.updateLong;
+
 import android.annotation.Nullable;
 import android.os.Bundle;
 import android.os.ProfilingManager;
 import android.provider.DeviceConfig;
+
+import com.android.profiling.utils.DeviceConfigHelper;
 
 import perfetto.protos.DataSourceConfigOuterClass.DataSourceConfig;
 import perfetto.protos.FtraceConfigOuterClass.FtraceConfig;
@@ -92,6 +98,7 @@ public final class Configs {
     private static int sStackSamplingSamplingFrequencyDefault;
     private static int sStackSamplingSamplingFrequencyMin;
     private static int sStackSamplingSamplingFrequencyMax;
+    private static int sStackSamplingDiscardBufferSizeKb;
 
     /**
      * Initialize System Triggered System Trace related DeviceConfig values if they have not been
@@ -105,13 +112,18 @@ public final class Configs {
         DeviceConfig.Properties properties =
                 DeviceConfigHelper.getAllSystemTriggeredSystemTraceProperties();
 
-        sSystemTriggeredSystemTraceDurationMs = properties.getInt(
-                DeviceConfigHelper.SYSTEM_TRIGGERED_SYSTEM_TRACE_DURATION_MS,
-                30 * 60 * 1000 /* 30 minutes */);
-        sSystemTriggeredSystemTraceDiscardBufferSizeKb = properties.getInt(
-                DeviceConfigHelper.SYSTEM_TRIGGERED_SYSTEM_TRACE_DISCARD_BUFFER_SIZE_KB, FOUR_MB);
-        sSystemTriggeredSystemTraceRingBufferSizeKb = properties.getInt(
-                DeviceConfigHelper.SYSTEM_TRIGGERED_SYSTEM_TRACE_RING_BUFFER_SIZE_KB, 32768);
+        sSystemTriggeredSystemTraceDurationMs =
+                properties.getInt(
+                        DeviceConfigHelper.SYSTEM_TRIGGERED_SYSTEM_TRACE_DURATION_MS,
+                        30 * 60 * 1000 /* 30 minutes */);
+        sSystemTriggeredSystemTraceDiscardBufferSizeKb =
+                properties.getInt(
+                        DeviceConfigHelper.SYSTEM_TRIGGERED_SYSTEM_TRACE_DISCARD_BUFFER_SIZE_KB,
+                        FOUR_MB);
+        sSystemTriggeredSystemTraceRingBufferSizeKb =
+                properties.getInt(
+                        DeviceConfigHelper.SYSTEM_TRIGGERED_SYSTEM_TRACE_RING_BUFFER_SIZE_KB,
+                        65536);
 
         sSystemTriggeredSystemTraceConfigsInitialized = true;
     }
@@ -124,20 +136,34 @@ public final class Configs {
 
         DeviceConfig.Properties properties = DeviceConfigHelper.getAllSystemTraceProperties();
 
-        sKillswitchSystemTrace = properties.getBoolean(
-                DeviceConfigHelper.KILLSWITCH_SYSTEM_TRACE, false);
-        sSystemTraceDurationMsDefault = properties.getInt(
-                DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_DEFAULT, 300000);
-        sSystemTraceDurationMsMin = properties.getInt(
-                DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_MIN, 1000);
-        sSystemTraceDurationMsMax = properties.getInt(
-                DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_MAX, 600000);
-        sSystemTraceSizeKbDefault = properties.getInt(
-                DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_DEFAULT, 32768);
-        sSystemTraceSizeKbMin = properties.getInt(
-                DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_MIN, 64);
-        sSystemTraceSizeKbMax = properties.getInt(
-                DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_MAX, 32768);
+        sKillswitchSystemTrace =
+                properties.getBoolean(
+                        DeviceConfigHelper.KILLSWITCH_SYSTEM_TRACE,
+                        DeviceConfigHelper.DEFAULT_KILLSWITCH_SYSTEM_TRACE);
+        sSystemTraceDurationMsDefault =
+                properties.getInt(
+                        DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_DEFAULT,
+                        DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_DURATION_MS_DEFAULT);
+        sSystemTraceDurationMsMin =
+                properties.getInt(
+                        DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_MIN,
+                        DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_DURATION_MS_MIN);
+        sSystemTraceDurationMsMax =
+                properties.getInt(
+                        DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_MAX,
+                        DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_DURATION_MS_MAX);
+        sSystemTraceSizeKbDefault =
+                properties.getInt(
+                        DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_DEFAULT,
+                        DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_SIZE_KB_DEFAULT);
+        sSystemTraceSizeKbMin =
+                properties.getInt(
+                        DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_MIN,
+                        DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_SIZE_KB_MIN);
+        sSystemTraceSizeKbMax =
+                properties.getInt(
+                        DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_MAX,
+                        DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_SIZE_KB_MAX);
 
         sSystemTraceConfigsInitialized = true;
     }
@@ -150,18 +176,31 @@ public final class Configs {
 
         DeviceConfig.Properties properties = DeviceConfigHelper.getAllJavaHeapDumpProperties();
 
-        sKillswitchJavaHeapDump = properties.getBoolean(
-                DeviceConfigHelper.KILLSWITCH_JAVA_HEAP_DUMP, false);
-        sJavaHeapDumpDurationMsDefault = properties.getInt(
-                DeviceConfigHelper.JAVA_HEAP_DUMP_DURATION_MS_DEFAULT, 1000);
-        sJavaHeapDumpDataSourceStopTimeoutMsDefault = properties.getInt(
-                DeviceConfigHelper.JAVA_HEAP_DUMP_DATA_SOURCE_STOP_TIMEOUT_MS_DEFAULT, 100000);
-        sJavaHeapDumpSizeKbDefault = properties.getInt(
-                DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_DEFAULT, 256000);
-        sJavaHeapDumpSizeKbMin = properties.getInt(
-                DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_MIN, 8192 /* 8 MB */);
-        sJavaHeapDumpSizeKbMax = properties.getInt(
-                DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_MAX, 256000);
+        sKillswitchJavaHeapDump =
+                properties.getBoolean(
+                        DeviceConfigHelper.KILLSWITCH_JAVA_HEAP_DUMP,
+                        DeviceConfigHelper.DEFAULT_KILLSWITCH_JAVA_HEAP_DUMP);
+        sJavaHeapDumpDurationMsDefault =
+                properties.getInt(
+                        DeviceConfigHelper.JAVA_HEAP_DUMP_DURATION_MS_DEFAULT,
+                        DeviceConfigHelper.DEFAULT_JAVA_HEAP_DUMP_DURATION_MS_DEFAULT);
+        sJavaHeapDumpDataSourceStopTimeoutMsDefault =
+                properties.getInt(
+                        DeviceConfigHelper.JAVA_HEAP_DUMP_DATA_SOURCE_STOP_TIMEOUT_MS_DEFAULT,
+                        DeviceConfigHelper
+                                .DEFAULT_JAVA_HEAP_DUMP_DATA_SOURCE_STOP_TIMEOUT_MS_DEFAULT);
+        sJavaHeapDumpSizeKbDefault =
+                properties.getInt(
+                        DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_DEFAULT,
+                        DeviceConfigHelper.DEFAULT_JAVA_HEAP_DUMP_SIZE_KB_DEFAULT);
+        sJavaHeapDumpSizeKbMin =
+                properties.getInt(
+                        DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_MIN,
+                        DeviceConfigHelper.DEFAULT_JAVA_HEAP_DUMP_SIZE_KB_MIN);
+        sJavaHeapDumpSizeKbMax =
+                properties.getInt(
+                        DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_MAX,
+                        DeviceConfigHelper.DEFAULT_JAVA_HEAP_DUMP_SIZE_KB_MAX);
 
         sJavaHeapDumpConfigsInitialized = true;
     }
@@ -174,30 +213,54 @@ public final class Configs {
 
         DeviceConfig.Properties properties = DeviceConfigHelper.getAllHeapProfileProperties();
 
-        sKillswitchHeapProfile = properties.getBoolean(
-                DeviceConfigHelper.KILLSWITCH_HEAP_PROFILE, false);
-        sHeapProfileTrackJavaAllocationsDefault = properties.getBoolean(
-                DeviceConfigHelper.HEAP_PROFILE_TRACK_JAVA_ALLOCATIONS_DEFAULT, false);
-        sHeapProfileFlushTimeoutMsDefault = properties.getInt(
-                DeviceConfigHelper.HEAP_PROFILE_FLUSH_TIMEOUT_MS_DEFAULT, 30000);
-        sHeapProfileDurationMsDefault = properties.getInt(
-                DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_DEFAULT, 120000);
-        sHeapProfileDurationMsMin = properties.getInt(
-                DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_MIN, 1000);
-        sHeapProfileDurationMsMax = properties.getInt(
-                DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_MAX, 300000);
-        sHeapProfileSizeKbDefault = properties.getInt(
-                DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_DEFAULT, 65536);
-        sHeapProfileSizeKbMin = properties.getInt(
-                DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_MIN, 256);
-        sHeapProfileSizeKbMax = properties.getInt(
-                DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_MAX, 65536);
-        sHeapProfileSamplingIntervalBytesDefault = properties.getLong(
-                DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_DEFAULT, 4096L);
-        sHeapProfileSamplingIntervalBytesMin = properties.getLong(
-                DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MIN, 1L);
-        sHeapProfileSamplingIntervalBytesMax = properties.getLong(
-                DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MAX, 65536L);
+        sKillswitchHeapProfile =
+                properties.getBoolean(
+                        DeviceConfigHelper.KILLSWITCH_HEAP_PROFILE,
+                        DeviceConfigHelper.DEFAULT_KILLSWITCH_HEAP_PROFILE);
+        sHeapProfileTrackJavaAllocationsDefault =
+                properties.getBoolean(
+                        DeviceConfigHelper.HEAP_PROFILE_TRACK_JAVA_ALLOCATIONS_DEFAULT,
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_TRACK_JAVA_ALLOCATIONS_DEFAULT);
+        sHeapProfileFlushTimeoutMsDefault =
+                properties.getInt(
+                        DeviceConfigHelper.HEAP_PROFILE_FLUSH_TIMEOUT_MS_DEFAULT,
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_FLUSH_TIMEOUT_MS_DEFAULT);
+        sHeapProfileDurationMsDefault =
+                properties.getInt(
+                        DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_DEFAULT,
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_DURATION_MS_DEFAULT);
+        sHeapProfileDurationMsMin =
+                properties.getInt(
+                        DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_MIN,
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_DURATION_MS_MIN);
+        sHeapProfileDurationMsMax =
+                properties.getInt(
+                        DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_MAX,
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_DURATION_MS_MAX);
+        sHeapProfileSizeKbDefault =
+                properties.getInt(
+                        DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_DEFAULT,
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SIZE_KB_DEFAULT);
+        sHeapProfileSizeKbMin =
+                properties.getInt(
+                        DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_MIN,
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SIZE_KB_MIN);
+        sHeapProfileSizeKbMax =
+                properties.getInt(
+                        DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_MAX,
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SIZE_KB_MAX);
+        sHeapProfileSamplingIntervalBytesDefault =
+                properties.getLong(
+                        DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_DEFAULT,
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_DEFAULT);
+        sHeapProfileSamplingIntervalBytesMin =
+                properties.getLong(
+                        DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MIN,
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MIN);
+        sHeapProfileSamplingIntervalBytesMax =
+                properties.getLong(
+                        DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MAX,
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MAX);
 
         sHeapProfileConfigsInitialized = true;
     }
@@ -210,28 +273,53 @@ public final class Configs {
 
         DeviceConfig.Properties properties = DeviceConfigHelper.getAllStackSamplingProperties();
 
-        sKillswitchStackSampling = properties.getBoolean(
-                DeviceConfigHelper.KILLSWITCH_STACK_SAMPLING, false);
-        sStackSamplingFlushTimeoutMsDefault = properties.getInt(
-                DeviceConfigHelper.STACK_SAMPLING_FLUSH_TIMEOUT_MS_DEFAULT, 30000);
-        sStackSamplingDurationMsDefault = properties.getInt(
-                DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_DEFAULT, 60000);
-        sStackSamplingDurationMsMin = properties.getInt(
-                DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_MIN, 1000);
-        sStackSamplingDurationMsMax = properties.getInt(
-                DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_MAX, 300000);
-        sStackSamplingSizeKbDefault = properties.getInt(
-                DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_DEFAULT, 65536);
-        sStackSamplingSizeKbMin = properties.getInt(
-                DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_MIN, 64);
-        sStackSamplingSizeKbMax = properties.getInt(
-                DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_MAX, 65536);
-        sStackSamplingSamplingFrequencyDefault = properties.getInt(
-                DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_DEFAULT, 100);
-        sStackSamplingSamplingFrequencyMin = properties.getInt(
-                DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_MIN, 1);
-        sStackSamplingSamplingFrequencyMax = properties.getInt(
-                DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_MAX, 200);
+        sKillswitchStackSampling =
+                properties.getBoolean(
+                        DeviceConfigHelper.KILLSWITCH_STACK_SAMPLING,
+                        DeviceConfigHelper.DEFAULT_KILLSWITCH_STACK_SAMPLING);
+        sStackSamplingFlushTimeoutMsDefault =
+                properties.getInt(
+                        DeviceConfigHelper.STACK_SAMPLING_FLUSH_TIMEOUT_MS_DEFAULT,
+                        DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FLUSH_TIMEOUT_MS_DEFAULT);
+        sStackSamplingDurationMsDefault =
+                properties.getInt(
+                        DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_DEFAULT,
+                        DeviceConfigHelper.DEFAULT_STACK_SAMPLING_DURATION_MS_DEFAULT);
+        sStackSamplingDurationMsMin =
+                properties.getInt(
+                        DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_MIN,
+                        DeviceConfigHelper.DEFAULT_STACK_SAMPLING_DURATION_MS_MIN);
+        sStackSamplingDurationMsMax =
+                properties.getInt(
+                        DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_MAX,
+                        DeviceConfigHelper.DEFAULT_STACK_SAMPLING_DURATION_MS_MAX);
+        sStackSamplingSizeKbDefault =
+                properties.getInt(
+                        DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_DEFAULT,
+                        DeviceConfigHelper.DEFAULT_STACK_SAMPLING_SAMPLING_SIZE_KB_DEFAULT);
+        sStackSamplingSizeKbMin =
+                properties.getInt(
+                        DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_MIN,
+                        DeviceConfigHelper.DEFAULT_STACK_SAMPLING_SAMPLING_SIZE_KB_MIN);
+        sStackSamplingSizeKbMax =
+                properties.getInt(
+                        DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_MAX,
+                        DeviceConfigHelper.DEFAULT_STACK_SAMPLING_SAMPLING_SIZE_KB_MAX);
+        sStackSamplingSamplingFrequencyDefault =
+                properties.getInt(
+                        DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_DEFAULT,
+                        DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FREQUENCY_DEFAULT);
+        sStackSamplingSamplingFrequencyMin =
+                properties.getInt(
+                        DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_MIN,
+                        DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FREQUENCY_MIN);
+        sStackSamplingSamplingFrequencyMax =
+                properties.getInt(
+                        DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_MAX,
+                        DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FREQUENCY_MAX);
+        sStackSamplingDiscardBufferSizeKb =
+                properties.getInt(
+                        DeviceConfigHelper.STACK_SAMPLING_DISCARD_BUFFER_SIZE_KB, FOUR_MB);
 
         sStackSamplingConfigsInitialized = true;
     }
@@ -240,117 +328,247 @@ public final class Configs {
      * Update DeviceConfig set configuration values if present in the provided properties, leaving
      * not present values unchanged.
      *
-     * Will only update values that have already been initialized as initialization is required
+     * <p>Will only update values that have already been initialized as initialization is required
      * before use and the changed values will be available under the normal access path.
      */
     public static void maybeUpdateConfigs(DeviceConfig.Properties properties) {
         // TODO(b/330940387): Revisit defaults before release
 
         if (sSystemTraceConfigsInitialized) {
-            sKillswitchSystemTrace = properties.getBoolean(
-                    DeviceConfigHelper.KILLSWITCH_SYSTEM_TRACE, sKillswitchSystemTrace);
-            sSystemTraceDurationMsDefault = properties.getInt(
-                    DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_DEFAULT,
-                    sSystemTraceDurationMsDefault);
-            sSystemTraceDurationMsMin = properties.getInt(
-                    DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_MIN, sSystemTraceDurationMsMin);
-            sSystemTraceDurationMsMax = properties.getInt(
-                    DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_MAX, sSystemTraceDurationMsMax);
-            sSystemTraceSizeKbDefault = properties.getInt(
-                    DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_DEFAULT, sSystemTraceSizeKbDefault);
-            sSystemTraceSizeKbMin = properties.getInt(
-                    DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_MIN, sSystemTraceSizeKbMin);
-            sSystemTraceSizeKbMax = properties.getInt(
-                    DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_MAX, sSystemTraceSizeKbMax);
+            sKillswitchSystemTrace =
+                    updateBoolean(
+                            properties,
+                            DeviceConfigHelper.KILLSWITCH_SYSTEM_TRACE,
+                            sKillswitchSystemTrace,
+                            DeviceConfigHelper.DEFAULT_KILLSWITCH_SYSTEM_TRACE);
+            sSystemTraceDurationMsDefault =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_DEFAULT,
+                            sSystemTraceDurationMsDefault,
+                            DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_DURATION_MS_DEFAULT);
+            sSystemTraceDurationMsMin =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_MIN,
+                            sSystemTraceDurationMsMin,
+                            DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_DURATION_MS_MIN);
+            sSystemTraceDurationMsMax =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_MAX,
+                            sSystemTraceDurationMsMax,
+                            DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_DURATION_MS_MAX);
+            sSystemTraceSizeKbDefault =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_DEFAULT,
+                            sSystemTraceSizeKbDefault,
+                            DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_SIZE_KB_DEFAULT);
+            sSystemTraceSizeKbMin =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_MIN,
+                            sSystemTraceSizeKbMin,
+                            DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_SIZE_KB_MIN);
+            sSystemTraceSizeKbMax =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_MAX,
+                            sSystemTraceSizeKbMax,
+                            DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_SIZE_KB_MAX);
         }
 
         if (sHeapProfileConfigsInitialized) {
-            sKillswitchHeapProfile = properties.getBoolean(
-                    DeviceConfigHelper.KILLSWITCH_HEAP_PROFILE, sKillswitchHeapProfile);
-            sHeapProfileTrackJavaAllocationsDefault = properties.getBoolean(
-                    DeviceConfigHelper.HEAP_PROFILE_TRACK_JAVA_ALLOCATIONS_DEFAULT,
-                    sHeapProfileTrackJavaAllocationsDefault);
-            sHeapProfileFlushTimeoutMsDefault = properties.getInt(
-                    DeviceConfigHelper.HEAP_PROFILE_FLUSH_TIMEOUT_MS_DEFAULT,
-                    sHeapProfileFlushTimeoutMsDefault);
-            sHeapProfileDurationMsDefault = properties.getInt(
-                    DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_DEFAULT,
-                    sHeapProfileDurationMsDefault);
-            sHeapProfileDurationMsMin = properties.getInt(
-                    DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_MIN, sHeapProfileDurationMsMin);
-            sHeapProfileDurationMsMax = properties.getInt(
-                    DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_MAX, sHeapProfileDurationMsMax);
-            sHeapProfileSizeKbDefault = properties.getInt(
-                    DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_DEFAULT, sHeapProfileSizeKbDefault);
-            sHeapProfileSizeKbMin = properties.getInt(
-                    DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_MIN, sHeapProfileSizeKbMin);
-            sHeapProfileSizeKbMax = properties.getInt(
-                    DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_MAX, sHeapProfileSizeKbMax);
-            sHeapProfileSamplingIntervalBytesDefault = properties.getLong(
-                    DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_DEFAULT,
-                    sHeapProfileSamplingIntervalBytesDefault);
-            sHeapProfileSamplingIntervalBytesMin = properties.getLong(
-                    DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MIN,
-                    sHeapProfileSamplingIntervalBytesMin);
-            sHeapProfileSamplingIntervalBytesMax = properties.getLong(
-                    DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MAX,
-                    sHeapProfileSamplingIntervalBytesMax);
+            sKillswitchHeapProfile =
+                    updateBoolean(
+                            properties,
+                            DeviceConfigHelper.KILLSWITCH_HEAP_PROFILE,
+                            sKillswitchHeapProfile,
+                            DeviceConfigHelper.DEFAULT_KILLSWITCH_HEAP_PROFILE);
+            sHeapProfileTrackJavaAllocationsDefault =
+                    updateBoolean(
+                            properties,
+                            DeviceConfigHelper.HEAP_PROFILE_TRACK_JAVA_ALLOCATIONS_DEFAULT,
+                            sHeapProfileTrackJavaAllocationsDefault,
+                            DeviceConfigHelper.DEFAULT_HEAP_PROFILE_TRACK_JAVA_ALLOCATIONS_DEFAULT);
+            sHeapProfileFlushTimeoutMsDefault =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.HEAP_PROFILE_FLUSH_TIMEOUT_MS_DEFAULT,
+                            sHeapProfileFlushTimeoutMsDefault,
+                            DeviceConfigHelper.DEFAULT_HEAP_PROFILE_FLUSH_TIMEOUT_MS_DEFAULT);
+            sHeapProfileDurationMsDefault =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_DEFAULT,
+                            sHeapProfileDurationMsDefault,
+                            DeviceConfigHelper.DEFAULT_HEAP_PROFILE_DURATION_MS_DEFAULT);
+            sHeapProfileDurationMsMin =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_MIN,
+                            sHeapProfileDurationMsMin,
+                            DeviceConfigHelper.DEFAULT_HEAP_PROFILE_DURATION_MS_MIN);
+            sHeapProfileDurationMsMax =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_MAX,
+                            sHeapProfileDurationMsMax,
+                            DeviceConfigHelper.DEFAULT_HEAP_PROFILE_DURATION_MS_MAX);
+            sHeapProfileSizeKbDefault =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_DEFAULT,
+                            sHeapProfileSizeKbDefault,
+                            DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SIZE_KB_DEFAULT);
+            sHeapProfileSizeKbMin =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_MIN,
+                            sHeapProfileSizeKbMin,
+                            DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SIZE_KB_MIN);
+            sHeapProfileSizeKbMax =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_MAX,
+                            sHeapProfileSizeKbMax,
+                            DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SIZE_KB_MAX);
+            sHeapProfileSamplingIntervalBytesDefault =
+                    updateLong(
+                            properties,
+                            DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_DEFAULT,
+                            sHeapProfileSamplingIntervalBytesDefault,
+                            DeviceConfigHelper
+                                    .DEFAULT_HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_DEFAULT);
+            sHeapProfileSamplingIntervalBytesMin =
+                    updateLong(
+                            properties,
+                            DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MIN,
+                            sHeapProfileSamplingIntervalBytesMin,
+                            DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MIN);
+            sHeapProfileSamplingIntervalBytesMax =
+                    updateLong(
+                            properties,
+                            DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MAX,
+                            sHeapProfileSamplingIntervalBytesMax,
+                            DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MAX);
         }
 
         if (sJavaHeapDumpConfigsInitialized) {
-            sKillswitchJavaHeapDump = properties.getBoolean(
-                    DeviceConfigHelper.KILLSWITCH_JAVA_HEAP_DUMP, sKillswitchJavaHeapDump);
-            sJavaHeapDumpDurationMsDefault = properties.getInt(
-                    DeviceConfigHelper.JAVA_HEAP_DUMP_DURATION_MS_DEFAULT,
-                    sJavaHeapDumpDurationMsDefault);
-            sJavaHeapDumpDataSourceStopTimeoutMsDefault = properties.getInt(
-                    DeviceConfigHelper.JAVA_HEAP_DUMP_DATA_SOURCE_STOP_TIMEOUT_MS_DEFAULT,
-                    sJavaHeapDumpDataSourceStopTimeoutMsDefault);
-            sJavaHeapDumpSizeKbDefault = properties.getInt(
-                    DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_DEFAULT, sJavaHeapDumpSizeKbDefault);
-            sJavaHeapDumpSizeKbMin = properties.getInt(
-                    DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_MIN, sJavaHeapDumpSizeKbMin);
-            sJavaHeapDumpSizeKbMax = properties.getInt(
-                    DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_MAX, sJavaHeapDumpSizeKbMax);
+            sKillswitchJavaHeapDump =
+                    updateBoolean(
+                            properties,
+                            DeviceConfigHelper.KILLSWITCH_JAVA_HEAP_DUMP,
+                            sKillswitchJavaHeapDump,
+                            DeviceConfigHelper.DEFAULT_KILLSWITCH_JAVA_HEAP_DUMP);
+            sJavaHeapDumpDurationMsDefault =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.JAVA_HEAP_DUMP_DURATION_MS_DEFAULT,
+                            sJavaHeapDumpDurationMsDefault,
+                            DeviceConfigHelper.DEFAULT_JAVA_HEAP_DUMP_DURATION_MS_DEFAULT);
+            sJavaHeapDumpDataSourceStopTimeoutMsDefault =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.JAVA_HEAP_DUMP_DATA_SOURCE_STOP_TIMEOUT_MS_DEFAULT,
+                            sJavaHeapDumpDataSourceStopTimeoutMsDefault,
+                            DeviceConfigHelper
+                                    .DEFAULT_JAVA_HEAP_DUMP_DATA_SOURCE_STOP_TIMEOUT_MS_DEFAULT);
+            sJavaHeapDumpSizeKbDefault =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_DEFAULT,
+                            sJavaHeapDumpSizeKbDefault,
+                            DeviceConfigHelper.DEFAULT_JAVA_HEAP_DUMP_SIZE_KB_DEFAULT);
+            sJavaHeapDumpSizeKbMin =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_MIN,
+                            sJavaHeapDumpSizeKbMin,
+                            DeviceConfigHelper.DEFAULT_JAVA_HEAP_DUMP_SIZE_KB_MIN);
+            sJavaHeapDumpSizeKbMax =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_MAX,
+                            sJavaHeapDumpSizeKbMax,
+                            DeviceConfigHelper.DEFAULT_JAVA_HEAP_DUMP_SIZE_KB_MAX);
         }
 
         if (sStackSamplingConfigsInitialized) {
-            sKillswitchStackSampling = properties.getBoolean(
-                    DeviceConfigHelper.KILLSWITCH_STACK_SAMPLING, sKillswitchStackSampling);
-            sStackSamplingFlushTimeoutMsDefault = properties.getInt(
-                    DeviceConfigHelper.STACK_SAMPLING_FLUSH_TIMEOUT_MS_DEFAULT,
-                    sStackSamplingFlushTimeoutMsDefault);
-            sStackSamplingDurationMsDefault = properties.getInt(
-                    DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_DEFAULT,
-                    sStackSamplingDurationMsDefault);
-            sStackSamplingDurationMsMin = properties.getInt(
-                    DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_MIN, sStackSamplingDurationMsMin);
-            sStackSamplingDurationMsMax = properties.getInt(
-                    DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_MAX, sStackSamplingDurationMsMax);
-            sStackSamplingSizeKbDefault = properties.getInt(
-                    DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_DEFAULT,
-                    sStackSamplingSizeKbDefault);
-            sStackSamplingSizeKbMin = properties.getInt(
-                    DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_MIN,
-                    sStackSamplingSizeKbMin);
-            sStackSamplingSizeKbMax = properties.getInt(
-                    DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_MAX,
-                    sStackSamplingSizeKbMax);
-            sStackSamplingSamplingFrequencyDefault = properties.getInt(
-                    DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_DEFAULT,
-                    sStackSamplingSamplingFrequencyDefault);
-            sStackSamplingSamplingFrequencyMin = properties.getInt(
-                    DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_MIN,
-                    sStackSamplingSamplingFrequencyMin);
-            sStackSamplingSamplingFrequencyMax = properties.getInt(
-                    DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_MAX,
-                    sStackSamplingSamplingFrequencyMax);
+            sKillswitchStackSampling =
+                    updateBoolean(
+                            properties,
+                            DeviceConfigHelper.KILLSWITCH_STACK_SAMPLING,
+                            sKillswitchStackSampling,
+                            DeviceConfigHelper.DEFAULT_KILLSWITCH_STACK_SAMPLING);
+            sStackSamplingFlushTimeoutMsDefault =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.STACK_SAMPLING_FLUSH_TIMEOUT_MS_DEFAULT,
+                            sStackSamplingFlushTimeoutMsDefault,
+                            DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FLUSH_TIMEOUT_MS_DEFAULT);
+            sStackSamplingDurationMsDefault =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_DEFAULT,
+                            sStackSamplingDurationMsDefault,
+                            DeviceConfigHelper.DEFAULT_STACK_SAMPLING_DURATION_MS_DEFAULT);
+            sStackSamplingDurationMsMin =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_MIN,
+                            sStackSamplingDurationMsMin,
+                            DeviceConfigHelper.DEFAULT_STACK_SAMPLING_DURATION_MS_MIN);
+            sStackSamplingDurationMsMax =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_MAX,
+                            sStackSamplingDurationMsMax,
+                            DeviceConfigHelper.DEFAULT_STACK_SAMPLING_DURATION_MS_MAX);
+            sStackSamplingSizeKbDefault =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_DEFAULT,
+                            sStackSamplingSizeKbDefault,
+                            DeviceConfigHelper.DEFAULT_STACK_SAMPLING_SAMPLING_SIZE_KB_DEFAULT);
+            sStackSamplingSizeKbMin =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_MIN,
+                            sStackSamplingSizeKbMin,
+                            DeviceConfigHelper.DEFAULT_STACK_SAMPLING_SAMPLING_SIZE_KB_MIN);
+            sStackSamplingSizeKbMax =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_MAX,
+                            sStackSamplingSizeKbMax,
+                            DeviceConfigHelper.DEFAULT_STACK_SAMPLING_SAMPLING_SIZE_KB_MAX);
+            sStackSamplingSamplingFrequencyDefault =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_DEFAULT,
+                            sStackSamplingSamplingFrequencyDefault,
+                            DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FREQUENCY_DEFAULT);
+            sStackSamplingSamplingFrequencyMin =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_MIN,
+                            sStackSamplingSamplingFrequencyMin,
+                            DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FREQUENCY_MIN);
+            sStackSamplingSamplingFrequencyMax =
+                    updateInt(
+                            properties,
+                            DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_MAX,
+                            sStackSamplingSamplingFrequencyMax,
+                            DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FREQUENCY_MAX);
         }
     }
 
     /** This method transforms a request into a useable config for perfetto. */
-    public static byte[] generateConfigForRequest(int profilingType, final @Nullable Bundle params,
-            String packageName) throws IllegalArgumentException {
+    public static byte[] generateConfigForRequest(
+            int profilingType, final @Nullable Bundle params, String packageName)
+            throws IllegalArgumentException {
         // Create a copy to modify. Entries will be removed from the copy as they're accessed to
         // ensure that no invalid parameters are present.
         Bundle paramsCopy = params == null ? null : new Bundle(params);
@@ -358,121 +576,19 @@ public final class Configs {
         switch (profilingType) {
             // Java heap dump
             case ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP:
-                // This should be unnecessary, but make sure configs are initialized just in case.
-                initializeJavaHeapDumpConfigsIfNecessary();
-
-                if (sKillswitchJavaHeapDump) {
-                    throw new IllegalArgumentException("Java heap dump is disabled");
-                }
-
-                int javaHeapDumpSizeKb = roundUpForBufferSize(getAndRemoveWithinBounds(
-                        ProfilingManager.KEY_SIZE_KB,
-                        sJavaHeapDumpSizeKbDefault,
-                        sJavaHeapDumpSizeKbMin,
-                        sJavaHeapDumpSizeKbMax,
-                        paramsCopy));
-
-                confirmEmptyOrThrow(paramsCopy);
-
-                return generateJavaHeapDumpConfig(packageName, javaHeapDumpSizeKb);
+                return generateJavaHeapDumpConfig(packageName, paramsCopy);
 
             // Heap profile
             case ProfilingManager.PROFILING_TYPE_HEAP_PROFILE:
-                // This should be unnecessary, but make sure configs are initialized just in case.
-                initializeHeapProfileConfigsIfNecessary();
-
-                if (sKillswitchHeapProfile) {
-                    throw new IllegalArgumentException("Heap profile is disabled");
-                }
-
-                boolean trackJavaAllocations = getAndRemove(
-                        ProfilingManager.KEY_TRACK_JAVA_ALLOCATIONS,
-                        sHeapProfileTrackJavaAllocationsDefault, paramsCopy);
-                long samplingIntervalBytes = getAndRemoveWithinBounds(
-                        ProfilingManager.KEY_SAMPLING_INTERVAL_BYTES,
-                        sHeapProfileSamplingIntervalBytesDefault,
-                        sHeapProfileSamplingIntervalBytesMin,
-                        sHeapProfileSamplingIntervalBytesMax,
-                        paramsCopy);
-                int heapProfileDurationMs = getAndRemoveWithinBounds(
-                        ProfilingManager.KEY_DURATION_MS,
-                        sHeapProfileDurationMsDefault,
-                        sHeapProfileDurationMsMin,
-                        sHeapProfileDurationMsMax,
-                        paramsCopy);
-                int heapProfileSizeKb = roundUpForBufferSize(getAndRemoveWithinBounds(
-                        ProfilingManager.KEY_SIZE_KB,
-                        sHeapProfileSizeKbDefault,
-                        sHeapProfileSizeKbMin,
-                        sHeapProfileSizeKbMax,
-                        paramsCopy));
-
-                confirmEmptyOrThrow(paramsCopy);
-
-                return generateHeapProfileConfig(packageName, heapProfileSizeKb,
-                        heapProfileDurationMs, samplingIntervalBytes, trackJavaAllocations);
+                return generateHeapProfileConfig(packageName, paramsCopy);
 
             // Stack sampling
             case ProfilingManager.PROFILING_TYPE_STACK_SAMPLING:
-                // This should be unnecessary, but make sure configs are initialized just in case.
-                initializeStackSamplingConfigsIfNecessary();
-
-                if (sKillswitchStackSampling) {
-                    throw new IllegalArgumentException("Stack sampling is disabled");
-                }
-
-                long frequency = getAndRemoveWithinBounds(ProfilingManager.KEY_FREQUENCY_HZ,
-                        sStackSamplingSamplingFrequencyDefault,
-                        sStackSamplingSamplingFrequencyMin,
-                        sStackSamplingSamplingFrequencyMax,
-                        paramsCopy);
-                int stackSamplingDurationMs = getAndRemoveWithinBounds(
-                        ProfilingManager.KEY_DURATION_MS,
-                        sStackSamplingDurationMsDefault,
-                        sStackSamplingDurationMsMin,
-                        sStackSamplingDurationMsMax,
-                        paramsCopy);
-                int stackSamplingSizeKb = roundUpForBufferSize(getAndRemoveWithinBounds(
-                        ProfilingManager.KEY_SIZE_KB,
-                        sStackSamplingSizeKbDefault,
-                        sStackSamplingSizeKbMin,
-                        sStackSamplingSizeKbMax,
-                        paramsCopy));
-
-                confirmEmptyOrThrow(paramsCopy);
-
-                return generateStackSamplingConfig(packageName, stackSamplingSizeKb,
-                        stackSamplingDurationMs, frequency);
+                return generateStackSamplingConfig(packageName, paramsCopy);
 
             // System trace
             case ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE:
-                // This should be unnecessary, but make sure configs are initialized just in case.
-                initializeSystemTraceConfigsIfNecessary();
-
-                if (sKillswitchSystemTrace) {
-                    throw new IllegalArgumentException("System trace is disabled");
-                }
-
-                int systemTraceDurationMs = getAndRemoveWithinBounds(
-                        ProfilingManager.KEY_DURATION_MS,
-                        sSystemTraceDurationMsDefault,
-                        sSystemTraceDurationMsMin,
-                        sSystemTraceDurationMsMax,
-                        paramsCopy);
-                int systemTraceSizeKb = roundUpForBufferSize(getAndRemoveWithinBounds(
-                        ProfilingManager.KEY_SIZE_KB,
-                        sSystemTraceSizeKbDefault,
-                        sSystemTraceSizeKbMin,
-                        sSystemTraceSizeKbMax,
-                        paramsCopy));
-                TraceConfig.BufferConfig.FillPolicy systemTraceBufferFillPolicy =
-                        getBufferFillPolicy(getAndRemove(ProfilingManager.KEY_BUFFER_FILL_POLICY,
-                                ProfilingManager.VALUE_BUFFER_FILL_POLICY_RING_BUFFER, paramsCopy));
-
-                confirmEmptyOrThrow(paramsCopy);
-
-                return generateSystemTraceConfig(packageName, systemTraceSizeKb,
-                        systemTraceDurationMs, systemTraceBufferFillPolicy);
+                return generateSystemTraceConfig(packageName, paramsCopy);
 
             // Invalid type
             default:
@@ -485,9 +601,9 @@ public final class Configs {
      * and rescheduling another check or post processing and cleaning up the result in the event
      * that it's not stopped manually.
      */
-    public static int getInitialProfilingTimeMs(int profilingType,
-            @Nullable Bundle params) {
+    public static int getInitialProfilingTimeMs(int profilingType, @Nullable Bundle params) {
         int duration;
+
         switch (profilingType) {
             case ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP:
                 initializeJavaHeapDumpConfigsIfNecessary();
@@ -496,38 +612,46 @@ public final class Configs {
 
             case ProfilingManager.PROFILING_TYPE_HEAP_PROFILE:
                 initializeHeapProfileConfigsIfNecessary();
-                duration = getWithinBounds(ProfilingManager.KEY_DURATION_MS,
-                        sHeapProfileDurationMsDefault, sHeapProfileDurationMsMin,
-                        sHeapProfileDurationMsMax, params);
+                duration =
+                        getWithinBounds(
+                                ProfilingManager.KEY_DURATION_MS,
+                                sHeapProfileDurationMsDefault,
+                                sHeapProfileDurationMsMin,
+                                sHeapProfileDurationMsMax,
+                                params);
                 break;
 
             case ProfilingManager.PROFILING_TYPE_STACK_SAMPLING:
                 initializeStackSamplingConfigsIfNecessary();
-                duration = getWithinBounds(ProfilingManager.KEY_DURATION_MS,
-                        sStackSamplingDurationMsDefault, sStackSamplingDurationMsMin,
-                        sStackSamplingDurationMsMax, params);
+                duration =
+                        getWithinBounds(
+                                ProfilingManager.KEY_DURATION_MS,
+                                sStackSamplingDurationMsDefault,
+                                sStackSamplingDurationMsMin,
+                                sStackSamplingDurationMsMax,
+                                params);
                 break;
 
             case ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE:
                 initializeSystemTraceConfigsIfNecessary();
-                duration = getWithinBounds(ProfilingManager.KEY_DURATION_MS,
-                        sSystemTraceDurationMsDefault, sSystemTraceDurationMsMin,
-                        sSystemTraceDurationMsMax, params);
+                duration =
+                        getWithinBounds(
+                                ProfilingManager.KEY_DURATION_MS,
+                                sSystemTraceDurationMsDefault,
+                                sSystemTraceDurationMsMin,
+                                sSystemTraceDurationMsMax,
+                                params);
                 break;
-
             default:
                 throw new IllegalArgumentException("Invalid profiling type");
         }
         return duration + FILE_PROCESSING_DELAY_MS;
     }
 
-    /**
-     * This method returns the maximum profiling time allowed for the different profiling types.
-     */
+    /** This method returns the maximum profiling time allowed for the different profiling types. */
     public static int getMaxProfilingTimeAllowedMs(int profilingType, @Nullable Bundle params) {
         // Get the initial delay
-        int maxAllowedProcessingTime =
-                getInitialProfilingTimeMs(profilingType, params);
+        int maxAllowedProcessingTime = getInitialProfilingTimeMs(profilingType, params);
 
         // Add the respective flush and data source timeouts for the types that have them.
         switch (profilingType) {
@@ -560,8 +684,8 @@ public final class Configs {
         }
     }
 
-    private static int getWithinBounds(String key, int defaultValue, int minValue,
-            int maxValue, @Nullable Bundle params) {
+    private static int getWithinBounds(
+            String key, int defaultValue, int minValue, int maxValue, @Nullable Bundle params) {
         if (params == null) {
             return defaultValue;
         }
@@ -599,8 +723,8 @@ public final class Configs {
         return defaultValue;
     }
 
-    private static int getAndRemoveWithinBounds(String key, int defaultValue, int minValue,
-            int maxValue, @Nullable Bundle bundle) {
+    private static int getAndRemoveWithinBounds(
+            String key, int defaultValue, int minValue, int maxValue, @Nullable Bundle bundle) {
         if (bundle == null) {
             return defaultValue;
         }
@@ -617,8 +741,8 @@ public final class Configs {
         return defaultValue;
     }
 
-    private static long getAndRemoveWithinBounds(String key, long defaultValue, long minValue,
-            long maxValue, @Nullable Bundle bundle) {
+    private static long getAndRemoveWithinBounds(
+            String key, long defaultValue, long minValue, long maxValue, @Nullable Bundle bundle) {
         if (bundle == null) {
             return defaultValue;
         }
@@ -643,33 +767,52 @@ public final class Configs {
     private static void confirmEmptyOrThrow(@Nullable Bundle bundle)
             throws IllegalArgumentException {
         if (bundle != null && !bundle.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Bundle contains invalid or unsupported parameters");
+            throw new IllegalArgumentException("Bundle contains invalid or unsupported parameters");
         }
     }
 
-    private static byte[] generateJavaHeapDumpConfig(String packageName, int bufferSizeKb) {
+    private static byte[] generateJavaHeapDumpConfig(String packageName, Bundle params) {
+        // This should be unnecessary, but make sure configs are initialized just in case.
+        initializeJavaHeapDumpConfigsIfNecessary();
+
+        if (sKillswitchJavaHeapDump) {
+            throw new IllegalArgumentException("Java heap dump is disabled");
+        }
+
+        int bufferSizeKb =
+                roundUpForBufferSize(
+                        getAndRemoveWithinBounds(
+                                ProfilingManager.KEY_SIZE_KB,
+                                sJavaHeapDumpSizeKbDefault,
+                                sJavaHeapDumpSizeKbMin,
+                                sJavaHeapDumpSizeKbMax,
+                                params));
+
+        confirmEmptyOrThrow(params);
+
         TraceConfig.Builder builder = TraceConfig.newBuilder();
 
         // Add a buffer
-        TraceConfig.BufferConfig buffer = TraceConfig.BufferConfig.newBuilder()
-                .setSizeKb(bufferSizeKb)
-                .setFillPolicy(TraceConfig.BufferConfig.FillPolicy.DISCARD)
-                .build();
+        TraceConfig.BufferConfig buffer =
+                TraceConfig.BufferConfig.newBuilder()
+                        .setSizeKb(bufferSizeKb)
+                        .setFillPolicy(TraceConfig.BufferConfig.FillPolicy.DISCARD)
+                        .build();
         builder.addBuffers(buffer);
 
         // Add data source
-        JavaHprofConfig javaHprofConfig = JavaHprofConfig.newBuilder()
-                .addProcessCmdline(packageName)
-                .setDumpSmaps(true)
-                .build();
-        DataSourceConfig dataSourceConfig = DataSourceConfig.newBuilder()
-                .setName("android.java_hprof")
-                .setJavaHprofConfig(javaHprofConfig)
-                .build();
-        TraceConfig.DataSource dataSource = TraceConfig.DataSource.newBuilder()
-                .setConfig(dataSourceConfig)
-                .build();
+        JavaHprofConfig javaHprofConfig =
+                JavaHprofConfig.newBuilder()
+                        .addProcessCmdline(packageName)
+                        .setDumpSmaps(true)
+                        .build();
+        DataSourceConfig dataSourceConfig =
+                DataSourceConfig.newBuilder()
+                        .setName("android.java_hprof")
+                        .setJavaHprofConfig(javaHprofConfig)
+                        .build();
+        TraceConfig.DataSource dataSource =
+                TraceConfig.DataSource.newBuilder().setConfig(dataSourceConfig).build();
         builder.addDataSources(dataSource);
 
         // Add duration and timeout
@@ -679,32 +822,70 @@ public final class Configs {
         return builder.build().toByteArray();
     }
 
-    private static byte[] generateHeapProfileConfig(String packageName, int bufferSizeKb,
-            int durationMs, long samplingIntervalBytes, boolean trackJavaAllocations) {
+    private static byte[] generateHeapProfileConfig(String packageName, Bundle params) {
+        // This should be unnecessary, but make sure configs are initialized just in case.
+        initializeHeapProfileConfigsIfNecessary();
+
+        if (sKillswitchHeapProfile) {
+            throw new IllegalArgumentException("Heap profile is disabled");
+        }
+
+        boolean trackJavaAllocations =
+                getAndRemove(
+                        ProfilingManager.KEY_TRACK_JAVA_ALLOCATIONS,
+                        sHeapProfileTrackJavaAllocationsDefault,
+                        params);
+        long samplingIntervalBytes =
+                getAndRemoveWithinBounds(
+                        ProfilingManager.KEY_SAMPLING_INTERVAL_BYTES,
+                        sHeapProfileSamplingIntervalBytesDefault,
+                        sHeapProfileSamplingIntervalBytesMin,
+                        sHeapProfileSamplingIntervalBytesMax,
+                        params);
+        int durationMs =
+                getAndRemoveWithinBounds(
+                        ProfilingManager.KEY_DURATION_MS,
+                        sHeapProfileDurationMsDefault,
+                        sHeapProfileDurationMsMin,
+                        sHeapProfileDurationMsMax,
+                        params);
+        int bufferSizeKb =
+                roundUpForBufferSize(
+                        getAndRemoveWithinBounds(
+                                ProfilingManager.KEY_SIZE_KB,
+                                sHeapProfileSizeKbDefault,
+                                sHeapProfileSizeKbMin,
+                                sHeapProfileSizeKbMax,
+                                params));
+
+        confirmEmptyOrThrow(params);
+
         TraceConfig.Builder builder = TraceConfig.newBuilder();
 
         // Add a buffer
-        TraceConfig.BufferConfig buffer = TraceConfig.BufferConfig.newBuilder()
-                .setSizeKb(bufferSizeKb)
-                .setFillPolicy(TraceConfig.BufferConfig.FillPolicy.DISCARD)
-                .build();
+        TraceConfig.BufferConfig buffer =
+                TraceConfig.BufferConfig.newBuilder()
+                        .setSizeKb(bufferSizeKb)
+                        .setFillPolicy(TraceConfig.BufferConfig.FillPolicy.DISCARD)
+                        .build();
         builder.addBuffers(buffer);
 
         // Add data source
-        HeapprofdConfig.Builder heapprofdConfigBuilder = HeapprofdConfig.newBuilder()
-                .setShmemSizeBytes(8388608) //8MB
-                .setSamplingIntervalBytes(samplingIntervalBytes)
-                .addProcessCmdline(packageName);
+        HeapprofdConfig.Builder heapprofdConfigBuilder =
+                HeapprofdConfig.newBuilder()
+                        .setShmemSizeBytes(8388608) // 8MB
+                        .setSamplingIntervalBytes(samplingIntervalBytes)
+                        .addProcessCmdline(packageName);
         if (trackJavaAllocations) {
             heapprofdConfigBuilder.addHeaps("com.android.art");
         }
-        DataSourceConfig dataSourceConfig = DataSourceConfig.newBuilder()
-                .setName("android.heapprofd")
-                .setHeapprofdConfig(heapprofdConfigBuilder.build())
-                .build();
-        TraceConfig.DataSource dataSource = TraceConfig.DataSource.newBuilder()
-                .setConfig(dataSourceConfig)
-                .build();
+        DataSourceConfig dataSourceConfig =
+                DataSourceConfig.newBuilder()
+                        .setName("android.heapprofd")
+                        .setHeapprofdConfig(heapprofdConfigBuilder.build())
+                        .build();
+        TraceConfig.DataSource dataSource =
+                TraceConfig.DataSource.newBuilder().setConfig(dataSourceConfig).build();
         builder.addDataSources(dataSource);
 
         // Add duration and timeout
@@ -714,52 +895,234 @@ public final class Configs {
         return builder.build().toByteArray();
     }
 
-    private static byte[] generateStackSamplingConfig(String packageName, int bufferSizeKb,
-            int durationMs, long frequency) {
+    private static byte[] generateStackSamplingConfig(String packageName, Bundle params) {
+
+        // This should be unnecessary, but make sure configs are initialized just in case.
+        initializeStackSamplingConfigsIfNecessary();
+
+        if (sKillswitchStackSampling) {
+            throw new IllegalArgumentException("Stack sampling is disabled");
+        }
+
+        int durationMs =
+                getAndRemoveWithinBounds(
+                        ProfilingManager.KEY_DURATION_MS,
+                        sStackSamplingDurationMsDefault,
+                        sStackSamplingDurationMsMin,
+                        sStackSamplingDurationMsMax,
+                        params);
+        int bufferSizeKb =
+                roundUpForBufferSize(
+                        getAndRemoveWithinBounds(
+                                ProfilingManager.KEY_SIZE_KB,
+                                sStackSamplingSizeKbDefault,
+                                sStackSamplingSizeKbMin,
+                                sStackSamplingSizeKbMax,
+                                params));
+        TraceConfig.BufferConfig.FillPolicy bufferFillPolicy =
+                getBufferFillPolicy(
+                        getAndRemove(
+                                ProfilingManager.KEY_BUFFER_FILL_POLICY,
+                                ProfilingManager.VALUE_BUFFER_FILL_POLICY_DISCARD,
+                                params));
+        StackSamplingParams stackSamplingParams = new StackSamplingParams(params);
+
+        confirmEmptyOrThrow(params);
+
         TraceConfig.Builder builder = TraceConfig.newBuilder();
 
-        // Add a buffer
-        TraceConfig.BufferConfig buffer = TraceConfig.BufferConfig.newBuilder()
-                .setSizeKb(bufferSizeKb)
-                .setFillPolicy(TraceConfig.BufferConfig.FillPolicy.DISCARD)
-                .build();
-        builder.addBuffers(buffer);
+        if (Flags.redactStackSampling()) {
+            // Add base buffer for required data sources
+            TraceConfig.BufferConfig buffer0 =
+                    TraceConfig.BufferConfig.newBuilder()
+                            .setSizeKb(sStackSamplingDiscardBufferSizeKb)
+                            .setFillPolicy(TraceConfig.BufferConfig.FillPolicy.DISCARD)
+                            .build();
+            builder.addBuffers(buffer0);
 
-        // Add data source
-        PerfEvents.Timebase timebase = PerfEvents.Timebase.newBuilder()
-                .setCounter(PerfEvents.Counter.SW_CPU_CLOCK)
-                .setFrequency(frequency)
-                .setTimestampClock(PerfEvents.PerfClock.PERF_CLOCK_MONOTONIC)
-                .build();
-        PerfEventConfig.Scope scope = PerfEventConfig.Scope.newBuilder()
-                .addTargetCmdline(packageName)
-                .build();
-        PerfEventConfig.CallstackSampling callstackSampling = PerfEventConfig.CallstackSampling
-                .newBuilder()
-                .setScope(scope)
-                .build();
-        PerfEventConfig perfEventConfig = PerfEventConfig.newBuilder()
-                .setTimebase(timebase)
-                .setCallstackSampling(callstackSampling)
-                .build();
-        DataSourceConfig dataSourceConfig = DataSourceConfig.newBuilder()
-                .setName("linux.perf")
-                .setPerfEventConfig(perfEventConfig)
-                .build();
-        TraceConfig.DataSource dataSource = TraceConfig.DataSource.newBuilder()
-                .setConfig(dataSourceConfig)
-                .build();
-        builder.addDataSources(dataSource);
+            // Add buffer for stack sampling data
+            TraceConfig.BufferConfig buffer1 =
+                    TraceConfig.BufferConfig.newBuilder()
+                            .setSizeKb(bufferSizeKb)
+                            .setFillPolicy(bufferFillPolicy)
+                            .build();
+            builder.addBuffers(buffer1);
 
-        // Add duration and timeout
+            // Add package list data source
+            PackagesListConfig.Builder packagesListConfigBuilder = PackagesListConfig.newBuilder();
+            packagesListConfigBuilder.addPackageNameFilter(packageName);
+            DataSourceConfig dataSourceConfigPackagesList =
+                    DataSourceConfig.newBuilder()
+                            .setName("android.packages_list")
+                            .setTargetBuffer(0)
+                            .setPackagesListConfig(packagesListConfigBuilder.build())
+                            .build();
+            TraceConfig.DataSource dataSourcePackagesList =
+                    TraceConfig.DataSource.newBuilder()
+                            .setConfig(dataSourceConfigPackagesList)
+                            .build();
+            builder.addDataSources(dataSourcePackagesList);
+
+            // Process stats config is required as it is used to build the process lifecycles start
+            // events for trace redactor.
+            ProcessStatsConfig processStatsConfig =
+                    ProcessStatsConfig.newBuilder()
+                            .setScanAllProcessesOnStart(true)
+                            .setRecordThreadNames(true)
+                            .build();
+            DataSourceConfig dataSourceConfigProcessStats =
+                    DataSourceConfig.newBuilder()
+                            .setName("linux.process_stats")
+                            .setTargetBuffer(0)
+                            .setProcessStatsConfig(processStatsConfig)
+                            .build();
+            TraceConfig.DataSource dataSourceProcessStats =
+                    TraceConfig.DataSource.newBuilder()
+                            .setConfig(dataSourceConfigProcessStats)
+                            .build();
+            builder.addDataSources(dataSourceProcessStats);
+
+            FtraceConfig.Builder ftraceConfigBuilder = FtraceConfig.newBuilder();
+            ftraceConfigBuilder
+                    // Required for trace redactor to build the process lifecycles end events.
+                    .addFtraceEvents("sched/sched_process_free");
+
+            DataSourceConfig dataSourceConfigFtrace =
+                    DataSourceConfig.newBuilder()
+                            .setName("linux.ftrace")
+                            .setTargetBuffer(0)
+                            .setFtraceConfig(ftraceConfigBuilder.build())
+                            .build();
+            TraceConfig.DataSource dataSourceFtrace =
+                    TraceConfig.DataSource.newBuilder().setConfig(dataSourceConfigFtrace).build();
+            builder.addDataSources(dataSourceFtrace);
+
+            // Use target buffer 1 which is the stack sampling data buffer
+            addStackSamplingGeneralConfigs(
+                    builder, 1 /* targetBuffer */, packageName, stackSamplingParams);
+        } else {
+            // Add a buffer
+            TraceConfig.BufferConfig buffer =
+                    TraceConfig.BufferConfig.newBuilder()
+                            .setSizeKb(bufferSizeKb)
+                            .setFillPolicy(bufferFillPolicy)
+                            .build();
+            builder.addBuffers(buffer);
+
+            // Use target buffer 0 as we just created the singular buffer above.
+            addStackSamplingGeneralConfigs(
+                    builder, 0 /* targetBuffer */, packageName, stackSamplingParams);
+        }
+
+        // Add duration
         builder.setDurationMs(durationMs);
-        builder.setFlushTimeoutMs(sStackSamplingFlushTimeoutMsDefault);
 
         return builder.build().toByteArray();
     }
 
-    private static byte[] generateSystemTraceConfig(String packageName, int bufferSizeKb,
-            int durationMs, TraceConfig.BufferConfig.FillPolicy bufferFillPolicy) {
+    private static void addStackSamplingGeneralConfigs(
+            TraceConfig.Builder builder,
+            int targetBuffer,
+            String packageName,
+            StackSamplingParams stackSamplingParams) {
+
+        // Create appropriate timebase based on parameters.
+        PerfEvents.Timebase timebase = null;
+        if (stackSamplingParams.mSampleBinderOnly) {
+            PerfEvents.Tracepoint tracepoint =
+                    PerfEvents.Tracepoint.newBuilder().setName("binder:binder_transaction").build();
+            timebase =
+                    PerfEvents.Timebase.newBuilder()
+                            .setTracepoint(tracepoint)
+                            .setName("binder_transaction")
+                            .setFrequency(stackSamplingParams.mFrequency)
+                            .setTimestampClock(PerfEvents.PerfClock.PERF_CLOCK_MONOTONIC)
+                            .build();
+        } else {
+            timebase =
+                    PerfEvents.Timebase.newBuilder()
+                            .setCounter(PerfEvents.Counter.SW_CPU_CLOCK)
+                            .setFrequency(stackSamplingParams.mFrequency)
+                            .setTimestampClock(PerfEvents.PerfClock.PERF_CLOCK_MONOTONIC)
+                            .build();
+        }
+
+        // Add data sources which apply for all current stack sampling configs.
+        // Create a scope limited to the supplied package name only.
+        PerfEventConfig.Scope scope =
+                PerfEventConfig.Scope.newBuilder().addTargetCmdline(packageName).build();
+        PerfEventConfig.CallstackSampling callstackSampling =
+                PerfEventConfig.CallstackSampling.newBuilder().setScope(scope).build();
+        // Configuration for the traced_perf profiler which interacts with linux.perf, the source
+        // for all current supported stack sampling configs.
+        PerfEventConfig perfEventConfig =
+                PerfEventConfig.newBuilder()
+                        .setTimebase(timebase)
+                        .setCallstackSampling(callstackSampling)
+                        .build();
+        DataSourceConfig dataSourceConfig =
+                DataSourceConfig.newBuilder()
+                        .setName("linux.perf")
+                        .setPerfEventConfig(perfEventConfig)
+                        .setTargetBuffer(targetBuffer)
+                        .build();
+        TraceConfig.DataSource dataSource =
+                TraceConfig.DataSource.newBuilder().setConfig(dataSourceConfig).build();
+        builder.addDataSources(dataSource);
+
+        // Add timeout
+        builder.setFlushTimeoutMs(sStackSamplingFlushTimeoutMsDefault);
+    }
+
+    private static byte[] generateSystemTraceConfig(String packageName, Bundle params) {
+        // This should be unnecessary, but make sure configs are initialized just in case.
+        initializeSystemTraceConfigsIfNecessary();
+
+        if (sKillswitchSystemTrace) {
+            throw new IllegalArgumentException("System trace is disabled");
+        }
+
+        StackSamplingParams stackSamplingParams = null;
+
+        if (getAndRemove(ProfilingManager.KEY_COLLECT_STACK_SAMPLING, false, params)) {
+            if (!Flags.systemTraceAddStackSampling()) {
+                throw new IllegalArgumentException(
+                        "Adding stack sampling to system trace is not supported.");
+            }
+
+            initializeStackSamplingConfigsIfNecessary();
+
+            if (sKillswitchStackSampling) {
+                throw new IllegalArgumentException("Stack sampling is disabled");
+            }
+
+            stackSamplingParams = new StackSamplingParams(params);
+        }
+
+        int durationMs =
+                getAndRemoveWithinBounds(
+                        ProfilingManager.KEY_DURATION_MS,
+                        sSystemTraceDurationMsDefault,
+                        sSystemTraceDurationMsMin,
+                        sSystemTraceDurationMsMax,
+                        params);
+        int bufferSizeKb =
+                roundUpForBufferSize(
+                        getAndRemoveWithinBounds(
+                                ProfilingManager.KEY_SIZE_KB,
+                                sSystemTraceSizeKbDefault,
+                                sSystemTraceSizeKbMin,
+                                sSystemTraceSizeKbMax,
+                                params));
+        TraceConfig.BufferConfig.FillPolicy bufferFillPolicy =
+                getBufferFillPolicy(
+                        getAndRemove(
+                                ProfilingManager.KEY_BUFFER_FILL_POLICY,
+                                ProfilingManager.VALUE_BUFFER_FILL_POLICY_RING_BUFFER,
+                                params));
+
+        confirmEmptyOrThrow(params);
+
         TraceConfig.Builder builder = TraceConfig.newBuilder();
 
         addSystemTraceGeneralConfigs(
@@ -770,6 +1133,13 @@ public final class Configs {
                 durationMs,
                 bufferFillPolicy);
 
+        if (stackSamplingParams != null) {
+            // Use target buffer 1 as addSystemTraceGeneralConfigs will create 2 buffers: buffer 0
+            // for one time collections on start, and buffer 1 for everything else.
+            addStackSamplingGeneralConfigs(
+                    builder, 1 /* targetBuffer */, packageName, stackSamplingParams);
+        }
+
         return builder.build().toByteArray();
     }
 
@@ -778,8 +1148,8 @@ public final class Configs {
      *
      * @param extraLong should only be set to true for testing.
      */
-    public static byte[] generateSystemTriggeredTraceConfig(String uniqueSessionName,
-            String[] packageNames, boolean extraLong) {
+    public static byte[] generateSystemTriggeredTraceConfig(
+            String uniqueSessionName, String[] packageNames, boolean extraLong) {
         // Make sure we have our config values set. This is the only config specific method which is
         // called directly and therefore needs to verify the config value initialization directly.
         initializeSystemTriggeredSystemTraceConfigsIfNecessary();
@@ -791,9 +1161,7 @@ public final class Configs {
                 packageNames,
                 sSystemTriggeredSystemTraceDiscardBufferSizeKb,
                 sSystemTriggeredSystemTraceRingBufferSizeKb,
-                extraLong
-                        ? ONE_DAY_MS
-                        : sSystemTriggeredSystemTraceDurationMs,
+                extraLong ? ONE_DAY_MS : sSystemTriggeredSystemTraceDurationMs,
                 TraceConfig.BufferConfig.FillPolicy.RING_BUFFER);
 
         builder.setUniqueSessionName(uniqueSessionName);
@@ -801,36 +1169,41 @@ public final class Configs {
         return builder.build().toByteArray();
     }
 
-    private static void addSystemTraceGeneralConfigs(TraceConfig.Builder builder,
-            String[] packageNames, int bufferOneSizeKb, int bufferTwoSizeKb, int durationMs,
+    private static void addSystemTraceGeneralConfigs(
+            TraceConfig.Builder builder,
+            String[] packageNames,
+            int bufferOneSizeKb,
+            int bufferTwoSizeKb,
+            int durationMs,
             TraceConfig.BufferConfig.FillPolicy bufferTwoFillPolicy) {
         // Add 2 buffers, discard for data sources dumped at beginning and caller set for all other
         // data sources.
-        TraceConfig.BufferConfig buffer0 = TraceConfig.BufferConfig.newBuilder()
-                .setSizeKb(bufferOneSizeKb)
-                .setFillPolicy(TraceConfig.BufferConfig.FillPolicy.DISCARD)
-                .build();
+        TraceConfig.BufferConfig buffer0 =
+                TraceConfig.BufferConfig.newBuilder()
+                        .setSizeKb(bufferOneSizeKb)
+                        .setFillPolicy(TraceConfig.BufferConfig.FillPolicy.DISCARD)
+                        .build();
         builder.addBuffers(buffer0);
-        TraceConfig.BufferConfig buffer1 = TraceConfig.BufferConfig.newBuilder()
-                .setSizeKb(bufferTwoSizeKb)
-                .setFillPolicy(bufferTwoFillPolicy)
-                .build();
+        TraceConfig.BufferConfig buffer1 =
+                TraceConfig.BufferConfig.newBuilder()
+                        .setSizeKb(bufferTwoSizeKb)
+                        .setFillPolicy(bufferTwoFillPolicy)
+                        .build();
         builder.addBuffers(buffer1);
 
         // Add a whole bunch of data sources
 
         // Scan and dump all processes to buffer 0 when trace starts
-        ProcessStatsConfig processStatsConfig = ProcessStatsConfig.newBuilder()
-                .setScanAllProcessesOnStart(true)
-                .build();
-        DataSourceConfig dataSourceConfigProcessStats = DataSourceConfig.newBuilder()
-                .setName("linux.process_stats")
-                .setTargetBuffer(0)
-                .setProcessStatsConfig(processStatsConfig)
-                .build();
-        TraceConfig.DataSource dataSourceProcessStats = TraceConfig.DataSource.newBuilder()
-                .setConfig(dataSourceConfigProcessStats)
-                .build();
+        ProcessStatsConfig processStatsConfig =
+                ProcessStatsConfig.newBuilder().setScanAllProcessesOnStart(true).build();
+        DataSourceConfig dataSourceConfigProcessStats =
+                DataSourceConfig.newBuilder()
+                        .setName("linux.process_stats")
+                        .setTargetBuffer(0)
+                        .setProcessStatsConfig(processStatsConfig)
+                        .build();
+        TraceConfig.DataSource dataSourceProcessStats =
+                TraceConfig.DataSource.newBuilder().setConfig(dataSourceConfigProcessStats).build();
         builder.addDataSources(dataSourceProcessStats);
 
         // Initialize the builders that require package names so we only need to iterate through the
@@ -850,21 +1223,19 @@ public final class Configs {
 
         // Dump details about all listed packages to buffer 0. Redactor will filter out the ones
         // that should not end up in the finished output.
-        DataSourceConfig dataSourceConfigPackagesList = DataSourceConfig.newBuilder()
-                .setName("android.packages_list")
-                .setTargetBuffer(0)
-                .setPackagesListConfig(packagesListConfigBuilder.build())
-                .build();
-        TraceConfig.DataSource dataSourcePackagesList = TraceConfig.DataSource.newBuilder()
-                .setConfig(dataSourceConfigPackagesList)
-                .build();
+        DataSourceConfig dataSourceConfigPackagesList =
+                DataSourceConfig.newBuilder()
+                        .setName("android.packages_list")
+                        .setTargetBuffer(0)
+                        .setPackagesListConfig(packagesListConfigBuilder.build())
+                        .build();
+        TraceConfig.DataSource dataSourcePackagesList =
+                TraceConfig.DataSource.newBuilder().setConfig(dataSourceConfigPackagesList).build();
         builder.addDataSources(dataSourcePackagesList);
 
         // Dump select ftrace events to buffer 1
-        FtraceConfig.CompactSchedConfig compactSchedConfig = FtraceConfig.CompactSchedConfig
-                .newBuilder()
-                .setEnabled(true)
-                .build();
+        FtraceConfig.CompactSchedConfig compactSchedConfig =
+                FtraceConfig.CompactSchedConfig.newBuilder().setEnabled(true).build();
         ftraceConfigBuilder
                 .setThrottleRssStat(true)
                 .setDisableGenericEvents(true)
@@ -901,35 +1272,51 @@ public final class Configs {
                 // Graphics:
                 .addAtraceCategories("gfx");
 
-        DataSourceConfig dataSourceConfigFtrace = DataSourceConfig.newBuilder()
-                .setName("linux.ftrace")
-                .setTargetBuffer(1)
-                .setFtraceConfig(ftraceConfigBuilder.build())
-                .build();
-        TraceConfig.DataSource dataSourceFtrace = TraceConfig.DataSource.newBuilder()
-                .setConfig(dataSourceConfigFtrace)
-                .build();
+        DataSourceConfig dataSourceConfigFtrace =
+                DataSourceConfig.newBuilder()
+                        .setName("linux.ftrace")
+                        .setTargetBuffer(1)
+                        .setFtraceConfig(ftraceConfigBuilder.build())
+                        .build();
+        TraceConfig.DataSource dataSourceFtrace =
+                TraceConfig.DataSource.newBuilder().setConfig(dataSourceConfigFtrace).build();
         builder.addDataSources(dataSourceFtrace);
 
         // Dump surfaceflinger frame timeline to buffer 1
-        DataSourceConfig dataSourceConfigSurfaceFlinger = DataSourceConfig.newBuilder()
-                .setName("android.surfaceflinger.frametimeline")
-                .setTargetBuffer(1)
-                .build();
-        TraceConfig.DataSource dataSourceSurfaceFlinger = TraceConfig.DataSource.newBuilder()
-                .setConfig(dataSourceConfigSurfaceFlinger)
-                .build();
+        DataSourceConfig dataSourceConfigSurfaceFlinger =
+                DataSourceConfig.newBuilder()
+                        .setName("android.surfaceflinger.frametimeline")
+                        .setTargetBuffer(1)
+                        .build();
+        TraceConfig.DataSource dataSourceSurfaceFlinger =
+                TraceConfig.DataSource.newBuilder()
+                        .setConfig(dataSourceConfigSurfaceFlinger)
+                        .build();
         builder.addDataSources(dataSourceSurfaceFlinger);
 
         // Clear incremental state
-        TraceConfig.IncrementalStateConfig incrementalStateConfig = TraceConfig
-                .IncrementalStateConfig.newBuilder()
-                        .setClearPeriodMs(10000)
-                        .build();
+        TraceConfig.IncrementalStateConfig incrementalStateConfig =
+                TraceConfig.IncrementalStateConfig.newBuilder().setClearPeriodMs(10000).build();
         builder.setIncrementalStateConfig(incrementalStateConfig);
 
         // Add duration
         builder.setDurationMs(durationMs);
     }
 
+    private static final class StackSamplingParams {
+        final long mFrequency;
+        final boolean mSampleBinderOnly;
+
+        StackSamplingParams(Bundle params) {
+            mFrequency =
+                    getAndRemoveWithinBounds(
+                            ProfilingManager.KEY_FREQUENCY_HZ,
+                            sStackSamplingSamplingFrequencyDefault,
+                            sStackSamplingSamplingFrequencyMin,
+                            sStackSamplingSamplingFrequencyMax,
+                            params);
+            mSampleBinderOnly =
+                    getAndRemove(ProfilingManager.KEY_SAMPLE_BINDER_ONLY, false, params);
+        }
+    }
 }

@@ -22,7 +22,6 @@ filegroup {
     name: "service-profiling-sources",
     srcs: [
         "java/**/*.java",
-        ":statslog-profiling-java-gen",
     ],
 }
 
@@ -39,9 +38,12 @@ java_library {
     ],
     static_libs: [
         "modules-utils-build",
+        "modules-utils-shell-command-handler",
         "profiling_flags_not_exported_lib",
         "service-profiling-proto",
         "perfetto_config_java_protos_system_server_current",
+        "anomaly-detector-aconfig-flags-lib",
+        "util-profiling",
     ],
     lint: {
         strict_updatability_linting: true,
@@ -49,6 +51,7 @@ java_library {
     apex_available: [
         "com.android.profiling",
     ],
+    jarjar_rules: "jarjar-rules.txt",
     min_sdk_version: "35",
     installable: true,
 }
@@ -75,13 +78,4 @@ java_library {
     apex_available: [
         "com.android.profiling",
     ],
-}
-
-genrule {
-    name: "statslog-profiling-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module profiling " +
-        "--javaPackage android.os.profiling --javaClass ProfilingStatsLog " +
-        "--minApiLevel 35",
-    out: ["android/os/profiling/ProfilingStatsLog.java"],
 }

@@ -7,6 +7,14 @@
           "exclude-annotation": "androidx.test.filters.LargeTest"
         }
       ]
+    },
+    {
+      "name": "MtsProfilingModuleTests",
+      "options": [
+        {
+          "exclude-annotation": "androidx.test.filters.LargeTest"
+        }
+      ]
     }
   ],
   "presubmit": [
@@ -17,11 +25,22 @@
           "exclude-annotation": "androidx.test.filters.LargeTest"
         }
       ]
+    },
+    {
+      "name": "MtsProfilingModuleTests",
+      "options": [
+        {
+          "exclude-annotation": "androidx.test.filters.LargeTest"
+        }
+      ]
     }
   ],
   "postsubmit": [
     {
       "name": "CtsProfilingModuleTests"
+    },
+    {
+      "name": "MtsProfilingModuleTests"
     },
     {
       "name": "MtsAnomalyDetectorTests"

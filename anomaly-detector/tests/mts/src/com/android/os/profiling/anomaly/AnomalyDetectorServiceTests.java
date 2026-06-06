@@ -16,26 +16,22 @@
 
 package com.android.os.profiling.anomaly;
 
-import static com.google.common.truth.Truth.assertThat;
-
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 import android.content.Context;
-import android.os.OutcomeReceiver;
-import android.os.profiling.anomaly.flags.Flags;
-import android.platform.test.annotations.RequiresFlagsEnabled;
-import android.platform.test.flag.junit.CheckFlagsRule;
-import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+import android.os.Bundle;
+import android.os.profiling.anomaly.RuleInternal;
 
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.runner.AndroidJUnit4;
 
+import com.android.modules.utils.build.SdkLevel;
 import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SignalCollectorConfig;
 import com.android.os.profiling.anomaly.collector.SignalCollectorData;
-import com.android.os.profiling.anomaly.collector.SubscriptionId;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -45,183 +41,175 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.util.Collections;
+
 /**
  * Tests for {@link AnomalyDetectorService}.
- * <p>
- * These tests verify the core functionality of the anomaly detector service, including
- * signal collector registration and methods for data subscription and retrieval.
- * This test class instantiates the service directly and requires platform-level visibility.
+ *
+ * <p>Verifies the behavior of the signal collector registration within the {@link
+ * AnomalyDetectorService}, including the handling of invalid arguments and duplicate registrations.
+ * This test class instantiates the service directly and requires platform-level visibility to
+ * access its local manager.
  */
 @RunWith(AndroidJUnit4.class)
-@RequiresFlagsEnabled(Flags.FLAG_ANOMALY_DETECTOR_CORE)
-public class AnomalyDetectorServiceTests {
-
-    @Rule
-    public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
-
-    @Rule
-    public MockitoRule mMockitoRule = MockitoJUnit.rule();
+public final class AnomalyDetectorServiceTests {
+    @Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
 
     @Mock private SignalCollector<TestConfig, TestData> mTestCollector;
     @Mock private SignalCollector<TestConfig, TestData> mAnotherTestCollector;
-    @Mock private OutcomeReceiver<TestData, Throwable> mTestListener;
 
     private Context mContext;
     private AnomalyDetectorService mService;
     private AnomalyDetectorManagerLocal mLocalManager;
 
-    private TestConfig mTestConfig;
-    private SubscriptionId mSubscriptionId;
-
     // Stub classes for strong typing in tests
     private static class TestConfig implements SignalCollectorConfig {}
+
     private static class TestData implements SignalCollectorData {}
+
+    private static class AnotherConfig implements SignalCollectorConfig {}
+
     private static class AnotherData implements SignalCollectorData {}
 
     @Before
     public void setUp() {
+        assumeTrue(SdkLevel.isAtLeastC());
         mContext = ApplicationProvider.getApplicationContext();
         mService = new AnomalyDetectorService(mContext);
         mLocalManager = mService.mLocalManager;
-        mTestConfig = new TestConfig();
-        mSubscriptionId = SubscriptionId.generateNew();
-    }
-
-    @Test
-    public void registerSignalCollector_success() {
-        registerCollector(TestConfig.class, TestData.class, mTestCollector);
-
-        // Verify the collector is in the map.
-        assertThat(mService.mRegisteredCollectors).containsKey(TestConfig.class);
-        assertThat(mService.mRegisteredCollectors.get(TestConfig.class).getCollector())
-                .isEqualTo(mTestCollector);
     }
 
     @Test
     public void registerSignalCollector_duplicate_throwsException() {
         registerCollector(TestConfig.class, TestData.class, mTestCollector);
         // Try to register another collector with the same config type, which should fail.
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(
+                IllegalArgumentException.class,
                 () -> registerCollector(TestConfig.class, TestData.class, mAnotherTestCollector));
     }
 
     @Test
     public void registerSignalCollector_nullArgs_throwsException() {
-        assertThrows(NullPointerException.class,
-                () -> registerCollector(null, TestData.class, mTestCollector));
-        assertThrows(NullPointerException.class,
-                () -> registerCollector(TestConfig.class, null, mTestCollector));
-        assertThrows(NullPointerException.class,
-                () -> registerCollector(TestConfig.class, TestData.class, null));
+        assertThrows(
+                NullPointerException.class,
+                () -> registerCollector(/* configType= */ null, TestData.class, mTestCollector));
+        assertThrows(
+                NullPointerException.class,
+                () -> registerCollector(TestConfig.class, /* dataType= */ null, mTestCollector));
+        assertThrows(
+                NullPointerException.class,
+                () -> registerCollector(TestConfig.class, TestData.class, /* collector= */ null));
     }
 
     @Test
-    public void getSignalCollector_success() {
+    public void unregisterSignalCollector_removesCollector() {
         registerCollector(TestConfig.class, TestData.class, mTestCollector);
-        SignalCollector<TestConfig, TestData> collector =
-                mService.getSignalCollector(TestConfig.class, TestData.class);
-
-        assertThat(collector).isNotNull();
-        assertThat(collector).isEqualTo(mTestCollector);
+        // Unregister the collector.
+        mLocalManager.unregisterSignalCollector(TestConfig.class, TestData.class);
+        // Try to register again, it should not throw.
+        registerCollector(TestConfig.class, TestData.class, mAnotherTestCollector);
     }
 
     @Test
-    public void getSignalCollector_notFound_returnsNull() {
-        SignalCollector<TestConfig, TestData> collector =
-                mService.getSignalCollector(TestConfig.class, TestData.class);
-
-        assertThat(collector).isNull();
-    }
-
-    @Test
-    public void getSignalCollector_dataTypeMismatch_returnsNull() {
-        registerCollector(TestConfig.class, TestData.class, mTestCollector);
-        // Request with a different data type
-        SignalCollector<TestConfig, AnotherData> collector =
-                mService.getSignalCollector(TestConfig.class, AnotherData.class);
-
-        assertThat(collector).isNull();
-    }
-
-    @Test
-    public void subscribeToData_success() {
-        registerCollector(TestConfig.class, TestData.class, mTestCollector);
-        when(mTestCollector.subscribe(mTestConfig, mTestListener)).thenReturn(mSubscriptionId);
-
-        SubscriptionId resultId = mService.subscribeToData(mTestConfig, TestData.class,
-                mTestListener);
-
-        verify(mTestCollector).subscribe(mTestConfig, mTestListener);
-
-        assertThat(resultId).isEqualTo(mSubscriptionId);
-    }
-
-    @Test
-    public void subscribeToData_collectorNotFound_throwsException() {
-        assertThrows(IllegalArgumentException.class,
-                () -> mService.subscribeToData(mTestConfig, TestData.class, mTestListener));
-    }
-
-    @Test
-    public void getCurrentData_success() {
-        registerCollector(TestConfig.class, TestData.class, mTestCollector);
-        TestData testData = new TestData();
-        when(mTestCollector.getData(mSubscriptionId)).thenReturn(testData);
-
-        TestData resultData = mService.getCurrentData(mSubscriptionId, TestConfig.class,
-                TestData.class);
-
-        verify(mTestCollector).getData(mSubscriptionId);
-
-        assertThat(resultData).isEqualTo(testData);
-    }
-
-    @Test
-    public void getCurrentData_collectorNotFound_throwsException() {
-        assertThrows(IllegalArgumentException.class,
-                () -> mService.getCurrentData(mSubscriptionId, TestConfig.class, TestData.class));
-    }
-
-    @Test
-    public void requestSubscriptionUpdate_success() {
+    public void unregisterSignalCollector_withDifferentDataType_doesNotRemoveCollector() {
         registerCollector(TestConfig.class, TestData.class, mTestCollector);
 
-        mService.requestSubscriptionUpdate(mSubscriptionId, TestConfig.class, TestData.class);
+        // Attempt to unregister with a different data type. This should not affect the
+        // originally registered collector.
+        mLocalManager.unregisterSignalCollector(TestConfig.class, AnotherData.class);
 
-        verify(mTestCollector).requestUpdate(mSubscriptionId);
+        // Verify that the original collector is still registered by trying to register a new
+        // collector with the same types, which should fail.
+        assertThrows(
+                "A collector with the same config and data type should still be registered.",
+                IllegalArgumentException.class,
+                () -> registerCollector(TestConfig.class, TestData.class, mAnotherTestCollector));
     }
 
     @Test
-    public void requestSubscriptionUpdate_collectorNotFound_throwsException() {
-        assertThrows(IllegalArgumentException.class,
-                () -> mService.requestSubscriptionUpdate(mSubscriptionId, TestConfig.class,
-                        TestData.class));
-    }
-
-    @Test
-    public void unsubscribeFromData_success() {
+    public void unregisterSignalCollector_withDifferentConfigType_doesNotRemoveCollector() {
         registerCollector(TestConfig.class, TestData.class, mTestCollector);
 
-        mService.unsubscribeFromData(mSubscriptionId, TestConfig.class, TestData.class);
+        // Attempt to unregister with a different config type. This should not affect the
+        // originally registered collector.
+        mLocalManager.unregisterSignalCollector(AnotherConfig.class, TestData.class);
 
-        verify(mTestCollector).unsubscribe(mSubscriptionId);
+        // Verify that the original collector is still registered by trying to register a new
+        // collector with the same types, which should fail.
+        assertThrows(
+                "A collector with the same config and data type should still be registered.",
+                IllegalArgumentException.class,
+                () -> registerCollector(TestConfig.class, TestData.class, mAnotherTestCollector));
     }
 
     @Test
-    public void unsubscribeFromData_collectorNotFound_throwsException() {
-        assertThrows(IllegalArgumentException.class,
-                () -> mService.unsubscribeFromData(mSubscriptionId, TestConfig.class,
-                        TestData.class));
+    public void unregisterSignalCollector_notFound_doesNotThrow() {
+        // Unregistering a non-existent collector should not throw an exception.
+        mLocalManager.unregisterSignalCollector(TestConfig.class, TestData.class);
+    }
+
+    @Test
+    public void unregisterSignalCollector_nullArgs_throwsException() {
+        assertThrows(
+                NullPointerException.class,
+                () ->
+                        mLocalManager.unregisterSignalCollector(
+                                /* configType= */ null, TestData.class));
+        assertThrows(
+                NullPointerException.class,
+                () ->
+                        mLocalManager.unregisterSignalCollector(
+                                TestConfig.class, /* dataType= */ null));
+    }
+
+    private Bundle createBinderSpamBundle() {
+        Bundle bundle = new Bundle();
+        bundle.putString(
+                RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME,
+                "android.app.IActivityManager");
+        bundle.putString(RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME, "startService");
+        bundle.putInt(RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT, 100);
+        bundle.putLong(
+                RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS, 60000L);
+        return bundle;
+    }
+
+    @Test
+    public void dumpsys_succeeds() {
+        Bundle bundle = createBinderSpamBundle();
+        bundle.putString(
+                RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME,
+                "android.app.IActivityManager");
+        RuleInternal rule =
+                new RuleInternal.Builder()
+                        .setName("test_dumpsys")
+                        .setConditionType(RuleInternal.CONDITION_TYPE_BINDER_SPAM)
+                        .setRuleCondition(bundle)
+                        .addAnomalyAction(RuleInternal.ACTION_TYPE_LOG)
+                        .build();
+        mService.mController.setRules(Collections.singleton(rule));
+        final StringWriter stringWriter = new StringWriter();
+        final PrintWriter pw = new PrintWriter(stringWriter);
+
+        assertTrue(mService.mController.getRules().size() == 1);
+
+        // The dump method checks DUMP permissions - which the test dosn't have.
+        mService.mBinderService.dump(pw, new String[0]);
+        pw.flush();
+        final String dumpOutput = stringWriter.toString();
+
+        assertFalse(dumpOutput.isEmpty());
+        assertTrue(dumpOutput.contains("android.app.IActivityManager"));
     }
 
     /**
-     * Helper method to register a collector using the local manager interface,
-     * which is exposed for testing. This mimics how other system services would
-     * register collectors.
+     * Helper method to register a collector using the local manager interface, which is exposed for
+     * testing. This mimics how other system services would register collectors.
      */
     private <T extends SignalCollectorConfig, U extends SignalCollectorData> void registerCollector(
-            Class<T> configType, Class<U> dataType,
-            SignalCollector<T, U> collector) {
+            Class<T> configType, Class<U> dataType, SignalCollector<T, U> collector) {
         mLocalManager.registerSignalCollector(configType, dataType, collector);
     }
 }

@@ -78,3 +78,68 @@ flag {
         purpose: PURPOSE_BUGFIX
      }
 }
+
+flag {
+     name: "profiling_trigger_oom"
+     namespace: "system_performance"
+     is_exported: true
+     description: "Enables the oom trigger."
+     bug: "448360272"
+}
+
+flag {
+     name: "system_trace_add_stack_sampling"
+     namespace: "system_performance"
+     is_exported: false
+     description: "Enables adding stack sampling to system trace profiling type."
+     bug: "432284821"
+}
+
+flag {
+     name: "profiling_trigger_kill_excessive_cpu_usage"
+     namespace: "system_performance"
+     is_exported: true
+     description: "Enable profiling manager kill excessive cpu usage trigger."
+     bug: "448360513"
+}
+
+flag {
+    name: "profiling_trigger_cold_start"
+    namespace: "system_performance"
+    is_exported: true
+    description: "Enable profiling manager cold start trigger."
+    bug: "458051536"
+}
+
+flag {
+    name: "redact_stack_sampling"
+    namespace: "system_performance"
+    is_exported: false
+    description: "Enables stack sampling to be ran through redaction process"
+    bug: "457496388"
+    metadata {
+       purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "notify_result_delivered"
+    namespace: "system_performance"
+    is_exported: false
+    description: "Enables notifying the service when the profiling trigger result is delivered."
+    bug: "450568699"
+    metadata {
+       purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+     name: "old_files_cleanup"
+     namespace: "system_performance"
+     is_exported: false
+     description: "Cleanup old delivered profiling files."
+     bug: "473875114"
+     metadata {
+        purpose: PURPOSE_BUGFIX
+     }
+}

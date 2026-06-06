@@ -17,11 +17,13 @@
 package android.os;
 
 import android.os.Bundle;
+import android.os.IProfilingAnomalyCallback;
 import android.os.IProfilingResultCallback;
+import android.os.IProfilingTriggerCallback;
 import android.os.ProfilingTriggerValueParcel;
 
 /**
- * {@hide}
+ * @hide
  */
 interface IProfilingService {
 
@@ -47,6 +49,17 @@ interface IProfilingService {
 
     oneway void clearProfilingTriggers(String packageName);
 
-    oneway void processTrigger(int uid, String packageName, int triggerType, String tag);
+    oneway void processTrigger(int uid, String packageName, int triggerType, String tag, IProfilingTriggerCallback callback);
 
+    oneway void stopActiveProfiling(int uid, String packageName, int triggerType);
+
+    oneway void registerAnomalyCallback(IProfilingAnomalyCallback callbacks);
+
+    boolean isTriggerRegistered(int uid, String packageName, int triggerType);
+
+    oneway void sendAnomalyProfile(long keyMostSigBits, long keyLeastSigBits, int uid, String packageName, int triggerType, String tag, String resultFileName);
+
+    oneway void collectAnomalyProfile(long keyMostSigBits, long keyLeastSigBits, int uid, String packageName, int profilingType, int triggerType, boolean returnToAnomalyDetectorOnly, String tag, in Bundle params);
+
+    oneway void notifyResultDelivered(long keyMostSigBits, long keyLeastSigBits);
 }

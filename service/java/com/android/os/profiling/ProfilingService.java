@@ -16,12 +16,20 @@
 
 package android.os.profiling;
 
+import static android.os.Process.SYSTEM_UID;
+import static android.os.ProfilingManager.OUTPUT_FILE_RELATIVE_PATH;
+
+import static com.android.profiling.utils.DeviceConfigHelper.updateBoolean;
+import static com.android.profiling.utils.DeviceConfigHelper.updateInt;
+
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
 import android.icu.text.SimpleDateFormat;
 import android.icu.util.Calendar;
 import android.icu.util.TimeZone;
+import android.os.AnomalyProfilingManager;
+import android.os.AnomalyRequestResult;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Environment;
@@ -29,8 +37,10 @@ import android.os.FileUtils;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.IProfilingAnomalyCallback;
 import android.os.IProfilingResultCallback;
 import android.os.IProfilingService;
+import android.os.IProfilingTriggerCallback;
 import android.os.ParcelFileDescriptor;
 import android.os.ProfilingManager;
 import android.os.ProfilingResult;
@@ -39,15 +49,20 @@ import android.os.ProfilingTriggerValueParcel;
 import android.os.ProfilingTriggersWrapper;
 import android.os.QueuedResultsWrapper;
 import android.os.RemoteException;
+import android.os.Trace;
+import android.profiling.utils.PerfettoMetadata;
+import android.profiling.utils.RateLimiterBase;
 import android.provider.DeviceConfig;
 import android.text.TextUtils;
 import android.util.ArrayMap;
+import android.util.ArraySet;
 import android.util.AtomicFile;
 import android.util.Log;
 import android.util.SparseArray;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.profiling.utils.DeviceConfigHelper;
 import com.android.server.SystemService;
 
 import java.io.File;
@@ -64,30 +79,38 @@ import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 public class ProfilingService extends IProfilingService.Stub {
     private static final String TAG = ProfilingService.class.getSimpleName();
     private static final boolean DEBUG = false;
 
-    private static final String TEMP_TRACE_PATH = "/data/misc/perfetto-traces/profiling/";
-    private static final String OUTPUT_FILE_RELATIVE_PATH = "/profiling/";
     private static final String OUTPUT_FILE_SECTION_SEPARATOR = "_";
     private static final String OUTPUT_FILE_FIELD_SEPARATOR = "-";
     private static final String OUTPUT_FILE_PREFIX = "profile";
-    // Keep in sync with {@link ProfilingFrameworkTests}.
+
+    // LINT.IfChange(output_file_suffix)
     private static final String OUTPUT_FILE_JAVA_HEAP_DUMP_SUFFIX = ".perfetto-java-heap-dump";
     private static final String OUTPUT_FILE_HEAP_PROFILE_SUFFIX = ".perfetto-heap-profile";
     private static final String OUTPUT_FILE_STACK_SAMPLING_SUFFIX = ".perfetto-stack-sample";
     private static final String OUTPUT_FILE_TRACE_SUFFIX = ".perfetto-trace";
+    // LINT.ThenChange(
+    // /tests/cts/src/android/profiling/cts/ProfilingTestUtils.java:output_file_suffix)
+
     private static final String OUTPUT_FILE_UNREDACTED_TRACE_SUFFIX = ".perfetto-trace-unredacted";
+    private static final String OUTPUT_FILE_UNREDACTED_STACK_SAMPLING_SUFFIX =
+            ".perfetto-stack-sample-unredacted";
     private static final String OUTPUT_FILE_TRIGGER = "trigger-type";
     private static final String OUTPUT_FILE_IN_PROGRESS = "in-progress";
+    private static final String OUTPUT_FILE_UID = "uid";
 
     private static final String PERSIST_SYSTEM_DIR = "system";
     private static final String PERSIST_STORE_DIR = "profiling_service_data";
@@ -100,13 +123,23 @@ public class ProfilingService extends IProfilingService.Stub {
     private static final String RATE_LIMITER_DISABLED_ERROR_MESSAGE =
             "Rate limiter disabled manually via adb.";
 
+    // LINT.IfChange(anomaly_memory_limit_tag)
+    private static final String ANOMALY_MEMORY_LIMIT_TAG = "memory_limit";
+    // LINT.ThenChange(LoggingHelper.java:anomaly_memory_limit_tag)
+
+    private static final String MEMORY_LIMIT_METADATA_HIGHLIGHT_REASON = "memory_limit";
+
     private static final int TAG_MAX_CHARS_FOR_FILENAME = 20;
 
     private static final int PERFETTO_DESTROY_DEFAULT_TIMEOUT_MS = 10 * 1000;
 
     private static final int DEFAULT_MAX_RESULT_REDELIVERY_COUNT = 3;
 
-    private static final int REDACTION_DEFAULT_MAX_RUNTIME_ALLOTTED_MS = 20  * 1000;
+    // Redaction is an expensive process that is scheduled at a very low priority,
+    // so we need to give it a generous amount of time to complete.
+    // This timeout only applies until the redactor process is running,
+    // it won't take into account scheduling delays to start redactor.
+    private static final int REDACTION_DEFAULT_MAX_RUNTIME_ALLOTTED_MS = 5 * 60 * 1000;
 
     private static final int REDACTION_DEFAULT_CHECK_FREQUENCY_MS = 2 * 1000;
 
@@ -128,11 +161,21 @@ public class ProfilingService extends IProfilingService.Stub {
     private static final int DEFAULT_SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS = 18 * 60 * 60;
     private static final int DEFAULT_SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS = 30 * 60 * 60;
 
+    private static final int PROFILING_TRIGGER_COLD_START_TRACE_DURATION_DEFAULT_MS = 5_000;
+
+    @VisibleForTesting
+    public static String sTempTracePath = "/data/misc/perfetto-traces/profiling/";
+
     private final Context mContext;
     private final Object mLock = new Object();
     private final HandlerThread mHandlerThread = new HandlerThread("ProfilingService");
+    @VisibleForTesting public TraceRedactor mTraceRedactor;
 
-    @VisibleForTesting public RateLimiter mRateLimiter = null;
+    /** Do not access directly, use {@link #getRateLimiter}. */
+    @VisibleForTesting @Nullable public RateLimiter mRateLimiter = null;
+
+    /** Do not access directly, use {@link #getMemoryAnomalyRateLimiter()}. */
+    @VisibleForTesting @Nullable public MemoryAnomalyRateLimiter mMemoryAnomalyRateLimiter = null;
 
     // Timeout for Perfetto process to successfully stop after we try to stop it.
     private int mPerfettoDestroyTimeoutMs;
@@ -141,6 +184,7 @@ public class ProfilingService extends IProfilingService.Stub {
 
     @GuardedBy("mLock")
     private long mLastClearTemporaryDirectoryTimeMs = 0;
+
     private int mClearTemporaryDirectoryFrequencyMs;
     private final int mClearTemporaryDirectoryBootDelayMs;
 
@@ -156,10 +200,18 @@ public class ProfilingService extends IProfilingService.Stub {
     @VisibleForTesting
     public SparseArray<List<IProfilingResultCallback>> mResultCallbacks = new SparseArray<>();
 
+    // Callback to anomaly detector for results and completion status updates on anomaly requests.
+    @Nullable private IProfilingAnomalyCallback mAnomalyCallback = null;
+
     // Request UUID key indexed storage of active tracing sessions. Currently only 1 active session
     // is supported at a time, but this will be used in future to support multiple.
     @VisibleForTesting
     public ArrayMap<String, TracingSession> mActiveTracingSessions = new ArrayMap<>();
+
+    // TracingSession indexed storage of chained redaction futures.
+    @GuardedBy("mLock")
+    private final ArrayMap<TracingSession, CompletableFuture<Boolean>> mActiveRedactionFutures =
+            new ArrayMap<>();
 
     // System triggered trace is another actively running profiling session, but not included in
     // the active sessions above as it's not associated with a TracingSession until it has been
@@ -167,20 +219,20 @@ public class ProfilingService extends IProfilingService.Stub {
     @VisibleForTesting
     @GuardedBy("mLock")
     public Process mSystemTriggeredTraceProcess = null;
-    @VisibleForTesting
-    public String mSystemTriggeredTraceUniqueSessionName = null;
+
+    @VisibleForTesting public String mSystemTriggeredTraceUniqueSessionName = null;
     private long mLastStartedSystemTriggeredTraceMs = 0;
 
     /**
      * Map of uid + package name to a sparse array of trigger objects.
      *
-     * Adding items to this data structure must only be done using
-     * {@link #addTrigger(ProfilingTriggerData, boolean)} which validates the added triggers.
+     * <p>Adding items to this data structure must only be done using {@link
+     * #addTrigger(ProfilingTriggerData, boolean)} which validates the added triggers.
      */
     @VisibleForTesting
     public ProcessMap<SparseArray<ProfilingTriggerData>> mAppTriggers = new ProcessMap<>();
-    @VisibleForTesting
-    public boolean mAppTriggersLoaded = false;
+
+    @VisibleForTesting public boolean mAppTriggersLoaded = false;
 
     // uid indexed storage of completed tracing sessions that have not yet successfully handled the
     // result.
@@ -188,24 +240,24 @@ public class ProfilingService extends IProfilingService.Stub {
     public SparseArray<List<TracingSession>> mQueuedTracingResults = new SparseArray<>();
 
     private boolean mPersistScheduled = false;
+
     // Frequency of 0 would result in immediate persist.
     @GuardedBy("mLock")
     private AtomicInteger mPersistFrequencyMs;
+
     @GuardedBy("mLock")
     private long mLastPersistedTimestampMs = 0L;
+
     private Runnable mPersistRunnable = null;
 
     /** The path to the directory which includes all persisted results from this class. */
-    @VisibleForTesting
-    public File mPersistStoreDir = null;
+    @VisibleForTesting public File mPersistStoreDir = null;
 
     /** The queued results data file, persisted in the storage. */
-    @VisibleForTesting
-    public File mPersistQueueFile = null;
+    @VisibleForTesting public File mPersistQueueFile = null;
 
     /** The app triggers results data file, persisted in the storage. */
-    @VisibleForTesting
-    public File mPersistAppTriggersFile = null;
+    @VisibleForTesting public File mPersistAppTriggersFile = null;
 
     /** To be disabled for testing only. */
     @GuardedBy("mLock")
@@ -215,11 +267,11 @@ public class ProfilingService extends IProfilingService.Stub {
     private ScheduledExecutorService mScheduledExecutorService = null;
 
     /** Future for the start system triggered trace. */
-    @VisibleForTesting
-    public ScheduledFuture<?> mStartSystemTriggeredTraceScheduledFuture = null;
+    @VisibleForTesting public ScheduledFuture<?> mStartSystemTriggeredTraceScheduledFuture = null;
 
     @GuardedBy("mLock")
     private AtomicInteger mSystemTriggeredTraceMinPeriodSeconds;
+
     @GuardedBy("mLock")
     private AtomicInteger mSystemTriggeredTraceMaxPeriodSeconds;
 
@@ -227,38 +279,42 @@ public class ProfilingService extends IProfilingService.Stub {
      * Package name of app being debugged, or null if no app is being debugged. To be used both for
      * automated testing and developer manual debugging.
      *
-     * Setting this package name will:
-     * - Ensure a system triggered trace is always running.
-     * - Allow all triggers for the specified package name to be executed.
+     * <p>Setting this package name will: - Ensure a system triggered trace is always running. -
+     * Allow all triggers for the specified package name to be executed.
      *
-     * This is not intended to be set directly. Instead, set this package name by using
+     * <p>This is not intended to be set directly. Instead, set this package name by using
      * device_config commands described at {@link ProfilingManager}.
      *
-     * There is no time limit on how long this can be left enabled for.
+     * <p>There is no time limit on how long this can be left enabled for.
      */
     private String mDebugPackageName = null;
+
+    private AtomicBoolean mSkipEnforceSystemCaller = new AtomicBoolean(false);
 
     /**
      * State the {@link TracingSession} is in.
      *
-     * State represents the most recently confirmed completed step in the process. Steps represent
-     * save points which the process would have to go back to if it did not successfully reach the
-     * next step.
+     * <p>State represents the most recently confirmed completed step in the process. Steps
+     * represent save points which the process would have to go back to if it did not successfully
+     * reach the next step.
      *
-     * States are sequential. It can be expected that state value will only increase throughout a
+     * <p>States are sequential. It can be expected that state value will only increase throughout a
      * sessions life.
      *
-     * At different states, the containing object can be assumed to exist in different data
+     * <p>At different states, the containing object can be assumed to exist in different data
      * structures as follows:
-     * REQUESTED - Local only, not in any data structure.
-     * APPROVED - Local only, not in any data structure.
-     * PROFILING_STARTED - Stored in {@link mActiveTracingSessions}.
-     * PROFILING_FINISHED - Stored in {@link mQueuedTracingResults}.
-     * REDACTED - Stored in {@link mQueuedTracingResults}.
-     * COPIED_FILE - Stored in {@link mQueuedTracingResults}.
-     * ERROR_OCCURRED - Stored in {@link mQueuedTracingResults}.
-     * NOTIFIED_REQUESTER - Stored in {@link mQueuedTracingResults}.
-     * CLEANED_UP - Local only, not in any data structure.
+     *
+     * <ul>
+     *   <li>REQUESTED - Local only, not in any data structure.
+     *   <li>APPROVED - Local only, not in any data structure.
+     *   <li>PROFILING_STARTED - Stored in {@link mActiveTracingSessions}.
+     *   <li>PROFILING_FINISHED - Stored in {@link mQueuedTracingResults}.
+     *   <li>REDACTED - Stored in {@link mQueuedTracingResults}.
+     *   <li>COPIED_FILE - Stored in {@link mQueuedTracingResults}.
+     *   <li>ERROR_OCCURRED - Stored in {@link mQueuedTracingResults}.
+     *   <li>NOTIFIED_REQUESTER - Stored in {@link mQueuedTracingResults}.
+     *   <li>CLEANED_UP - Local only, not in any data structure.
+     * </ul>
      */
     public enum TracingState {
         // Intentionally skipping 0 since proto, which will be used for persist, treats it as unset.
@@ -280,6 +336,7 @@ public class ProfilingService extends IProfilingService.Stub {
         }
 
         private final int mValue;
+
         TracingState(int value) {
             mValue = value;
         }
@@ -301,138 +358,244 @@ public class ProfilingService extends IProfilingService.Stub {
     @VisibleForTesting
     public ProfilingService(Context context) {
         mContext = context;
+        mTraceRedactor = new TraceRedactor();
 
-        mPerfettoDestroyTimeoutMs = DeviceConfigHelper.getInt(
-                DeviceConfigHelper.PERFETTO_DESTROY_TIMEOUT_MS,
-                PERFETTO_DESTROY_DEFAULT_TIMEOUT_MS);
+        mPerfettoDestroyTimeoutMs =
+                DeviceConfigHelper.getInt(
+                        DeviceConfigHelper.PERFETTO_DESTROY_TIMEOUT_MS,
+                        PERFETTO_DESTROY_DEFAULT_TIMEOUT_MS);
 
-        mMaxResultRedeliveryCount = DeviceConfigHelper.getInt(
-                DeviceConfigHelper.MAX_RESULT_REDELIVERY_COUNT,
-                DEFAULT_MAX_RESULT_REDELIVERY_COUNT);
+        mMaxResultRedeliveryCount =
+                DeviceConfigHelper.getInt(
+                        DeviceConfigHelper.MAX_RESULT_REDELIVERY_COUNT,
+                        DEFAULT_MAX_RESULT_REDELIVERY_COUNT);
 
-        mProfilingRecheckDelayMs = DeviceConfigHelper.getInt(
-                DeviceConfigHelper.PROFILING_RECHECK_DELAY_MS,
-                PROFILING_DEFAULT_RECHECK_DELAY_MS);
+        mProfilingRecheckDelayMs =
+                DeviceConfigHelper.getInt(
+                        DeviceConfigHelper.PROFILING_RECHECK_DELAY_MS,
+                        PROFILING_DEFAULT_RECHECK_DELAY_MS);
 
-        mClearTemporaryDirectoryFrequencyMs = DeviceConfigHelper.getInt(
-                DeviceConfigHelper.CLEAR_TEMPORARY_DIRECTORY_FREQUENCY_MS,
-                CLEAR_TEMPORARY_DIRECTORY_FREQUENCY_DEFAULT_MS);
+        mClearTemporaryDirectoryFrequencyMs =
+                DeviceConfigHelper.getInt(
+                        DeviceConfigHelper.CLEAR_TEMPORARY_DIRECTORY_FREQUENCY_MS,
+                        CLEAR_TEMPORARY_DIRECTORY_FREQUENCY_DEFAULT_MS);
 
-        mClearTemporaryDirectoryBootDelayMs = DeviceConfigHelper.getInt(
-                DeviceConfigHelper.CLEAR_TEMPORARY_DIRECTORY_BOOT_DELAY_MS,
-            CLEAR_TEMPORARY_DIRECTORY_BOOT_DELAY_DEFAULT_MS);
+        mClearTemporaryDirectoryBootDelayMs =
+                DeviceConfigHelper.getInt(
+                        DeviceConfigHelper.CLEAR_TEMPORARY_DIRECTORY_BOOT_DELAY_MS,
+                        CLEAR_TEMPORARY_DIRECTORY_BOOT_DELAY_DEFAULT_MS);
 
-        mRedactionCheckFrequencyMs = DeviceConfigHelper.getInt(
-                DeviceConfigHelper.REDACTION_CHECK_FREQUENCY_MS,
-                REDACTION_DEFAULT_CHECK_FREQUENCY_MS);
+        mRedactionCheckFrequencyMs =
+                DeviceConfigHelper.getInt(
+                        DeviceConfigHelper.REDACTION_CHECK_FREQUENCY_MS,
+                        REDACTION_DEFAULT_CHECK_FREQUENCY_MS);
 
-        mRedactionMaxRuntimeAllottedMs = DeviceConfigHelper.getInt(
-                DeviceConfigHelper.REDACTION_MAX_RUNTIME_ALLOTTED_MS,
-                REDACTION_DEFAULT_MAX_RUNTIME_ALLOTTED_MS);
+        mRedactionMaxRuntimeAllottedMs =
+                DeviceConfigHelper.getInt(
+                        DeviceConfigHelper.REDACTION_MAX_RUNTIME_ALLOTTED_MS,
+                        REDACTION_DEFAULT_MAX_RUNTIME_ALLOTTED_MS);
 
         mHandlerThread.start();
 
         // Get initial value for whether unredacted trace should be retained.
         // This is used for (automated and manual) testing only.
         synchronized (mLock) {
-            mKeepResultInTempDir = DeviceConfigHelper.getTestBoolean(
-                    DeviceConfigHelper.DISABLE_DELETE_TEMPORARY_RESULTS, false);
+            mKeepResultInTempDir =
+                    DeviceConfigHelper.getTestBoolean(
+                            DeviceConfigHelper.DISABLE_DELETE_TEMPORARY_RESULTS,
+                            DeviceConfigHelper.DEFAULT_DISABLE_DELETE_TEMPORARY_RESULTS);
 
-            mPersistFrequencyMs = new AtomicInteger(DeviceConfigHelper.getInt(
-                    DeviceConfigHelper.PERSIST_TO_DISK_FREQUENCY_MS,
-                    PERSIST_TO_DISK_DEFAULT_FREQUENCY_MS));
+            mPersistFrequencyMs =
+                    new AtomicInteger(
+                            DeviceConfigHelper.getInt(
+                                    DeviceConfigHelper.PERSIST_TO_DISK_FREQUENCY_MS,
+                                    PERSIST_TO_DISK_DEFAULT_FREQUENCY_MS));
 
-            mSystemTriggeredTraceMinPeriodSeconds = new AtomicInteger(DeviceConfigHelper.getInt(
-                    DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS,
-                    DEFAULT_SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS));
+            mSystemTriggeredTraceMinPeriodSeconds =
+                    new AtomicInteger(
+                            DeviceConfigHelper.getInt(
+                                    DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS,
+                                    DEFAULT_SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS));
 
-            mSystemTriggeredTraceMaxPeriodSeconds = new AtomicInteger(DeviceConfigHelper.getInt(
-                    DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS,
-                    DEFAULT_SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS));
+            mSystemTriggeredTraceMaxPeriodSeconds =
+                    new AtomicInteger(
+                            DeviceConfigHelper.getInt(
+                                    DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS,
+                                    DEFAULT_SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS));
         }
         // Now subscribe to updates on test config.
-        DeviceConfig.addOnPropertiesChangedListener(DeviceConfigHelper.NAMESPACE_TESTING,
-                mContext.getMainExecutor(), new DeviceConfig.OnPropertiesChangedListener() {
+        DeviceConfig.addOnPropertiesChangedListener(
+                DeviceConfigHelper.NAMESPACE_TESTING,
+                mContext.getMainExecutor(),
+                new DeviceConfig.OnPropertiesChangedListener() {
                     @Override
                     public void onPropertiesChanged(@NonNull DeviceConfig.Properties properties) {
                         synchronized (mLock) {
-                            mKeepResultInTempDir = properties.getBoolean(
-                                    DeviceConfigHelper.DISABLE_DELETE_TEMPORARY_RESULTS, false);
+                            // Update value, using the current value as the default to ensure that
+                            // the value is unchanged when the specific config is not present in the
+                            // update config.
+                            mKeepResultInTempDir =
+                                    updateBoolean(
+                                            properties,
+                                            DeviceConfigHelper.DISABLE_DELETE_TEMPORARY_RESULTS,
+                                            mKeepResultInTempDir,
+                                            DeviceConfigHelper
+                                                    .DEFAULT_DISABLE_DELETE_TEMPORARY_RESULTS);
+
                             getRateLimiter().maybeUpdateRateLimiterDisabled(properties);
 
-                            String newDebugPackageName = properties.getString(
-                                    DeviceConfigHelper.SYSTEM_TRIGGERED_DEBUG_PACKAGE_NAME, null);
-                            handleDebugPackageChangeLocked(newDebugPackageName);
+                            // Only process the new value for debug package name if it is present in
+                            // properties, as we need to be able to differentiate between the value
+                            // being set to null and the value not being present.
+                            if (properties
+                                    .getKeyset()
+                                    .contains(
+                                            DeviceConfigHelper
+                                                    .SYSTEM_TRIGGERED_DEBUG_PACKAGE_NAME)) {
+                                // Assign property update value to new variable so that
+                                // handleDebugPackageChangeLocked can access both new and old
+                                // values.
+                                String newDebugPackageName =
+                                        properties.getString(
+                                                DeviceConfigHelper
+                                                        .SYSTEM_TRIGGERED_DEBUG_PACKAGE_NAME,
+                                                null);
+                                handleDebugPackageChangeLocked(newDebugPackageName);
+                            }
+
+                            mSkipEnforceSystemCaller.set(
+                                    updateBoolean(
+                                            properties,
+                                            DeviceConfigHelper.DISABLE_SYSTEM_CALLER_ENFORCEMENT,
+                                            mSkipEnforceSystemCaller.get(),
+                                            DeviceConfigHelper
+                                                    .DEFAULT_DISABLE_SYSTEM_CALLER_ENFORCEMENT));
                         }
                     }
                 });
 
         // Subscribe to updates on the main config.
-        DeviceConfig.addOnPropertiesChangedListener(DeviceConfigHelper.NAMESPACE,
-                mContext.getMainExecutor(), new DeviceConfig.OnPropertiesChangedListener() {
+        DeviceConfig.addOnPropertiesChangedListener(
+                DeviceConfigHelper.NAMESPACE,
+                mContext.getMainExecutor(),
+                new DeviceConfig.OnPropertiesChangedListener() {
                     @Override
                     public void onPropertiesChanged(@NonNull DeviceConfig.Properties properties) {
                         synchronized (mLock) {
                             getRateLimiter().maybeUpdateConfigs(properties);
+                            getMemoryAnomalyRateLimiter().maybeUpdateConfigs(properties);
                             Configs.maybeUpdateConfigs(properties);
 
-                            mPerfettoDestroyTimeoutMs = properties.getInt(
-                                    DeviceConfigHelper.PERFETTO_DESTROY_TIMEOUT_MS,
-                                    mPerfettoDestroyTimeoutMs);
+                            mPerfettoDestroyTimeoutMs =
+                                    updateInt(
+                                            properties,
+                                            DeviceConfigHelper.PERFETTO_DESTROY_TIMEOUT_MS,
+                                            mPerfettoDestroyTimeoutMs,
+                                            PERFETTO_DESTROY_DEFAULT_TIMEOUT_MS);
 
-                            mMaxResultRedeliveryCount = properties.getInt(
-                                    DeviceConfigHelper.MAX_RESULT_REDELIVERY_COUNT,
-                                    mMaxResultRedeliveryCount);
+                            mMaxResultRedeliveryCount =
+                                    updateInt(
+                                            properties,
+                                            DeviceConfigHelper.MAX_RESULT_REDELIVERY_COUNT,
+                                            mMaxResultRedeliveryCount,
+                                            DEFAULT_MAX_RESULT_REDELIVERY_COUNT);
 
-                            mProfilingRecheckDelayMs = properties.getInt(
-                                    DeviceConfigHelper.PROFILING_RECHECK_DELAY_MS,
-                                    mProfilingRecheckDelayMs);
+                            mProfilingRecheckDelayMs =
+                                    updateInt(
+                                            properties,
+                                            DeviceConfigHelper.PROFILING_RECHECK_DELAY_MS,
+                                            mProfilingRecheckDelayMs,
+                                            PROFILING_DEFAULT_RECHECK_DELAY_MS);
 
-                            mClearTemporaryDirectoryFrequencyMs = properties.getInt(
-                                    DeviceConfigHelper.CLEAR_TEMPORARY_DIRECTORY_FREQUENCY_MS,
-                                    mClearTemporaryDirectoryFrequencyMs);
+                            mClearTemporaryDirectoryFrequencyMs =
+                                    updateInt(
+                                            properties,
+                                            DeviceConfigHelper
+                                                    .CLEAR_TEMPORARY_DIRECTORY_FREQUENCY_MS,
+                                            mClearTemporaryDirectoryFrequencyMs,
+                                            CLEAR_TEMPORARY_DIRECTORY_FREQUENCY_DEFAULT_MS);
 
                             // No need to handle updates for
                             // {@link mClearTemporaryDirectoryBootDelayMs} as it's only used on
                             // initialization of this class so by the time this occurs it will never
                             // be used again.
 
-                            mRedactionCheckFrequencyMs = properties.getInt(
-                                    DeviceConfigHelper.REDACTION_CHECK_FREQUENCY_MS,
-                                    mRedactionCheckFrequencyMs);
+                            mRedactionCheckFrequencyMs =
+                                    updateInt(
+                                            properties,
+                                            DeviceConfigHelper.REDACTION_CHECK_FREQUENCY_MS,
+                                            mRedactionCheckFrequencyMs,
+                                            REDACTION_DEFAULT_CHECK_FREQUENCY_MS);
 
-                            mRedactionMaxRuntimeAllottedMs = properties.getInt(
-                                    DeviceConfigHelper.REDACTION_MAX_RUNTIME_ALLOTTED_MS,
-                                    mRedactionMaxRuntimeAllottedMs);
+                            mRedactionMaxRuntimeAllottedMs =
+                                    updateInt(
+                                            properties,
+                                            DeviceConfigHelper.REDACTION_MAX_RUNTIME_ALLOTTED_MS,
+                                            mRedactionMaxRuntimeAllottedMs,
+                                            REDACTION_DEFAULT_MAX_RUNTIME_ALLOTTED_MS);
 
-                            mPersistFrequencyMs.set(properties.getInt(
-                                    DeviceConfigHelper.PERSIST_TO_DISK_FREQUENCY_MS,
-                                    mPersistFrequencyMs.get()));
+                            mPersistFrequencyMs.set(
+                                    updateInt(
+                                            properties,
+                                            DeviceConfigHelper.PERSIST_TO_DISK_FREQUENCY_MS,
+                                            mPersistFrequencyMs.get(),
+                                            PERSIST_TO_DISK_DEFAULT_FREQUENCY_MS));
 
-                            mSystemTriggeredTraceMinPeriodSeconds.set(DeviceConfigHelper.getInt(
-                                    DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS,
-                                    mSystemTriggeredTraceMinPeriodSeconds.get()));
+                            mSystemTriggeredTraceMinPeriodSeconds.set(
+                                    updateInt(
+                                            properties,
+                                            DeviceConfigHelper
+                                                    .SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS,
+                                            mSystemTriggeredTraceMinPeriodSeconds.get(),
+                                            DEFAULT_SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS));
 
-                            mSystemTriggeredTraceMaxPeriodSeconds.set(DeviceConfigHelper.getInt(
-                                    DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS,
-                                    mSystemTriggeredTraceMaxPeriodSeconds.get()));
+                            mSystemTriggeredTraceMaxPeriodSeconds.set(
+                                    updateInt(
+                                            properties,
+                                            DeviceConfigHelper
+                                                    .SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS,
+                                            mSystemTriggeredTraceMaxPeriodSeconds.get(),
+                                            DEFAULT_SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS));
                         }
                     }
                 });
 
         // Schedule initial storage cleanup and system triggered trace start after a delay so as not
         // to increase non-critical or work during boot.
-        getHandler().postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                scheduleNextSystemTriggeredTraceStart();
-                maybeCleanupTemporaryDirectory();
-            }
-        }, mClearTemporaryDirectoryBootDelayMs);
+        getHandler()
+                .postDelayed(
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                scheduleNextSystemTriggeredTraceStart();
+                                maybeCleanupTemporaryDirectory();
+                            }
+                        },
+                        mClearTemporaryDirectoryBootDelayMs);
 
         // Load the queue and triggers right away.
         loadQueueFromPersistedData();
         loadAppTriggersFromPersistedData();
+    }
+
+    /** Return the context of the service. */
+    public Context getContext() {
+        return mContext;
+    }
+
+    @Override
+    public int handleShellCommand(
+            ParcelFileDescriptor in,
+            ParcelFileDescriptor out,
+            ParcelFileDescriptor err,
+            String[] args) {
+        return new ProfilingShellCommand(this)
+                .exec(
+                        this,
+                        in.getFileDescriptor(),
+                        out.getFileDescriptor(),
+                        err.getFileDescriptor(),
+                        args);
     }
 
     /**
@@ -523,8 +686,8 @@ public class ProfilingService extends IProfilingService.Stub {
     /**
      * Load persisted app triggers from disk.
      *
-     * If any issue is encountered during loading, mark as completed and delete the file. Persisted
-     * app triggers will be lost.
+     * <p>If any issue is encountered during loading, mark as completed and delete the file.
+     * Persisted app triggers will be lost.
      */
     @VisibleForTesting
     public void loadAppTriggersFromPersistedData() {
@@ -548,8 +711,10 @@ public class ProfilingService extends IProfilingService.Stub {
                 // No file, nothing to load. This is an expected state for before the feature has
                 // ever been used or if the triggers were empty.
                 if (DEBUG) {
-                    Log.d(TAG, "App trigger persistence file does not exist, skipping load from "
-                            + "disk.");
+                    Log.d(
+                            TAG,
+                            "App trigger persistence file does not exist, skipping load from "
+                                    + "disk.");
                 }
                 mAppTriggersLoaded = true;
                 return;
@@ -694,8 +859,10 @@ public class ProfilingService extends IProfilingService.Stub {
         if (mStartSystemTriggeredTraceScheduledFuture != null) {
             // If an existing start is already scheduled, don't schedule another.
             // This should not happen.
-            Log.e(TAG, "Attempted to schedule a system triggered trace start with one already "
-                    + "scheduled.");
+            Log.e(
+                    TAG,
+                    "Attempted to schedule a system triggered trace start with one already "
+                            + "scheduled.");
             return;
         }
 
@@ -708,53 +875,73 @@ public class ProfilingService extends IProfilingService.Stub {
         synchronized (mLock) {
             // It's important that trace doesn't always run at the same time as this will bias the
             // results, so grab a random number between min and max.
-            scheduledDelaySeconds = mSystemTriggeredTraceMinPeriodSeconds.get()
-                    + (new Random()).nextInt(mSystemTriggeredTraceMaxPeriodSeconds.get()
-                    - mSystemTriggeredTraceMinPeriodSeconds.get());
+            scheduledDelaySeconds =
+                    mSystemTriggeredTraceMinPeriodSeconds.get()
+                            + (new Random())
+                                    .nextInt(
+                                            mSystemTriggeredTraceMaxPeriodSeconds.get()
+                                                    - mSystemTriggeredTraceMinPeriodSeconds.get());
 
             if (DEBUG) {
-                Log.d(TAG, String.format("System triggered trace scheduled in %d seconds for params"
-                        + " min %d and max %d seconds.",
-                        scheduledDelaySeconds,
-                        mSystemTriggeredTraceMinPeriodSeconds.get(),
-                        mSystemTriggeredTraceMaxPeriodSeconds.get()));
+                Log.d(
+                        TAG,
+                        String.format(
+                                "System triggered trace scheduled in %d seconds for params"
+                                        + " min %d and max %d seconds.",
+                                scheduledDelaySeconds,
+                                mSystemTriggeredTraceMinPeriodSeconds.get(),
+                                mSystemTriggeredTraceMaxPeriodSeconds.get()));
             }
         }
 
         // Scheduling of system triggered trace setup is done out of the lock to avoid a potential
         // deadlock in the case of really frequent triggering due to low min/max values for period.
-        mStartSystemTriggeredTraceScheduledFuture = mScheduledExecutorService.schedule(() -> {
-            // Start the system triggered trace.
-            startSystemTriggeredTrace();
+        mStartSystemTriggeredTraceScheduledFuture =
+                mScheduledExecutorService.schedule(
+                        () -> {
+                            // Start the system triggered trace.
+                            startSystemTriggeredTrace();
 
-            mStartSystemTriggeredTraceScheduledFuture = null;
+                            mStartSystemTriggeredTraceScheduledFuture = null;
 
-            // In all cases, schedule again. Feature flagged off is handled earlier in this
-            // method, and all return cases in {@link #startSystemTriggeredTrace} should result
-            // in trying again at the next regularly scheduled time.
-            scheduleNextSystemTriggeredTraceStart();
-        }, scheduledDelaySeconds, TimeUnit.SECONDS);
+                            // In all cases, schedule again. Feature flagged off is handled earlier
+                            // in this method, and all return cases in
+                            // {@link #startSystemTriggeredTrace} should result in trying again at
+                            // the next regularly scheduled time.
+                            scheduleNextSystemTriggeredTraceStart();
+                        },
+                        scheduledDelaySeconds,
+                        TimeUnit.SECONDS);
     }
 
     /**
      * This is the core method that keeps the profiling flow moving.
      *
-     * This is the only way that state should be set. Do not use {@link TracingSession#setState}
+     * <p>This is the only way that state should be set. Do not use {@link TracingSession#setState}
      * directly.
      *
-     * The passed newState represents the state that was just completed. Passing null for new state
-     * will continue using the current state as the last completed state, this is intended only for
-     * resuming the queue.
+     * <p>The passed newState represents the state that was just completed. Passing null for new
+     * state will continue using the current state as the last completed state, this is intended
+     * only for resuming the queue.
      *
-     * Generally, this should be the last call in a method before returning.
+     * <p>Generally, this should be the last call in a method before returning.
      */
     @VisibleForTesting
     public void advanceTracingSession(TracingSession session, @Nullable TracingState newState) {
+        if (DEBUG) {
+            Log.d(
+                    TAG,
+                    "Advance Tracing State to "
+                            + (newState != null ? newState.getValue() : "null"));
+        }
         if (newState == null) {
             if (session.getRetryCount() == 0) {
                 // The new state should only be null if this is triggered from the queue in which
                 // case the retry count should be greater than 0. If retry count is 0 here then
                 // we're in an unexpected state. Cleanup and discard. Result will be lost.
+                if (DEBUG) {
+                    Log.d(TAG, "advanceTracingSession error: unexpected null state");
+                }
                 cleanupTracingSession(session);
                 return;
             }
@@ -764,12 +951,18 @@ public class ProfilingService extends IProfilingService.Stub {
             // loop. Terminate this attempt and increment the retry count to ensure there's a
             // path to breaking out of a potential infinite queue retries.
             session.incrementRetryCount();
+            if (DEBUG) {
+                Log.d(TAG, "advanceTracingSession error: trying to set same state as before");
+            }
             return;
         } else if (newState.getValue() < session.getState().getValue()) {
             // This should also never happen.
             // States should always move forward. If the state is trying to move backwards then
             // we don't actually know what to do next. Clean up the session and delete
             // everything. Results will be lost.
+            if (DEBUG) {
+                Log.d(TAG, "advanceTracingSession error: moving backwards");
+            }
             cleanupTracingSession(session);
             return;
         } else {
@@ -788,11 +981,15 @@ public class ProfilingService extends IProfilingService.Stub {
             case APPROVED:
                 // Session has been approved by rate limiter, so continue on to start profiling.
                 startProfiling(session);
+                // Now that we've started the session, check whether any remaining apps have quota
+                // and if not stop the background trace.
+                checkAndEndSystemTriggeredTraceIfNoEligibleApps();
                 break;
             case PROFILING_STARTED:
                 // Profiling has been successfully started. Next step depends on whether or not the
                 // profiling is alive.
-                if (session.getActiveTrace() == null || !session.getActiveTrace().isAlive()
+                if (session.getActiveTrace() == null
+                        || !session.getActiveTrace().isAlive()
                         || session.getProcessResultRunnable() == null) {
                     // This really should not happen, but if profiling is not in correct started
                     // state then try to stop and continue processing it.
@@ -801,26 +998,77 @@ public class ProfilingService extends IProfilingService.Stub {
                 // method when profiling is finished.
                 break;
             case PROFILING_FINISHED:
+                if (!tempProfileExists(session)) {
+                    session.setError(ProfilingResult.ERROR_FAILED_EXECUTING);
+                    long profilingTime =
+                            System.currentTimeMillis() - session.getProfilingStartTimeMs();
+                    if (DEBUG) {
+                        Log.d(
+                                TAG,
+                                "No profile data was produced by perfetto during "
+                                        + profilingTime
+                                        + " ms profiling session");
+                    }
+                    if (profilingTime > 500) {
+                        session.setErrorMessage("No profile data was produced by perfetto.");
+                    } else {
+                        session.setErrorMessage(
+                                "No profile data was produced by perfetto."
+                                        + " Profiling session duration (ms): "
+                                        + profilingTime
+                                        + ". Profiling may have stopped too soon.");
+                    }
+                    advanceTracingSession(session, TracingState.ERROR_OCCURRED);
+                    return;
+                }
+
                 // Next step depends on whether or not the result requires redaction.
                 if (needsRedaction(session)) {
                     // Redaction needed, kick it off.
                     handleRedactionRequiredResult(session);
                 } else {
-                    // For results that don't require redaction, maybe log the location of the
-                    // retained result after profiling completes.
-                    handleRetainedTempFiles(session);
+                    if (session.isReturnToAnomalyDetectorOnly()) {
+                        session.setError(ProfilingResult.ERROR_NONE);
+                        sendSessionToAnomalyDetector(session);
+                    } else {
+                        // For results that don't require redaction, maybe log the location of the
+                        // retained result after profiling completes.
+                        handleRetainedTempFiles(session);
 
-                    // No redaction needed, move straight to copying to app storage.
-                    beginMoveFileToAppStorage(session);
+                        // If the trigger type is an anomaly memory limit trigger, bundle the result
+                        // with metadata.
+                        attachMetadataIfNeeded(session);
+
+                        // No redaction needed, move straight to copying to app storage.
+                        beginMoveFileToAppStorage(session);
+                    }
                 }
                 break;
             case REDACTED:
-                // For results that require redaction, maybe log the location of the retained result
-                // after redaction completes.
-                handleRetainedTempFiles(session);
+                // At this point redaction has completed successfully
+                // it is safe to delete the unredacted trace file
+                // unless {@link mKeepResultInTempDir} has been enabled.
+                synchronized (mLock) {
+                    if (!mKeepResultInTempDir) {
+                        deleteProfilingFiles(
+                                session,
+                                false, /* Don't delete the newly redacted file */
+                                true); /* Do delete the no longer needed unredacted file. */
+                    }
+                }
 
-                // Redaction completed, move on to copying to app storage.
-                beginMoveFileToAppStorage(session);
+                if (session.isReturnToAnomalyDetectorOnly()) {
+                    session.setError(ProfilingResult.ERROR_NONE);
+                    sendSessionToAnomalyDetector(session);
+                } else {
+
+                    // For results that require redaction, maybe log the location of the retained
+                    // result after redaction completes.
+                    handleRetainedTempFiles(session);
+
+                    // Redaction completed, move on to copying to app storage.
+                    beginMoveFileToAppStorage(session);
+                }
                 break;
             case COPIED_FILE:
                 // File has already been copied to app storage, proceed to callback.
@@ -831,7 +1079,8 @@ public class ProfilingService extends IProfilingService.Stub {
                 } else {
                     session.setError(ProfilingResult.ERROR_NONE);
                 }
-                processTracingSessionResultCallback(session, true /* Continue advancing session */);
+                processTracingSessionResultCallback(
+                        session, !Flags.notifyResultDelivered() /* Continue advancing session */);
 
                 // This is a good place to persist the queue if possible because the processing work
                 // is complete and we tried to send a callback to the app. If the callback
@@ -843,7 +1092,8 @@ public class ProfilingService extends IProfilingService.Stub {
                 break;
             case ERROR_OCCURRED:
                 // An error has occurred, proceed to callback.
-                processTracingSessionResultCallback(session, true /* Continue advancing session */);
+                processTracingSessionResultCallback(
+                        session, !Flags.notifyResultDelivered() /* Continue advancing session */);
 
                 // This is a good place to persist the queue if possible because the processing work
                 // is complete and we tried to send a callback to the app. If the callback
@@ -868,11 +1118,10 @@ public class ProfilingService extends IProfilingService.Stub {
         synchronized (mLock) {
             if (mLastClearTemporaryDirectoryTimeMs + mClearTemporaryDirectoryFrequencyMs
                     < System.currentTimeMillis()) {
-                cleanupTemporaryDirectoryLocked(TEMP_TRACE_PATH);
+                cleanupTemporaryDirectoryLocked(sTempTracePath);
             }
         }
     }
-
 
     /** Cleanup untracked data stored in provided directory. */
     @GuardedBy("mLock")
@@ -887,13 +1136,17 @@ public class ProfilingService extends IProfilingService.Stub {
         // Obtain a list of all currently tracked files and create a filter with it. Filter is set
         // to null if the list is empty as that will efficiently accept all files.
         final List<String> trackedFilenames = getTrackedFilenames();
-        FilenameFilter filenameFilter = trackedFilenames.isEmpty() ? null : new FilenameFilter() {
-            @Override
-            public boolean accept(File dir, String name) {
-                // We only want to accept files which are not in the tracked files list.
-                return !trackedFilenames.contains(name);
-            }
-        };
+        FilenameFilter filenameFilter =
+                trackedFilenames.isEmpty()
+                        ? null
+                        : new FilenameFilter() {
+                            @Override
+                            public boolean accept(File dir, String name) {
+                                // We only want to accept files which are not in the tracked files
+                                // list.
+                                return !trackedFilenames.contains(name);
+                            }
+                        };
 
         // Now obtain a list of files in the provided directory that are not tracked.
         File directory = new File(temporaryDirectoryPath);
@@ -911,8 +1164,10 @@ public class ProfilingService extends IProfilingService.Stub {
         if (files == null) {
             // The path doesn't exist or an I/O error occurred.
             if (DEBUG) {
-                Log.d(TAG, "Temporary directory doesn't exist or i/o error occurred. "
-                        + "Cleanup aborted.");
+                Log.d(
+                        TAG,
+                        "Temporary directory doesn't exist or i/o error occurred. "
+                                + "Cleanup aborted.");
             }
             return;
         }
@@ -1011,31 +1266,91 @@ public class ProfilingService extends IProfilingService.Stub {
 
         if (!packageNameInUidList) {
             // Package name is not associated with calling uid, reject request.
-            throw new SecurityException("Package name " + packageName + " not associated with "
-                    + "calling uid: " + callingUid);
+            throw new SecurityException(
+                    "Package name "
+                            + packageName
+                            + " not associated with "
+                            + "calling uid: "
+                            + callingUid);
         }
     }
 
     /**
-     * This method validates the request, arguments, whether the app is allowed to profile now,
-     * and if so, starts the profiling.
+     * Enforce that the caller is the system process.
+     *
+     * @throws SecurityException if the caller is not the system process.
      */
-    public void requestProfiling(int profilingType, Bundle params, String tag,
-            long keyMostSigBits, long keyLeastSigBits, String packageName) {
+    @VisibleForTesting
+    public void enforceSystemCaller() {
+        if (mSkipEnforceSystemCaller.get()) {
+            if (DEBUG) Log.d(TAG, "System caller enforcement disabled.", new Throwable());
+            return;
+        }
+        if (Binder.getCallingUid() != SYSTEM_UID) {
+            throw new SecurityException("Calling system only method from non system process.");
+        }
+    }
+
+    /**
+     * This method validates the request, arguments, whether the app is allowed to profile now, and
+     * if so, starts the profiling.
+     */
+    public void requestProfiling(
+            int profilingType,
+            Bundle params,
+            String tag,
+            long keyMostSigBits,
+            long keyLeastSigBits,
+            String packageName) {
+        long profilingRequestTimeMs = System.currentTimeMillis();
         enforceCallerMatchesPackageName(packageName);
 
         int uid = Binder.getCallingUid();
+
+        requestProfilingInternal(
+                profilingType,
+                params,
+                tag,
+                keyMostSigBits,
+                keyLeastSigBits,
+                packageName,
+                uid,
+                profilingRequestTimeMs);
+    }
+
+    @VisibleForTesting
+    public void requestProfilingInternal(
+            int profilingType,
+            Bundle params,
+            String tag,
+            long keyMostSigBits,
+            long keyLeastSigBits,
+            String packageName,
+            int uid,
+            long profilingRequestTimeMs) {
 
         if (profilingType != ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP
                 && profilingType != ProfilingManager.PROFILING_TYPE_HEAP_PROFILE
                 && profilingType != ProfilingManager.PROFILING_TYPE_STACK_SAMPLING
                 && profilingType != ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE) {
             if (DEBUG) Log.d(TAG, "Invalid request profiling type: " + profilingType);
-            processResultCallback(uid, keyMostSigBits, keyLeastSigBits,
-                    ProfilingResult.ERROR_FAILED_INVALID_REQUEST, null, tag,
-                    "Invalid request profiling type", getTriggerTypeNone(), profilingType);
-            LoggingHelper.logProfilingRequest(uid, profilingType, params,
-                    LoggingHelper.REQUEST_RESULT_INVALID);
+            processResultCallback(
+                    uid,
+                    keyMostSigBits,
+                    keyLeastSigBits,
+                    ProfilingResult.ERROR_FAILED_INVALID_REQUEST,
+                    null,
+                    tag,
+                    "Invalid request profiling type",
+                    getTriggerTypeNone(),
+                    profilingType,
+                    profilingRequestTimeMs);
+            LoggingHelper.logProfilingRequest(
+                    uid,
+                    profilingType,
+                    params,
+                    LoggingHelper.REQUEST_RESULT_INVALID,
+                    getRateLimiter().isRateLimiterDisabled());
             return;
         }
 
@@ -1044,32 +1359,65 @@ public class ProfilingService extends IProfilingService.Stub {
         // Check if we're running another trace so we don't run multiple at once.
         try {
             if (areAnyTracesRunning()) {
-                processResultCallback(uid, keyMostSigBits, keyLeastSigBits,
-                        ProfilingResult.ERROR_FAILED_PROFILING_IN_PROGRESS, null, tag, null,
-                        getTriggerTypeNone(), profilingType);
-                LoggingHelper.logProfilingRequest(uid, profilingType, params,
-                        LoggingHelper.REQUEST_RESULT_PROFILING_IN_PROGRESS);
+                processResultCallback(
+                        uid,
+                        keyMostSigBits,
+                        keyLeastSigBits,
+                        ProfilingResult.ERROR_FAILED_PROFILING_IN_PROGRESS,
+                        null,
+                        tag,
+                        null,
+                        getTriggerTypeNone(),
+                        profilingType,
+                        profilingRequestTimeMs);
+                LoggingHelper.logProfilingRequest(
+                        uid,
+                        profilingType,
+                        params,
+                        LoggingHelper.REQUEST_RESULT_PROFILING_IN_PROGRESS,
+                        getRateLimiter().isRateLimiterDisabled());
                 return;
             }
         } catch (RuntimeException e) {
             if (DEBUG) Log.d(TAG, "Error communicating with perfetto", e);
-            processResultCallback(uid, keyMostSigBits, keyLeastSigBits,
-                    ProfilingResult.ERROR_UNKNOWN, null, tag, "Error communicating with perfetto",
-                    getTriggerTypeNone(), profilingType);
-            LoggingHelper.logProfilingRequest(uid, profilingType, params,
-                    LoggingHelper.REQUEST_RESULT_ERROR);
+            processResultCallback(
+                    uid,
+                    keyMostSigBits,
+                    keyLeastSigBits,
+                    ProfilingResult.ERROR_UNKNOWN,
+                    null,
+                    tag,
+                    "Error communicating with perfetto",
+                    getTriggerTypeNone(),
+                    profilingType,
+                    profilingRequestTimeMs);
+            LoggingHelper.logProfilingRequest(
+                    uid,
+                    profilingType,
+                    params,
+                    LoggingHelper.REQUEST_RESULT_ERROR,
+                    getRateLimiter().isRateLimiterDisabled());
             return;
         }
 
         // Check with rate limiter if this request is allowed.
-        final int status = getRateLimiter().isProfilingRequestAllowed(Binder.getCallingUid(),
-                profilingType, false, params);
+        final int status =
+                getRateLimiter().isProfilingRequestAllowed(uid, profilingType, false, params);
         if (DEBUG) Log.d(TAG, "Rate limiter status: " + status);
         if (status == RateLimiter.RATE_LIMIT_RESULT_ALLOWED) {
             // Rate limiter approved, try to start the request.
             try {
-                TracingSession session = new TracingSession(profilingType, params, uid,
-                        packageName, tag, keyMostSigBits, keyLeastSigBits, getTriggerTypeNone());
+                TracingSession session =
+                        new TracingSession(
+                                profilingType,
+                                params,
+                                uid,
+                                packageName,
+                                tag,
+                                keyMostSigBits,
+                                keyLeastSigBits,
+                                getTriggerTypeNone(),
+                                profilingRequestTimeMs);
                 if (Flags.addRateLimiterDisabledToResult()
                         && getRateLimiter().isRateLimiterDisabled()) {
                     session.setErrorMessage(RATE_LIMITER_DISABLED_ERROR_MESSAGE);
@@ -1080,36 +1428,75 @@ public class ProfilingService extends IProfilingService.Stub {
                 // This should not happen, it should have been caught when checking rate limiter.
                 // Issue with the request. Apps fault.
                 if (DEBUG) {
-                    Log.d(TAG,
+                    Log.d(
+                            TAG,
                             "Invalid request at config generation. This should not have happened.",
                             e);
                 }
-                processResultCallback(uid, keyMostSigBits, keyLeastSigBits,
-                        ProfilingResult.ERROR_FAILED_INVALID_REQUEST, null, tag, e.getMessage(),
-                        getTriggerTypeNone(), profilingType);
-                LoggingHelper.logProfilingRequest(uid, profilingType, params,
-                        LoggingHelper.REQUEST_RESULT_INVALID);
+                processResultCallback(
+                        uid,
+                        keyMostSigBits,
+                        keyLeastSigBits,
+                        ProfilingResult.ERROR_FAILED_INVALID_REQUEST,
+                        null,
+                        tag,
+                        e.getMessage(),
+                        getTriggerTypeNone(),
+                        profilingType,
+                        profilingRequestTimeMs);
+                LoggingHelper.logProfilingRequest(
+                        uid,
+                        profilingType,
+                        params,
+                        LoggingHelper.REQUEST_RESULT_INVALID,
+                        getRateLimiter().isRateLimiterDisabled());
                 return;
             } catch (RuntimeException e) {
                 // Perfetto error. Systems fault.
                 if (DEBUG) Log.d(TAG, "Perfetto error", e);
-                processResultCallback(uid, keyMostSigBits, keyLeastSigBits,
-                        ProfilingResult.ERROR_UNKNOWN, null, tag, "Perfetto error",
-                        getTriggerTypeNone(), profilingType);
-                LoggingHelper.logProfilingRequest(uid, profilingType, params,
-                        LoggingHelper.REQUEST_RESULT_ERROR);
+                processResultCallback(
+                        uid,
+                        keyMostSigBits,
+                        keyLeastSigBits,
+                        ProfilingResult.ERROR_UNKNOWN,
+                        null,
+                        tag,
+                        "Perfetto error",
+                        getTriggerTypeNone(),
+                        profilingType,
+                        profilingRequestTimeMs);
+                LoggingHelper.logProfilingRequest(
+                        uid,
+                        profilingType,
+                        params,
+                        LoggingHelper.REQUEST_RESULT_ERROR,
+                        getRateLimiter().isRateLimiterDisabled());
                 return;
             }
         } else {
             // Rate limiter denied, notify caller.
             if (DEBUG) Log.d(TAG, "Request denied with status: " + status);
-            processResultCallback(uid, keyMostSigBits, keyLeastSigBits,
-                    RateLimiter.statusToResult(status), null, tag, null, getTriggerTypeNone(),
-                    profilingType);
-            int rateLimitType = status == RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS
-                        ? LoggingHelper.REQUEST_RESULT_RATE_LIMIT_PROCESS
-                        : LoggingHelper.REQUEST_RESULT_RATE_LIMIT_SYSTEM;
-            LoggingHelper.logProfilingRequest(uid, profilingType, params, rateLimitType);
+            processResultCallback(
+                    uid,
+                    keyMostSigBits,
+                    keyLeastSigBits,
+                    statusToResult(status),
+                    null,
+                    tag,
+                    null,
+                    getTriggerTypeNone(),
+                    profilingType,
+                    profilingRequestTimeMs);
+            int rateLimitType =
+                    status == RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS
+                            ? LoggingHelper.REQUEST_RESULT_RATE_LIMIT_PROCESS
+                            : LoggingHelper.REQUEST_RESULT_RATE_LIMIT_SYSTEM;
+            LoggingHelper.logProfilingRequest(
+                    uid,
+                    profilingType,
+                    params,
+                    rateLimitType,
+                    getRateLimiter().isRateLimiterDisabled());
         }
     }
 
@@ -1125,8 +1512,8 @@ public class ProfilingService extends IProfilingService.Stub {
     }
 
     /** Call from application to register a callback object. */
-    public void registerResultsCallback(boolean isGeneralCallback,
-            IProfilingResultCallback callback) {
+    public void registerResultsCallback(
+            boolean isGeneralCallback, IProfilingResultCallback callback) {
         maybeCleanupResultsCallbacks();
 
         int callingUid = Binder.getCallingUid();
@@ -1156,7 +1543,7 @@ public class ProfilingService extends IProfilingService.Stub {
     /**
      * Iterate through and delete any callbacks for which binder is not alive.
      *
-     * Each binder object has a registered linkToDeath which also handles removal. This mechanism
+     * <p>Each binder object has a registered linkToDeath which also handles removal. This mechanism
      * serves as a backup to guarantee that the list stays in check.
      */
     private void maybeCleanupResultsCallbacks() {
@@ -1207,20 +1594,56 @@ public class ProfilingService extends IProfilingService.Stub {
         if (!isTraceRunning(key)) {
             // No trace running, nothing to cancel.
             if (DEBUG) {
-                Log.d(TAG, "Exited requestCancel without stopping trace key:" + key
-                        + " due to no trace running.");
+                Log.d(
+                        TAG,
+                        "Exited requestCancel without stopping trace key:"
+                                + key
+                                + " due to no trace running.");
             }
             return;
         }
         stopProfiling(key, LoggingHelper.PROFILING_STOPPED_REASON_APP_REQUESTED);
     }
 
+    /** Call from manager to notify that the result has been successfully delivered to the app. */
+    public void notifyResultDelivered(long keyMostSigBits, long keyLeastSigBits) {
+        if (!Flags.notifyResultDelivered()) {
+            return;
+        }
+        int uid = Binder.getCallingUid();
+        List<TracingSession> sessions = mQueuedTracingResults.get(uid);
+        if (sessions == null) {
+            return;
+        }
+
+        String searchKey = new UUID(keyMostSigBits, keyLeastSigBits).toString();
+        for (int i = 0; i < sessions.size(); i++) {
+            TracingSession session = sessions.get(i);
+            if (session.getKey().equals(searchKey)) {
+                TracingState state = session.getState();
+                if (state == TracingState.COPIED_FILE || state == TracingState.ERROR_OCCURRED) {
+                    advanceTracingSession(session, TracingState.NOTIFIED_REQUESTER);
+                } else {
+                    if (DEBUG) {
+                        Log.w(
+                                TAG,
+                                "Received delivery notify for session "
+                                        + searchKey
+                                        + " in unexpected state: "
+                                        + state);
+                    }
+                }
+                return;
+            }
+        }
+    }
+
     /**
      * Add the provided list of validated triggers with the provided package name and the callers
      * uid being applied to all.
      */
-    public void addProfilingTriggers(List<ProfilingTriggerValueParcel> triggers,
-            String packageName) {
+    public void addProfilingTriggers(
+            List<ProfilingTriggerValueParcel> triggers, String packageName) {
         enforceCallerMatchesPackageName(packageName);
 
         int uid = Binder.getCallingUid();
@@ -1273,15 +1696,21 @@ public class ProfilingService extends IProfilingService.Stub {
      * Method called by manager, after creating a file from within application context, to send a
      * file descriptor for service to write the result of the profiling session to.
      *
-     * Note: only expected to be called in response to a generateFile request sent to manager.
+     * <p>Note: only expected to be called in response to a generateFile request sent to manager.
      */
-    public void receiveFileDescriptor(ParcelFileDescriptor fileDescriptor, long keyMostSigBits,
-            long keyLeastSigBits) {
+    public void receiveFileDescriptor(
+            ParcelFileDescriptor fileDescriptor, long keyMostSigBits, long keyLeastSigBits) {
         List<TracingSession> sessions = mQueuedTracingResults.get(Binder.getCallingUid());
         if (sessions == null) {
             // No sessions for this uid, so no profiling result to write to this file descriptor.
             // Attempt to cleanup.
-            finishReceiveFileDescriptor(null, fileDescriptor, null, null, false);
+            finishReceiveFileDescriptor(
+                    null,
+                    fileDescriptor,
+                    null,
+                    null,
+                    false,
+                    "No profiling sessions found for process.");
             return;
         }
 
@@ -1300,16 +1729,20 @@ public class ProfilingService extends IProfilingService.Stub {
         if (session == null) {
             // No session for the provided key, nothing to do with this file descriptor. Attempt
             // to cleanup.
-            finishReceiveFileDescriptor(session, fileDescriptor, null, null, false);
+            finishReceiveFileDescriptor(
+                    session,
+                    fileDescriptor,
+                    null,
+                    null,
+                    false,
+                    "No profiling sessions found for key.");
             return;
         }
 
         // At this point we've identified the session that has sent us this file descriptor.
         // Now, we'll create a temporary file pointing to the profiling output for that session.
         // If that file looks good, we'll copy it to the app's local file descriptor.
-        File tempResultFile = new File(TEMP_TRACE_PATH
-                + (session.getProfilingType() == ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE
-                ? session.getRedactedFileName() : session.getFileName()));
+        File tempResultFile = new File(sTempTracePath + getResultFileName(session));
         FileInputStream tempPerfettoFileInStream = null;
         FileOutputStream appFileOutStream = null;
 
@@ -1317,11 +1750,18 @@ public class ProfilingService extends IProfilingService.Stub {
             if (!tempResultFile.exists() || tempResultFile.length() == 0L) {
                 // The profiling process output file does not exist or is empty, nothing to copy.
                 if (DEBUG) {
-                    Log.d(TAG, "Temporary profiling output file is missing or empty, nothing to"
-                            + " copy.");
+                    Log.d(
+                            TAG,
+                            "Temporary profiling output file is missing or empty, nothing to"
+                                    + " copy.");
                 }
-                finishReceiveFileDescriptor(session, fileDescriptor, tempPerfettoFileInStream,
-                        appFileOutStream, false);
+                finishReceiveFileDescriptor(
+                        session,
+                        fileDescriptor,
+                        tempPerfettoFileInStream,
+                        appFileOutStream,
+                        false,
+                        "Profiling output missing or empty.");
                 return;
             }
         } catch (SecurityException e) {
@@ -1330,8 +1770,13 @@ public class ProfilingService extends IProfilingService.Stub {
             if (DEBUG) {
                 Log.d(TAG, "Exception checking if temporary file exists and is non-empty", e);
             }
-            finishReceiveFileDescriptor(session, fileDescriptor, tempPerfettoFileInStream,
-                    appFileOutStream, false);
+            finishReceiveFileDescriptor(
+                    session,
+                    fileDescriptor,
+                    tempPerfettoFileInStream,
+                    appFileOutStream,
+                    false,
+                    "Exception accessing temporary profiling output file.");
             return;
         }
 
@@ -1341,8 +1786,13 @@ public class ProfilingService extends IProfilingService.Stub {
         } catch (IOException e) {
             // IO Exception opening temp perfetto file. No result.
             if (DEBUG) Log.d(TAG, "Exception opening temp perfetto file.", e);
-            finishReceiveFileDescriptor(session, fileDescriptor, tempPerfettoFileInStream,
-                    appFileOutStream, false);
+            finishReceiveFileDescriptor(
+                    session,
+                    fileDescriptor,
+                    tempPerfettoFileInStream,
+                    appFileOutStream,
+                    false,
+                    "Exception opening temporary profiling output file.");
             return;
         }
 
@@ -1353,8 +1803,13 @@ public class ProfilingService extends IProfilingService.Stub {
         }
 
         if (appFileOutStream == null) {
-            finishReceiveFileDescriptor(session, fileDescriptor, tempPerfettoFileInStream,
-                    appFileOutStream, false);
+            finishReceiveFileDescriptor(
+                    session,
+                    fileDescriptor,
+                    tempPerfettoFileInStream,
+                    appFileOutStream,
+                    false,
+                    "Failed to open temporary profiling output file stream.");
             return;
         }
 
@@ -1365,18 +1820,27 @@ public class ProfilingService extends IProfilingService.Stub {
             // Exception writing to local app file. Attempt to delete the bad copy.
             deleteBadCopiedFile(session);
             if (DEBUG) Log.d(TAG, "Exception writing to local app file.", e);
-            finishReceiveFileDescriptor(session, fileDescriptor, tempPerfettoFileInStream,
-                    appFileOutStream, false);
+            finishReceiveFileDescriptor(
+                    session,
+                    fileDescriptor,
+                    tempPerfettoFileInStream,
+                    appFileOutStream,
+                    false,
+                    "Exception writing to local app file.");
             return;
         }
 
-        finishReceiveFileDescriptor(session, fileDescriptor, tempPerfettoFileInStream,
-                appFileOutStream, true);
+        finishReceiveFileDescriptor(
+                session, fileDescriptor, tempPerfettoFileInStream, appFileOutStream, true, null);
     }
 
-    private void finishReceiveFileDescriptor(TracingSession session,
-            ParcelFileDescriptor fileDescriptor, FileInputStream tempPerfettoFileInStream,
-            FileOutputStream appFileOutStream, boolean succeeded) {
+    private void finishReceiveFileDescriptor(
+            TracingSession session,
+            ParcelFileDescriptor fileDescriptor,
+            FileInputStream tempPerfettoFileInStream,
+            FileOutputStream appFileOutStream,
+            boolean succeeded,
+            @Nullable String errorMessage) {
         // Cleanup.
         if (tempPerfettoFileInStream != null) {
             try {
@@ -1408,8 +1872,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 // Leave state unchanged so it can get triggered again from the queue, but update
                 // the error and trigger a callback.
                 if (DEBUG) Log.d(TAG, "Couldn't move file to app storage.");
-                session.setError(ProfilingResult.ERROR_FAILED_POST_PROCESSING,
-                        "Failed to copy result to app storage. May try again later.");
+                session.setError(ProfilingResult.ERROR_FAILED_POST_PROCESSING, errorMessage);
                 processTracingSessionResultCallback(session, false /* Do not continue */);
             }
 
@@ -1424,20 +1887,27 @@ public class ProfilingService extends IProfilingService.Stub {
      * side which callbacks need to be triggered with this result, trigger all of them and let them
      * decide whether to finish delivering it.
      *
-     * Call this method if a {@link TracingSession} already exists. If no session exists yet, call
-     * {@link #processResultCallback} directly instead.
+     * <p>Call this method if a {@link TracingSession} already exists. If no session exists yet,
+     * call {@link #processResultCallback} directly instead.
      *
-     * @param session           The session for which to callback and potentially advance.
+     * @param session The session for which to callback and potentially advance.
      * @param continueAdvancing Whether to continue advancing or stop after attempting the callback.
      */
     @VisibleForTesting
-    public void processTracingSessionResultCallback(TracingSession session,
-            boolean continueAdvancing) {
-        boolean succeeded = processResultCallback(session.getUid(), session.getKeyMostSigBits(),
-                session.getKeyLeastSigBits(), session.getErrorStatus(),
-                session.getDestinationFileName(OUTPUT_FILE_RELATIVE_PATH),
-                session.getTag(), session.getErrorMessage(), session.getTriggerType(),
-                session.getProfilingType());
+    public void processTracingSessionResultCallback(
+            TracingSession session, boolean continueAdvancing) {
+        boolean succeeded =
+                processResultCallback(
+                        session.getUid(),
+                        session.getKeyMostSigBits(),
+                        session.getKeyLeastSigBits(),
+                        session.getErrorStatus(),
+                        session.getDestinationFileName(OUTPUT_FILE_RELATIVE_PATH),
+                        session.getTag(),
+                        session.getErrorMessage(),
+                        session.getTriggerType(),
+                        session.getProfilingType(),
+                        session.getProfilingRequestTimeMs());
 
         if (continueAdvancing && succeeded) {
             advanceTracingSession(session, TracingState.NOTIFIED_REQUESTER);
@@ -1450,14 +1920,22 @@ public class ProfilingService extends IProfilingService.Stub {
      * side which callbacks need to be triggered with this result, trigger all of them and let them
      * decide whether to finish delivering it.
      *
-     * Call this directly only if no {@link TracingSession} exists yet. If a session already exists,
-     * call {@link #processTracingSessionResultCallback} instead.
+     * <p>Call this directly only if no {@link TracingSession} exists yet. If a session already
+     * exists, call {@link #processTracingSessionResultCallback} instead.
      *
      * @return whether at least one callback was successfully sent to the app.
      */
-    private boolean processResultCallback(int uid, long keyMostSigBits, long keyLeastSigBits,
-            int status, @Nullable String fileResultPathAndName, @Nullable String tag,
-            @Nullable String error, int triggerType, int profilingType) {
+    private boolean processResultCallback(
+            int uid,
+            long keyMostSigBits,
+            long keyLeastSigBits,
+            int status,
+            @Nullable String fileResultPathAndName,
+            @Nullable String tag,
+            @Nullable String error,
+            int triggerType,
+            int profilingType,
+            long profilingRequestTimeMs) {
         List<IProfilingResultCallback> perUidCallbacks = mResultCallbacks.get(uid);
         if (perUidCallbacks == null || perUidCallbacks.isEmpty()) {
             // No callbacks, nowhere to notify with result or failure.
@@ -1469,78 +1947,93 @@ public class ProfilingService extends IProfilingService.Stub {
         for (int i = 0; i < perUidCallbacks.size(); i++) {
             try {
                 if (status == ProfilingResult.ERROR_NONE) {
-                    perUidCallbacks.get(i).sendResult(
-                            fileResultPathAndName, keyMostSigBits, keyLeastSigBits, status, tag,
-                            error, triggerType);
+                    perUidCallbacks
+                            .get(i)
+                            .sendResult(
+                                    fileResultPathAndName,
+                                    keyMostSigBits,
+                                    keyLeastSigBits,
+                                    status,
+                                    tag,
+                                    error,
+                                    triggerType);
                 } else {
-                    perUidCallbacks.get(i).sendResult(
-                            null, keyMostSigBits, keyLeastSigBits, status, tag, error, triggerType);
+                    perUidCallbacks
+                            .get(i)
+                            .sendResult(
+                                    null,
+                                    keyMostSigBits,
+                                    keyLeastSigBits,
+                                    status,
+                                    tag,
+                                    error,
+                                    triggerType);
                 }
                 // One success is all we need to know that a callback was sent to the app.
                 // This is not perfect but sufficient given we cannot verify the success of
                 // individual listeners without either a blocking binder call into the app or an
                 // extra binder call back from the app.
                 succeeded = true;
+
+                sendToAnomalyDetectorIfAnomalyTrigger(
+                        keyMostSigBits, keyLeastSigBits, uid, null, status, tag, triggerType);
             } catch (RemoteException e) {
                 // Failed to send result. Ignore.
                 if (DEBUG) Log.d(TAG, "Exception processing result callback", e);
             }
         }
 
-        LoggingHelper.logProfilingResultCallbackSent(uid, profilingType, triggerType, status);
+        LoggingHelper.logProfilingResultCallbackSent(
+                uid, profilingType, triggerType, status, profilingRequestTimeMs);
 
         return succeeded;
     }
 
-    private void startProfiling(final TracingSession session)
-            throws RuntimeException {
+    private void startProfiling(final TracingSession session) throws RuntimeException {
         // Parse config and post processing delay out of request first, if we can't get these
         // we can't start the trace.
         int postProcessingInitialDelayMs;
         byte[] config;
         String suffix;
-        String tag;
         try {
             postProcessingInitialDelayMs = session.getPostProcessingScheduleDelayMs();
             config = session.getConfigBytes();
             suffix = getFileSuffixForRequest(session.getProfilingType());
-
-            // Create a version of tag that is non null, containing only valid filename chars,
-            // and shortened to class defined max size.
-            tag = session.getTag() == null
-                    ? "" : removeInvalidFilenameChars(session.getTag());
-            if (tag.length() > TAG_MAX_CHARS_FOR_FILENAME) {
-                tag = tag.substring(0, TAG_MAX_CHARS_FOR_FILENAME);
-            }
         } catch (IllegalArgumentException e) {
             // Request couldn't be processed. This shouldn't happen.
             if (DEBUG) Log.d(TAG, "Request couldn't be processed", e);
+
+            performTriggerCallback(session, LoggingHelper.TRIGGER_CALLBACK_STATUS_INVALID_REQUEST);
+
             session.setError(ProfilingResult.ERROR_FAILED_INVALID_REQUEST, e.getMessage());
 
-            LoggingHelper.logProfilingRequest(session.getUid(), session.getProfilingType(),
-                    session.getParams(), LoggingHelper.REQUEST_RESULT_INVALID);
+            LoggingHelper.logProfilingRequest(
+                    session.getUid(),
+                    session.getProfilingType(),
+                    session.getParams(),
+                    LoggingHelper.REQUEST_RESULT_INVALID,
+                    getRateLimiter().isRateLimiterDisabled());
             // Don't bother adding the session to the queue as there is no real value in trying to
             // deliver this error callback again later in the case that the app no longer has a
             // registered listener.
             advanceTracingSession(session, TracingState.ERROR_OCCURRED);
             return;
-
         }
 
-        String baseFileName = OUTPUT_FILE_PREFIX
-                + (tag.isEmpty() ? "" : OUTPUT_FILE_SECTION_SEPARATOR + tag)
-                + OUTPUT_FILE_SECTION_SEPARATOR + getFormattedDate();
+        String baseFileName =
+                generateBaseFileName(session.getTriggerType(), session.getTag(), session.getUid());
 
-        // Only trace files will go through the redaction process, set the name here for the file
-        // that will be created later when results are processed.
-        if (session.getProfilingType() == ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE) {
-            session.setRedactedFileName(baseFileName + OUTPUT_FILE_TRACE_SUFFIX);
+        if (needsRedaction(session)) {
+            // For files which will go through the redaction process, set the name here for the file
+            // that will be created later when results are processed.
+            session.setRedactedFileName(
+                    baseFileName + getRedactedFileSuffixForRequest(session.getProfilingType()));
         }
 
         session.setFileName(baseFileName + suffix);
 
-        Process activeProfiling = startProfilingProcess(config,
-                TEMP_TRACE_PATH + session.getFileName());
+        Process activeProfiling =
+                startProfilingProcess(config, sTempTracePath + session.getFileName());
 
         if (activeProfiling != null) {
             // Profiling is running, save the session.
@@ -1548,13 +2041,27 @@ public class ProfilingService extends IProfilingService.Stub {
             session.setProfilingStartTimeMs(System.currentTimeMillis());
             mActiveTracingSessions.put(session.getKey(), session);
 
-            LoggingHelper.logProfilingRequest(session.getUid(), session.getProfilingType(),
-                    session.getParams(), LoggingHelper.REQUEST_RESULT_PROFILING_STARTED);
+            LoggingHelper.logProfilingRequest(
+                    session.getUid(),
+                    session.getProfilingType(),
+                    session.getParams(),
+                    LoggingHelper.REQUEST_RESULT_PROFILING_STARTED,
+                    getRateLimiter().isRateLimiterDisabled());
         } else {
+            if (DEBUG) {
+                Log.d(TAG, "Failed to start profiling.");
+            }
+
+            performTriggerCallback(session, LoggingHelper.TRIGGER_CALLBACK_STATUS_PERFETTO_ERROR);
+
             session.setError(ProfilingResult.ERROR_FAILED_EXECUTING, "Trace couldn't be started");
 
-            LoggingHelper.logProfilingRequest(session.getUid(), session.getProfilingType(),
-                    session.getParams(), LoggingHelper.REQUEST_RESULT_ERROR);
+            LoggingHelper.logProfilingRequest(
+                    session.getUid(),
+                    session.getProfilingType(),
+                    session.getParams(),
+                    LoggingHelper.REQUEST_RESULT_ERROR,
+                    getRateLimiter().isRateLimiterDisabled());
 
             // Don't bother adding the session to the queue as there is no real value in trying to
             // deliver this error callback again later in the case that the app no longer has a
@@ -1564,13 +2071,14 @@ public class ProfilingService extends IProfilingService.Stub {
         }
 
         // Create post process runnable, store it, and schedule it.
-        session.setProcessResultRunnable(new Runnable() {
-            @Override
-            public void run() {
-                // Check if the profiling process is complete or reschedule the check.
-                checkProfilingCompleteRescheduleIfNeeded(session);
-            }
-        });
+        session.setProcessResultRunnable(
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        // Check if the profiling process is complete or reschedule the check.
+                        checkProfilingCompleteRescheduleIfNeeded(session);
+                    }
+                });
         getHandler().postDelayed(session.getProcessResultRunnable(), postProcessingInitialDelayMs);
 
         advanceTracingSession(session, TracingState.PROFILING_STARTED);
@@ -1579,8 +2087,8 @@ public class ProfilingService extends IProfilingService.Stub {
     /**
      * Start a trace to be used for system triggered profiling.
      *
-     * This should not be called while a system triggered trace is already running. If it is called
-     * with a system triggered trace in progress, this request will be dropped.
+     * <p>This should not be called while a system triggered trace is already running. If it is
+     * called with a system triggered trace in progress, this request will be dropped.
      */
     @VisibleForTesting
     public void startSystemTriggeredTrace() {
@@ -1608,35 +2116,55 @@ public class ProfilingService extends IProfilingService.Stub {
                 // Only 1 system triggered trace should be running at a time. If one is already
                 // running then this should not be called, return.
                 if (DEBUG) {
-                    Log.d(TAG, "System triggered trace not started due to a system triggered trace "
-                            + "already in progress.");
+                    Log.d(
+                            TAG,
+                            "System triggered trace not started due to a system triggered trace "
+                                    + "already in progress.");
                 }
                 LoggingHelper.logProfilingBackgroundTraceState(
                         LoggingHelper.BACKGROUND_TRACE_STATE_NOT_STARTED_ALREADY_RUNNING);
                 return;
             }
 
-            String[] packageNames = getActiveTriggerPackageNames();
-            if (packageNames.length == 0) {
-                // No apps have registered interest in system triggered profiling, so don't bother
-                // to start a trace for it.
+            BackgroundTraceEligibility backgroundTraceEligibility =
+                    getBackgroundTraceEligibility(true);
+
+            if (backgroundTraceEligibility.mPackageNames.length == 0) {
+                // No apps have registered interest in system triggered profiling and no debug
+                // package is set, so don't bother to start a trace for it.
                 if (DEBUG) {
-                    Log.d(TAG, "System triggered trace not started due to no apps registering "
-                            + "interest");
+                    Log.d(
+                            TAG,
+                            "System triggered trace not started due to no apps registering "
+                                    + "interest");
                 }
                 LoggingHelper.logProfilingBackgroundTraceState(
                         LoggingHelper.BACKGROUND_TRACE_STATE_NOT_STARTED_NO_TRIGGERS_REGISTERED);
                 return;
             }
 
-            String uniqueSessionName = SYSTEM_TRIGGERED_SESSION_NAME_PREFIX
-                    + System.currentTimeMillis();
+            if (!backgroundTraceEligibility.mAnyAppHasQuota) {
+                if (DEBUG) {
+                    Log.d(TAG, "System triggered trace not started due to no apps having quota.");
+                }
+                LoggingHelper.logProfilingBackgroundTraceState(
+                        LoggingHelper.BACKGROUND_TRACE_STATE_NOT_STARTED_NO_RATE_LIMITING_QUOTA);
+                return;
+            }
 
-            byte[] config = Configs.generateSystemTriggeredTraceConfig(uniqueSessionName,
-                    packageNames,
-                    mDebugPackageName != null);
-            String outputFile = TEMP_TRACE_PATH + SYSTEM_TRIGGERED_SESSION_NAME_PREFIX
-                    + OUTPUT_FILE_IN_PROGRESS + OUTPUT_FILE_UNREDACTED_TRACE_SUFFIX;
+            String uniqueSessionName =
+                    SYSTEM_TRIGGERED_SESSION_NAME_PREFIX + System.currentTimeMillis();
+
+            byte[] config =
+                    Configs.generateSystemTriggeredTraceConfig(
+                            uniqueSessionName,
+                            backgroundTraceEligibility.mPackageNames,
+                            mDebugPackageName != null);
+            String outputFile =
+                    sTempTracePath
+                            + SYSTEM_TRIGGERED_SESSION_NAME_PREFIX
+                            + OUTPUT_FILE_IN_PROGRESS
+                            + OUTPUT_FILE_UNREDACTED_TRACE_SUFFIX;
 
             Process activeTrace = startProfilingProcess(config, outputFile);
 
@@ -1656,10 +2184,14 @@ public class ProfilingService extends IProfilingService.Stub {
      * @return the started process if it started successfully, or null if it failed to start.
      */
     @Nullable
-    private Process startProfilingProcess(byte[] config, String outputFile) {
+    @VisibleForTesting
+    public Process startProfilingProcess(byte[] config, String outputFile) {
         try {
-            ProcessBuilder processBuilder = new ProcessBuilder("/system/bin/perfetto", "-o",
-                    outputFile, "-c", "-");
+            if (DEBUG) {
+                Log.d(TAG, "Starting perfetto process profile output file=" + outputFile);
+            }
+            ProcessBuilder processBuilder =
+                    new ProcessBuilder("/system/bin/perfetto", "-o", outputFile, "-c", "-");
             Process activeProfiling = processBuilder.start();
             activeProfiling.getOutputStream().write(config);
             activeProfiling.getOutputStream().close();
@@ -1672,152 +2204,554 @@ public class ProfilingService extends IProfilingService.Stub {
     }
 
     /**
-     * Process a trigger for a uid + package name + trigger combination. This is done by verifying
-     * that a trace is active, the app has registered interest in this combo, and that both system
-     * and app provided rate limiting allow for it. If confirmed, it will proceed to clone the
-     * active profiling and continue processing the result.
+     * Process a trigger for a uid + package name + trigger combination. The bahavior diverges into
+     * one of two paths based on trigger type:
      *
-     * Cloning will fork the running trace, stop the new forked trace, and output the result to a
-     * separate file. This leaves the original trace running.
+     * <p>System Trace type trigger: Verifies that a trace is active, the app has registered
+     * interest in this combo, and that both system and app provided rate limiting allow for it. If
+     * confirmed, it will proceed to clone the active profiling and continue processing the result.
+     *
+     * <p>Non System Trace type trigger: Verifies that the app has registered interest in this
+     * combo, and that both system and app provided rate limiting allow for it. If confirmed, it
+     * will proceed to start a new profiling session and continue processing the result.
      */
-    public void processTrigger(int uid, @NonNull String packageName, int triggerType,
-            @Nullable String tag) {
+    public void processTrigger(
+            int uid,
+            @NonNull String packageName,
+            int triggerType,
+            @Nullable String tag,
+            @Nullable IProfilingTriggerCallback callback) {
+        if (callback != null) {
+            LoggingHelper.logProfilingTriggerCallbackStatus(
+                    uid, triggerType, LoggingHelper.TRIGGER_CALLBACK_STATUS_RECEIVED);
+        }
+
         if (!Flags.systemTriggeredProfilingNew()) {
             // Flag disabled.
+            performTriggerCallback(
+                    uid,
+                    triggerType,
+                    LoggingHelper.TRIGGER_CALLBACK_STATUS_FEATURE_DISABLED,
+                    callback);
             return;
         }
 
-        if (triggerType == ProfilingTrigger.TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE) {
-            // If this trigger is for an app requesting the running background trace then enforce
-            // that the caller and the package match.
+        if ((Flags.profiling25q4()
+                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE)
+                || (Flags.profilingTriggerOom()
+                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_OOM)) {
+            // Triggers of these types are expected to come from the process that the trigger
+            // relates to, so enforce that caller matches package name.
             enforceCallerMatchesPackageName(packageName);
+        } else if (mDebugPackageName == null || !packageName.equals(mDebugPackageName)) {
+            // Any remaining triggers are expected to come from the system process. If a debug
+            // package is set and equals to the package being supplied, then this is for test/debug
+            // and we do not need to validate the system caller. Otherwise, enforce that the caller
+            // is system.
+            enforceSystemCaller();
         }
 
         // Don't block the calling thread.
-        getHandler().post(new Runnable() {
-            @Override
-            public void run() {
-                processTriggerInternal(uid, packageName, triggerType, tag);
-            }
-        });
+        getHandler()
+                .post(
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                processTriggerInternal(
+                                        uid, packageName, triggerType, tag, callback);
+                            }
+                        });
+    }
+
+    /**
+     * Stops all profiling sessions that matches the provided uid, package name, and trigger type.
+     */
+    public void stopActiveProfiling(int uid, @NonNull String packageName, int triggerType) {
+        enforceSystemCaller();
+
+        // StopActiveProfiling works with specific trigger types only.
+        if (triggerType != ProfilingTrigger.TRIGGER_TYPE_COLD_START) {
+            return;
+        }
+
+        // Don't block the calling thread.
+        getHandler()
+                .post(
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                for (int i = 0; i < mActiveTracingSessions.size(); i++) {
+                                    TracingSession session = mActiveTracingSessions.valueAt(i);
+                                    if (session.getUid() == uid
+                                            && session.getPackageName().equals(packageName)
+                                            && session.getTriggerType() == triggerType) {
+                                        stopProfiling(
+                                                session,
+                                                LoggingHelper
+                                                        .PROFILING_STOPPED_REASON_SYSTEM_REQUESTED);
+                                    }
+                                }
+                            }
+                        });
+    }
+
+    /** Returns the correct profiling type for each trigger. */
+    private int getProfilingTypeForTrigger(int triggerType) {
+        if (triggerType == ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN
+                || triggerType == ProfilingTrigger.TRIGGER_TYPE_ANR
+                || triggerType == ProfilingTrigger.TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE
+                || (Flags.profiling25q4()
+                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_FORCE_STOP)
+                || (Flags.profilingTriggerKillRecents()
+                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_RECENTS)
+                || (Flags.profiling25q4()
+                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_TASK_MANAGER)
+                || (Flags.profilingTriggerKillExcessiveCpuUsage()
+                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE)
+                || (Flags.profilingTriggerColdStart()
+                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_COLD_START)) {
+            return ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE;
+        }
+
+        if ((Flags.profilingTriggerOom() && triggerType == ProfilingTrigger.TRIGGER_TYPE_OOM)
+                || (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()
+                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_ANOMALY)) {
+            // Anomaly trigger types are sent from anomaly detector service and include an
+            // associated profiling type, therefore they would not trigger this logic. The only
+            // exception to this rule is the memory runtime limit anomaly, which is sent directly to
+            // ProfilingService via {@link #processTrigger}. The anomaly type if reaching this logic
+            // must therefore be memory runtime limit, so return a java heap dump.
+            return ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP;
+        }
+
+        return -1;
     }
 
     /**
      * Internal call to process trigger, not to be called on the thread that passed the trigger in.
      */
     @VisibleForTesting
-    public void processTriggerInternal(int uid, @NonNull String packageName, int triggerType,
-            @Nullable String tag) {
-        synchronized (mLock) {
-            if (mSystemTriggeredTraceProcess == null || !mSystemTriggeredTraceProcess.isAlive()) {
-                // There is no active system triggered trace so there's nothing to clone, null out
-                // the session name just in case and return. This is an expected state as the
-                // background trace does not run all the time.
-                mSystemTriggeredTraceUniqueSessionName = null;
+    public void processTriggerInternal(
+            int uid,
+            @NonNull String packageName,
+            int triggerType,
+            @Nullable String tag,
+            @Nullable IProfilingTriggerCallback callback) {
+        try {
+            Trace.beginSection("profiling-processTriggerInternal");
+            int profilingType = getProfilingTypeForTrigger(triggerType);
 
-                if (DEBUG) {
-                    Log.d(TAG, "Requested clone system triggered trace but no trace active.");
-                }
+            if (profilingType == -1) {
+                // Something is wrong. Log an error and quit.
+                performTriggerCallback(
+                        uid,
+                        triggerType,
+                        LoggingHelper.TRIGGER_CALLBACK_STATUS_INVALID_REQUEST,
+                        callback);
 
-                LoggingHelper.logProfilingTriggerSent(uid, triggerType,
-                        LoggingHelper.TRIGGER_STATUS_NOT_RUNNING);
+                Log.e(
+                        TAG,
+                        String.format(
+                                "Attempting to process an unsupported trigger type %d for package"
+                                        + " %s.",
+                                triggerType, packageName));
+
+                LoggingHelper.logProfilingTriggerSent(
+                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
+
                 return;
             }
 
+            long keyMostSigBits = 0L;
+            long keyLeastSigBits = 0L;
+            if (Flags.notifyResultDelivered()) {
+                // Generate a random key for this trigger so that we can uniquely identify the
+                // session later.
+                UUID key = UUID.randomUUID();
+                keyMostSigBits = key.getMostSignificantBits();
+                keyLeastSigBits = key.getLeastSignificantBits();
+            }
+
+            // If a future trigger requires starting a new trace rather than leveraging the existing
+            // one, then an additional condition will need to be added to this check.
+            if (profilingType == ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE
+                    && triggerType != ProfilingTrigger.TRIGGER_TYPE_COLD_START) {
+                processTriggerInternalRunningTrace(
+                        uid,
+                        packageName,
+                        triggerType,
+                        tag,
+                        keyMostSigBits,
+                        keyLeastSigBits,
+                        false, /* returnToAnomalyDetectorOnly */
+                        callback);
+            } else {
+                if (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()
+                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_ANOMALY) {
+                    // The only supported caller of this method with the anomaly trigger
+                    // is the memory limit anomaly case, set the tag to this so that it
+                    // can be identified as such both in this class and by the app developer.
+                    tag = ANOMALY_MEMORY_LIMIT_TAG;
+                }
+
+                processTriggerInternalNewProfiling(
+                        uid,
+                        packageName,
+                        triggerType,
+                        profilingType,
+                        tag,
+                        keyMostSigBits,
+                        keyLeastSigBits,
+                        false, /* returnToAnomalyDetectorOnly */
+                        getParamsForTriggerType(triggerType),
+                        callback);
+            }
+        } finally {
+            Trace.endSection();
+        }
+    }
+
+    /**
+     * Process trigger for cases which require starting a new profiling session. Validates the
+     * request and then progresses with profiling when appropriate.
+     */
+    @GuardedBy
+    private void processTriggerInternalNewProfiling(
+            int uid,
+            @NonNull String packageName,
+            int triggerType,
+            int profilingType,
+            @Nullable String tag,
+            long keyMostSigBits,
+            long keyLeastSigBits,
+            boolean returnToAnomalyDetectorOnly,
+            @Nullable Bundle params,
+            @Nullable IProfilingTriggerCallback callback) {
+        try {
+            Trace.beginSection("profiling-processTriggerInternalNewProfiling");
+            // All exits from this method which do not result from approving profiling
+            // should call sendToAnomalyDetectorIfAnomalyTrigger.
+            // performTriggerRegistrationCheckAndRateLimiting
+            // handles performTriggerCallback internally on failure.
+            if (!performTriggerRegistrationCheckAndRateLimiting(
+                    uid, packageName, triggerType, profilingType, tag, callback)) {
+                if (!ANOMALY_MEMORY_LIMIT_TAG.equals(tag)) {
+                    // If we fall into this case, then either rate limiting was
+                    // denied or the trigger wasn't registered for the provided
+                    // process. Since anomaly triggers except for memory limit bypass
+                    // rate limiting, this means the trigger was not registered, so
+                    // send the result with not registered error code to anomaly
+                    // detector if this is for an anomaly trigger.
+                    sendToAnomalyDetectorIfAnomalyTrigger(
+                            keyMostSigBits,
+                            keyLeastSigBits,
+                            uid,
+                            null,
+                            AnomalyRequestResult.ERROR_FAILED_TRIGGER_NOT_REGISTERED,
+                            tag,
+                            triggerType);
+                }
+                return;
+            }
+
+            // Rate limiter approved, try to start the request.
+            try {
+                TracingSession session =
+                        new TracingSession(
+                                profilingType,
+                                params,
+                                uid,
+                                packageName,
+                                tag,
+                                keyMostSigBits,
+                                keyLeastSigBits,
+                                triggerType);
+                session.setProfilingTriggerCallback(callback);
+                session.setReturnToAnomalyDetectorOnly(returnToAnomalyDetectorOnly);
+
+                if (Flags.addRateLimiterDisabledToResult()
+                        && packageName.equals(mDebugPackageName)) {
+                    session.setErrorMessage(RATE_LIMITER_DISABLED_ERROR_MESSAGE);
+                }
+                advanceTracingSession(session, TracingState.APPROVED);
+                LoggingHelper.logProfilingTriggerSent(
+                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_FULFILLED, tag);
+                return;
+            } catch (IllegalArgumentException e) {
+                // This should not happen, it should have been caught when
+                // checking rate limiter. No need to call back to app as this is
+                // a trigger and not an explicit request.
+                performTriggerCallback(
+                        uid,
+                        triggerType,
+                        LoggingHelper.TRIGGER_CALLBACK_STATUS_INVALID_REQUEST,
+                        callback);
+
+                if (DEBUG) {
+                    Log.d(
+                            TAG,
+                            "Invalid request at config generation. This should not have happened.",
+                            e);
+                }
+
+                LoggingHelper.logProfilingTriggerSent(
+                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
+
+                sendToAnomalyDetectorIfAnomalyTrigger(
+                        keyMostSigBits,
+                        keyLeastSigBits,
+                        uid,
+                        null,
+                        ProfilingResult.ERROR_FAILED_EXECUTING,
+                        tag,
+                        triggerType);
+                return;
+            } catch (RuntimeException e) {
+                // Perfetto error. Systems fault. No need to call back to app
+                // as this is a trigger and not an explicit request.
+                performTriggerCallback(
+                        uid,
+                        triggerType,
+                        LoggingHelper.TRIGGER_CALLBACK_STATUS_PERFETTO_ERROR,
+                        callback);
+
+                if (DEBUG) Log.d(TAG, "Perfetto error", e);
+
+                LoggingHelper.logProfilingTriggerSent(
+                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
+
+                sendToAnomalyDetectorIfAnomalyTrigger(
+                        keyMostSigBits,
+                        keyLeastSigBits,
+                        uid,
+                        null,
+                        ProfilingResult.ERROR_FAILED_EXECUTING,
+                        tag,
+                        triggerType);
+                return;
+            }
+        } finally {
+            Trace.endSection();
+        }
+    }
+
+    /** Process trigger for cases which leverage the background trace. */
+    private void processTriggerInternalRunningTrace(
+            int uid,
+            @NonNull String packageName,
+            int triggerType,
+            @Nullable String tag,
+            long keyMostSigBits,
+            long keyLeastSigBits,
+            boolean returnToAnomalyDetectorOnly,
+            @Nullable IProfilingTriggerCallback callback) {
+        // All exits from this method which do not result from successful profiling should call both
+        // performTriggerCallback and sendToAnomalyDetectorIfAnomalyTrigger.
+        synchronized (mLock) {
             if (mSystemTriggeredTraceUniqueSessionName == null) {
+                performTriggerCallback(
+                        uid,
+                        triggerType,
+                        LoggingHelper.TRIGGER_CALLBACK_STATUS_MISSING_NAME,
+                        callback);
+
                 // If we don't have the session name then we don't know how to clone the trace so
                 // stop it if it's still running and then return.
                 stopSystemTriggeredTraceLocked();
 
+                // There is no active system triggered trace so there's nothing to clone. Return.
                 if (DEBUG) {
-                    Log.d(TAG, "Requested clone system triggered trace but we don't have the "
-                            + "session name.");
+                    Log.d(
+                            TAG,
+                            "Requested clone system triggered trace but we don't have the "
+                                    + "session name.");
                 }
 
-                LoggingHelper.logProfilingTriggerSent(uid, triggerType,
-                        LoggingHelper.TRIGGER_STATUS_MISSING_NAME);
+                LoggingHelper.logProfilingTriggerSent(
+                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_MISSING_NAME, tag);
+
+                sendToAnomalyDetectorIfAnomalyTrigger(
+                        keyMostSigBits,
+                        keyLeastSigBits,
+                        uid,
+                        null,
+                        AnomalyRequestResult.ERROR_FAILED_BACKGROUND_TRACE_NOT_RUNNING,
+                        tag,
+                        triggerType);
+                return;
+            }
+
+            if (mSystemTriggeredTraceProcess == null || !mSystemTriggeredTraceProcess.isAlive()) {
+                performTriggerCallback(
+                        uid,
+                        triggerType,
+                        LoggingHelper.TRIGGER_CALLBACK_STATUS_NOT_RUNNING,
+                        callback);
+
+                // If we make it to this path then session name wasn't set to null but can't be used
+                // anymore as its associated trace is not running, so set to null now.
+                mSystemTriggeredTraceUniqueSessionName = null;
+
+                // There is no active system triggered trace so there's nothing to clone. Return.
+                if (DEBUG) {
+                    Log.d(TAG, "Requested clone system triggered trace but no trace active.");
+                }
+
+                LoggingHelper.logProfilingTriggerSent(
+                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_NOT_RUNNING, tag);
+
+                sendToAnomalyDetectorIfAnomalyTrigger(
+                        keyMostSigBits,
+                        keyLeastSigBits,
+                        uid,
+                        null,
+                        AnomalyRequestResult.ERROR_FAILED_BACKGROUND_TRACE_NOT_RUNNING,
+                        tag,
+                        triggerType);
+
                 return;
             }
         }
 
-        ProfilingTriggerData trigger = getTriggerDataObject(uid, packageName, triggerType);
-        if (trigger == null) {
-            // No trigger object, process isn't registered for this trigger.
-            LoggingHelper.logProfilingTriggerSent(uid, triggerType,
-                    LoggingHelper.TRIGGER_STATUS_NOT_REGISTERED);
+        if (!performTriggerRegistrationCheckAndRateLimiting(
+                uid,
+                packageName,
+                triggerType,
+                ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
+                tag,
+                callback)) {
+
+            sendToAnomalyDetectorIfAnomalyTrigger(
+                    keyMostSigBits,
+                    keyLeastSigBits,
+                    uid,
+                    null,
+                    AnomalyRequestResult.ERROR_FAILED_TRIGGER_NOT_REGISTERED,
+                    tag,
+                    triggerType);
             return;
         }
-
-        // Then check rate limiting, both app and system.
-        if (!isTriggerRateLimitingAllowed(trigger, ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE)) {
-            // Logging for this return case is done within {@link isTriggerRateLimitingAllowed}.
-            return;
-        }
-
-        // Now that it's approved by both rate limiters, update the last run value.
-        trigger.setLastTriggeredTimeMs(System.currentTimeMillis());
 
         // If we made it this far, a trace is running, the app has registered interest in this
         // trigger, and rate limiting allows for capturing the result.
 
         // Create the file names
-        String baseFileName = OUTPUT_FILE_PREFIX
-                + OUTPUT_FILE_SECTION_SEPARATOR + OUTPUT_FILE_TRIGGER
-                + OUTPUT_FILE_FIELD_SEPARATOR + triggerType
-                + OUTPUT_FILE_SECTION_SEPARATOR + getFormattedDate();
+        String baseFileName = generateBaseFileName(triggerType, tag, uid);
         String unredactedFullName = baseFileName + OUTPUT_FILE_UNREDACTED_TRACE_SUFFIX;
 
         try {
             // Try to clone the running trace.
-            Process clone = Runtime.getRuntime().exec(new String[] {
-                    "/system/bin/perfetto",
-                    "--clone-by-name",
-                    mSystemTriggeredTraceUniqueSessionName,
-                    "--out",
-                    TEMP_TRACE_PATH + unredactedFullName});
+            Process clone =
+                    Runtime.getRuntime()
+                            .exec(
+                                    new String[] {
+                                        "/system/bin/perfetto",
+                                        "--clone-by-name",
+                                        mSystemTriggeredTraceUniqueSessionName,
+                                        "--out",
+                                        sTempTracePath + unredactedFullName
+                                    });
 
             // Wait for cloned process to stop.
             if (!clone.waitFor(mPerfettoDestroyTimeoutMs, TimeUnit.MILLISECONDS)) {
                 // Cloned process did not stop, try to stop it forcibly.
                 if (DEBUG) {
-                    Log.d(TAG, "Cloned system triggered trace didn't stop on its own, trying to "
-                            + "stop it forcibly.");
+                    Log.d(
+                            TAG,
+                            "Cloned system triggered trace didn't stop on its own, trying to "
+                                    + "stop it forcibly.");
                 }
                 clone.destroyForcibly();
 
                 // Wait again to see if it stops now.
                 if (!clone.waitFor(mPerfettoDestroyTimeoutMs, TimeUnit.MILLISECONDS)) {
+                    performTriggerCallback(
+                            uid,
+                            triggerType,
+                            LoggingHelper.TRIGGER_CALLBACK_STATUS_TIMEOUT,
+                            callback);
+
                     // Nothing more to do, result won't be ready so return.
                     if (DEBUG) Log.d(TAG, "Cloned system triggered trace timed out.");
-                    LoggingHelper.logProfilingTriggerSent(uid, triggerType,
-                            LoggingHelper.TRIGGER_STATUS_ERROR);
+                    LoggingHelper.logProfilingTriggerSent(
+                            uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
+
+                    sendToAnomalyDetectorIfAnomalyTrigger(
+                            keyMostSigBits,
+                            keyLeastSigBits,
+                            uid,
+                            null,
+                            ProfilingResult.ERROR_FAILED_EXECUTING,
+                            tag,
+                            triggerType);
+
+                    // Check whether any remaining apps have quota and if not stop the background
+                    // trace.
+                    checkAndEndSystemTriggeredTraceIfNoEligibleApps();
                     return;
                 }
             }
         } catch (IOException | InterruptedException e) {
+            performTriggerCallback(
+                    uid,
+                    triggerType,
+                    LoggingHelper.TRIGGER_CALLBACK_STATUS_ERROR_UNKNOWN,
+                    callback);
+
             // Failed. There's nothing to clean up as we haven't created a session for this clone
             // yet so just fail quietly. The result for this trigger instance combo will be lost.
             if (DEBUG) Log.d(TAG, "Failed to clone running system triggered trace.", e);
-            LoggingHelper.logProfilingTriggerSent(uid, triggerType,
-                    LoggingHelper.TRIGGER_STATUS_ERROR);
+            LoggingHelper.logProfilingTriggerSent(
+                    uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
+
+            sendToAnomalyDetectorIfAnomalyTrigger(
+                    keyMostSigBits,
+                    keyLeastSigBits,
+                    uid,
+                    null,
+                    ProfilingResult.ERROR_FAILED_EXECUTING,
+                    tag,
+                    triggerType);
+
+            // Check whether any remaining apps have quota and if not stop the background trace.
+            checkAndEndSystemTriggeredTraceIfNoEligibleApps();
             return;
         }
 
-        LoggingHelper.logProfilingTriggerSent(uid, triggerType,
-                LoggingHelper.TRIGGER_STATUS_FULFILLED);
+        performTriggerCallback(
+                uid, triggerType, LoggingHelper.TRIGGER_CALLBACK_STATUS_SUCCESS, callback);
+
+        LoggingHelper.logProfilingTriggerSent(
+                uid, triggerType, LoggingHelper.TRIGGER_STATUS_FULFILLED, tag);
 
         // If we get here the clone was successful. Create a new TracingSession to track this and
         // continue moving it along the processing process.
-        TracingSession session = new TracingSession(
-                ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, uid, packageName, triggerType, tag);
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
+                        null,
+                        uid,
+                        packageName,
+                        tag,
+                        keyMostSigBits,
+                        keyLeastSigBits,
+                        triggerType);
         session.setRedactedFileName(baseFileName + OUTPUT_FILE_TRACE_SUFFIX);
         session.setFileName(unredactedFullName);
         session.setProfilingStartTimeMs(System.currentTimeMillis());
+        session.setReturnToAnomalyDetectorOnly(returnToAnomalyDetectorOnly);
         if (Flags.addRateLimiterDisabledToResult()
-                && packageName.equals(mDebugPackageName)) {
+                && packageName.equals(mDebugPackageName)
+                && !ProfilingTrigger.isAnomalyTriggerType(triggerType)) {
+            // Don't add for anomaly type triggers because anomaly does not respect rate limiting,
+            // so whether rate limiting was disabled has no impact on anomaly sessions.
             session.setErrorMessage(RATE_LIMITER_DISABLED_ERROR_MESSAGE);
         }
         moveSessionToQueue(session, true);
+
+        // Check whether any remaining apps have quota and if not stop the background trace.
+        checkAndEndSystemTriggeredTraceIfNoEligibleApps();
+
         advanceTracingSession(session, TracingState.PROFILING_FINISHED);
 
         maybePersistToDisk();
@@ -1826,24 +2760,30 @@ public class ProfilingService extends IProfilingService.Stub {
     /**
      * Get trigger data object for a specific process/trigger combo.
      *
-     * Return object:
-     * - With type matching provided triggerType if the provided process has explicitly registered
-     *      for that trigger.
-     * - With type of TRIGGER_ALL if the provided process has registered for all triggers and has
-     *      not explicitly registered for the provided trigger type.
-     * - Null if the provied process has not registered for the specific provided triggerType nor
-     *      for all trigger types.
+     * <p>Return object:
+     *
+     * <ul>
+     *   <li>With type matching provided triggerType if the provided process has explicitly
+     *       registered for that trigger.
+     *   <li>With type of TRIGGER_ALL if the provided process has registered for all triggers and
+     *       has not explicitly registered for the provided trigger type.
+     *   <li>Null if the provided process has not registered for the specific provided triggerType
+     *       nor for all trigger types.
+     * </ul>
      */
     @Nullable
     @VisibleForTesting
-    public ProfilingTriggerData getTriggerDataObject(int uid, @NonNull String packageName,
-            int triggerType) {
+    public ProfilingTriggerData getTriggerDataObject(
+            int uid, @NonNull String packageName, int triggerType) {
         SparseArray<ProfilingTriggerData> perProcessTriggers = mAppTriggers.get(packageName, uid);
         if (perProcessTriggers == null) {
             // This uid/package hasn't registered any triggers.
             if (DEBUG) {
-                Log.d(TAG, String.format("Profiling triggered for uid %d with no registered "
-                        + "triggers", uid));
+                Log.d(
+                        TAG,
+                        String.format(
+                                "Profiling triggered for uid %d with no registered " + "triggers",
+                                uid));
             }
             return null;
         }
@@ -1858,9 +2798,12 @@ public class ProfilingService extends IProfilingService.Stub {
             if (trigger == null) {
                 // This uid hasn't registered a trigger for this type or for all types.
                 if (DEBUG) {
-                    Log.d(TAG, String.format("Profiling triggered for uid %d and trigger %d, but "
-                            + "app has not registered for this trigger type or all triggers.",
-                            uid, triggerType));
+                    Log.d(
+                            TAG,
+                            String.format(
+                                    "Profiling triggered for uid %d and trigger %d, but app has not"
+                                            + " registered for this trigger type or all triggers.",
+                                    uid, triggerType));
                 }
                 return null;
             }
@@ -1869,64 +2812,135 @@ public class ProfilingService extends IProfilingService.Stub {
         return trigger;
     }
 
-    /** Check rate limiting for a potential system triggered profiling run. */
-    private boolean isTriggerRateLimitingAllowed(ProfilingTriggerData trigger, int profilingType) {
+    /**
+     * Check trigger registration and rate limiting for a potential system triggered profiling run,
+     * and update rate limiting values if approved.
+     */
+    private boolean performTriggerRegistrationCheckAndRateLimiting(
+            int uid,
+            @NonNull String packageName,
+            int triggerType,
+            int profilingType,
+            @Nullable String tag,
+            @Nullable IProfilingTriggerCallback callback) {
+        ProfilingTriggerData trigger = getTriggerDataObject(uid, packageName, triggerType);
+        if (trigger == null) {
+            // No trigger object, process isn't registered for this trigger.
+            performTriggerCallback(
+                    uid,
+                    triggerType,
+                    LoggingHelper.TRIGGER_CALLBACK_STATUS_NOT_REGISTERED,
+                    callback);
+            LoggingHelper.logProfilingTriggerSent(
+                    uid, triggerType, LoggingHelper.TRIGGER_STATUS_NOT_REGISTERED, tag);
+            return false;
+        }
+
+        if (ProfilingTrigger.isAnomalyTriggerType(trigger.getTriggerType())) {
+            // Anomaly trigger are not rate limited, except for memory limit, which has its own rate
+            // limiter. Check whether this anomaly is rate limiter using the tag, if it is then
+            // apply the dedicated rate limiting, if not just return true to bypass rate limiting
+            // entirely.
+            if (ANOMALY_MEMORY_LIMIT_TAG.equals(tag)) {
+                if (trigger.getPackageName().equals(mDebugPackageName)) {
+                    return true;
+                }
+                if (!getRateLimiter().isRateLimiterDisabled()
+                        && getMemoryAnomalyRateLimiter().isProfilingRequestAllowed(uid)
+                                != RateLimiterBase.RATE_LIMIT_RESULT_ALLOWED) {
+                    performTriggerCallback(
+                            uid,
+                            triggerType,
+                            LoggingHelper.TRIGGER_CALLBACK_STATUS_RATE_LIMIT_SYSTEM,
+                            callback);
+                    return false;
+                }
+                return true;
+            }
+            return true;
+        }
+
         // Check app provided rate limiting.
         if (System.currentTimeMillis() - trigger.getLastTriggeredTimeMs()
                 < trigger.getRateLimitingPeriodHours() * 60L * 60L * 1000L) {
             // App provided rate limiting doesn't allow for this run, return.
+            performTriggerCallback(
+                    uid,
+                    triggerType,
+                    LoggingHelper.TRIGGER_CALLBACK_STATUS_RATE_LIMIT_APP,
+                    callback);
             if (DEBUG) {
-                Log.d(TAG, String.format("Profiling triggered for uid %d and trigger %d but blocked"
-                        + " by app provided rate limiting ", trigger.getUid(),
-                        trigger.getTriggerType()));
+                Log.d(
+                        TAG,
+                        String.format(
+                                "Profiling triggered for uid %d and trigger %d but blocked"
+                                        + " by app provided rate limiting ",
+                                trigger.getUid(), trigger.getTriggerType()));
             }
-            LoggingHelper.logProfilingTriggerSent(trigger.getUid(), trigger.getTriggerType(),
-                    LoggingHelper.TRIGGER_STATUS_RATE_LIMIT_APP);
+            LoggingHelper.logProfilingTriggerSent(
+                    trigger.getUid(),
+                    trigger.getTriggerType(),
+                    LoggingHelper.TRIGGER_STATUS_RATE_LIMIT_APP,
+                    tag);
             return false;
         }
 
         // Only perform system rate limiting if this is not the debug package.
         if (!trigger.getPackageName().equals(mDebugPackageName)) {
             // Lastly, check system rate limiting.
-            int systemRateLimiterResult = getRateLimiter().isProfilingRequestAllowed(
-                    trigger.getUid(), profilingType, true, null);
+            int systemRateLimiterResult =
+                    getRateLimiter()
+                            .isProfilingRequestAllowed(trigger.getUid(), profilingType, true, null);
             if (systemRateLimiterResult != RateLimiter.RATE_LIMIT_RESULT_ALLOWED) {
                 // Blocked by system rate limiter, return. Since this is system triggered there is
                 // no callback and therefore no need to distinguish between per app and system
                 // denials within the system rate limiter.
+                performTriggerCallback(
+                        uid,
+                        triggerType,
+                        LoggingHelper.TRIGGER_CALLBACK_STATUS_RATE_LIMIT_SYSTEM,
+                        callback);
+
                 if (DEBUG) {
-                    Log.d(TAG, String.format("Profiling triggered for uid %d and trigger %d but "
-                            + "blocked by system rate limiting ", trigger.getUid(),
-                            trigger.getTriggerType()));
+                    Log.d(
+                            TAG,
+                            String.format(
+                                    "Profiling triggered for uid %d and trigger %d but "
+                                            + "blocked by system rate limiting ",
+                                    trigger.getUid(), trigger.getTriggerType()));
                 }
 
                 int rateLimitType =
                         systemRateLimiterResult == RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS
                                 ? LoggingHelper.TRIGGER_STATUS_RATE_LIMIT_PROCESS
                                 : LoggingHelper.TRIGGER_STATUS_RATE_LIMIT_SYSTEM;
-                LoggingHelper.logProfilingTriggerSent(trigger.getUid(), trigger.getTriggerType(),
-                        rateLimitType);
+                LoggingHelper.logProfilingTriggerSent(
+                        trigger.getUid(), trigger.getTriggerType(), rateLimitType, tag);
                 return false;
             }
         }
+
+        // Now that it's approved by both rate limiters, update the last run value.
+        trigger.setLastTriggeredTimeMs(System.currentTimeMillis());
 
         return true;
     }
 
     /** Add a profiling trigger to the supporting data structure. */
     @VisibleForTesting
-    public void addTrigger(int uid, @NonNull String packageName, int triggerType,
-            int rateLimitingPeriodHours) {
-        addTrigger(new ProfilingTriggerData(uid, packageName, triggerType, rateLimitingPeriodHours),
+    public void addTrigger(
+            int uid, @NonNull String packageName, int triggerType, int rateLimitingPeriodHours) {
+        addTrigger(
+                new ProfilingTriggerData(uid, packageName, triggerType, rateLimitingPeriodHours),
                 true);
     }
 
     /**
      * Add a profiling trigger to the supporting data structure.
      *
-     * @param trigger       The trigger to add.
-     * @param maybePersist  Whether to persist to disk, if eligible based on frequency. This is
-     *                          intended to be set to false only when loading triggers from disk.
+     * @param trigger The trigger to add.
+     * @param maybePersist Whether to persist to disk, if eligible based on frequency. This is
+     *     intended to be set to false only when loading triggers from disk.
      */
     @VisibleForTesting
     public void addTrigger(ProfilingTriggerData trigger, boolean maybePersist) {
@@ -1941,8 +2955,8 @@ public class ProfilingService extends IProfilingService.Stub {
             throw new IllegalArgumentException("Trigger type is not supported");
         }
 
-        SparseArray<ProfilingTriggerData> perProcessTriggers = mAppTriggers.get(
-                trigger.getPackageName(), trigger.getUid());
+        SparseArray<ProfilingTriggerData> perProcessTriggers =
+                mAppTriggers.get(trigger.getPackageName(), trigger.getUid());
 
         if (perProcessTriggers == null) {
             perProcessTriggers = new SparseArray<ProfilingTriggerData>();
@@ -1960,40 +2974,409 @@ public class ProfilingService extends IProfilingService.Stub {
         }
     }
 
-    /** Get a list of all package names which have registered profiling triggers. */
-    private String[] getActiveTriggerPackageNames() {
-        // Since only system trace is supported for triggers, we can simply grab the key set of the
-        // backing map for the ProcessMap which will contain all the package names. Once other
-        // profiling types are supported, we'll need to filter these more intentionally to just the
-        // ones that have an associated trace trigger.
-        Set<String> packageNamesSet = mAppTriggers.getMap().keySet();
-        return packageNamesSet.toArray(new String[packageNamesSet.size()]);
+    /** Check whether a trigger is registered to the specified process. */
+    public boolean isTriggerRegistered(int uid, @NonNull String packageName, int triggerType) {
+        if (!android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()) {
+            // If flag is disabled then this method cannot be used.
+            Log.e(
+                    TAG,
+                    "Called isTriggerRegistered with flag off which is not supported.",
+                    new Throwable());
+            throw new IllegalStateException(
+                    "Called isTriggerRegistered with anomaly flag off which is not supported.");
+        }
+
+        enforceSystemCaller();
+
+        return getTriggerDataObject(uid, packageName, triggerType) != null;
     }
 
     /**
-        This method will check if the profiling subprocess is still alive. If it's still alive and
-        there is still time permitted to run, another check will be scheduled. If the process is
-        still alive but max allotted processing time has been exceeded, the profiling process will
-        be stopped and results processed and returned to client. If the profiling process is
-        complete results will be processed and returned to the client.
+     * Send an anomaly to the specified process.
+     *
+     * <p>If the trigger type is not registered for the process, the request will not be fulfilled.
+     */
+    public void sendAnomalyProfile(
+            long keyMostSigBits,
+            long keyLeastSigBits,
+            int uid,
+            @NonNull String packageName,
+            int triggerType,
+            @Nullable String tag,
+            @NonNull String resultFileName) {
+        if (!android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()) {
+            // If flag is disabled then this method cannot be used.
+            Log.e(
+                    TAG,
+                    "Called sendAnomalyProfile with flag off which is not supported.",
+                    new Throwable());
+            return;
+        }
+
+        enforceSystemCaller();
+
+        enforceAnomalyTriggerType(triggerType);
+
+        if (DEBUG) Log.d(TAG, "sendAnomalyProfile passed validation.");
+
+        // Move off the calling thread.
+        getHandler()
+                .post(
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                TracingSession session =
+                                        new TracingSession(
+                                                0, /* profilingType */
+                                                null, /* params */
+                                                uid,
+                                                packageName,
+                                                tag,
+                                                keyMostSigBits,
+                                                keyLeastSigBits,
+                                                triggerType);
+                                session.setFileName(resultFileName);
+
+                                // Since sendAnomalyProfile is used for results that have already
+                                // been collected, we need to set the profiling start time here
+                                // as it bypasses startProfiling where it is typically set.
+                                // Without a start time, the session may be immediately cleaned
+                                // up as expired.
+                                session.setProfilingStartTimeMs(System.currentTimeMillis());
+
+                                moveSessionToQueue(session, true);
+                                advanceTracingSession(session, TracingState.PROFILING_FINISHED);
+                            }
+                        });
+    }
+
+    /**
+     * Collect profiling for an anomaly, and return with the output file location.
+     *
+     * <p>If the trigger type is not registered for the process, the request will not be fulfilled.
+     */
+    public void collectAnomalyProfile(
+            long keyMostSigBits,
+            long keyLeastSigBits,
+            int uid,
+            @NonNull String packageName,
+            int profilingType,
+            int triggerType,
+            boolean returnToAnomalyDetectorOnly,
+            @Nullable String tag,
+            @Nullable Bundle params) {
+        if (!android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()) {
+            // If flag is disabled then this method cannot be used.
+            Log.e(
+                    TAG,
+                    "Called collectAnomalyProfile with flag off which is not supported.",
+                    new Throwable());
+            return;
+        }
+
+        enforceSystemCaller();
+
+        enforceAnomalyTriggerType(triggerType);
+
+        if (DEBUG) Log.d(TAG, "collectAnomalyProfile passed validation.");
+
+        // Move off the calling thread.
+        getHandler()
+                .post(
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                if (profilingType
+                                        == AnomalyProfilingManager
+                                                .PROFILING_TYPE_SYSTEM_TRACE_ONGOING) {
+                                    processTriggerInternalRunningTrace(
+                                            uid,
+                                            packageName,
+                                            triggerType,
+                                            tag,
+                                            keyMostSigBits,
+                                            keyLeastSigBits,
+                                            returnToAnomalyDetectorOnly,
+                                            null);
+                                } else {
+                                    processTriggerInternalNewProfiling(
+                                            uid,
+                                            packageName,
+                                            triggerType,
+                                            profilingType,
+                                            tag,
+                                            keyMostSigBits,
+                                            keyLeastSigBits,
+                                            returnToAnomalyDetectorOnly,
+                                            params,
+                                            null);
+                                }
+                            }
+                        });
+    }
+
+    /** Register a callback for anomaly profiling. This may only be called by the system process. */
+    public void registerAnomalyCallback(IProfilingAnomalyCallback callback) {
+        if (!android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()) {
+            // If flag is disabled then this method cannot be used.
+            Log.e(
+                    TAG,
+                    "Called registerAnomalyCallback with flag off which is not supported.",
+                    new Throwable());
+            return;
+        }
+
+        enforceSystemCaller();
+
+        if (mAnomalyCallback != null) {
+            if (DEBUG) {
+                Log.e(
+                        TAG,
+                        "Registering a new instance of AnomalyProfilingManager but there is an"
+                            + " instance already registered. Previously registered instance will no"
+                            + " longer receive callbacks.",
+                        new Throwable());
+            }
+        }
+
+        mAnomalyCallback = callback;
+    }
+
+    private static final class BackgroundTraceEligibility {
+        final boolean mAnyAppHasQuota;
+        final String[] mPackageNames;
+
+        BackgroundTraceEligibility(boolean anyAppHasQuota, String[] packageNames) {
+            mAnyAppHasQuota = anyAppHasQuota;
+            mPackageNames = packageNames;
+        }
+    }
+
+    /**
+     * Get eligibility for system triggered background tracing, by determining if there are any
+     * registered profiling triggers that require a background system trace and have available rate
+     * limiting quota.
+     */
+    private BackgroundTraceEligibility getBackgroundTraceEligibility(boolean collectPackageNames) {
+        Set<String> packageNames = new ArraySet<>();
+
+        // Iterate over all packages that have registered triggers.
+        ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>> packageTriggersMap =
+                mAppTriggers.getMap();
+        boolean anyAppHasQuota = mDebugPackageName != null;
+
+        for (int i = 0; i < packageTriggersMap.size(); i++) {
+            String packageName = packageTriggersMap.keyAt(i);
+            SparseArray<SparseArray<ProfilingTriggerData>> uidTriggersMap =
+                    packageTriggersMap.valueAt(i);
+            boolean added = false;
+
+            // Iterate over all UIDs that have registered triggers for this package.
+            for (int j = 0; j < uidTriggersMap.size(); j++) {
+                int uid = uidTriggersMap.keyAt(j);
+                SparseArray<ProfilingTriggerData> triggersByType = uidTriggersMap.valueAt(j);
+
+                // Iterate over all triggers registered for this UID.
+                for (int k = 0; k < triggersByType.size(); k++) {
+                    ProfilingTriggerData triggerData = triggersByType.valueAt(k);
+                    if (ProfilingTrigger.usesBackgroundSystemTrace(triggerData.getTriggerType())) {
+                        if (collectPackageNames) {
+                            // Add the package name if we're collecting that.
+                            packageNames.add(packageName);
+                        }
+
+                        // Regardless of whether or not we collected the package name, we know that
+                        // this package + uid combination has at least one trigger that requires a
+                        // background system trace, so mark added and exit this loop of triggers.
+                        added = true;
+                        break;
+                    }
+                }
+
+                if (added) {
+                    if (anyAppHasQuota) {
+                        // If we already found an app with quota then we don't need to continue this
+                        // (middle) loop of uids so break.
+                        break;
+                    } else {
+                        // If we haven't found an app with quota yet, then check this uid's quota.
+                        // If this uid has quota then break out of the middle loop, if not continue
+                        // looking for uids associated with this package that may have quota.
+                        int systemRateLimiterResult =
+                                getRateLimiter()
+                                        .hasQuota(
+                                                uid,
+                                                ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
+                                                true,
+                                                null);
+                        if (systemRateLimiterResult == RateLimiterBase.RATE_LIMIT_RESULT_ALLOWED) {
+                            anyAppHasQuota = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (!collectPackageNames && anyAppHasQuota) {
+                // If we're not collecting package names then we can exit the outer loop at the
+                // first occurrence of a uid with quota.
+                break;
+            }
+        }
+
+        if (collectPackageNames && mDebugPackageName != null) {
+            packageNames.add(mDebugPackageName);
+        }
+
+        return new BackgroundTraceEligibility(anyAppHasQuota, packageNames.toArray(new String[0]));
+    }
+
+    private void checkAndEndSystemTriggeredTraceIfNoEligibleApps() {
+        synchronized (mLock) {
+            if (mSystemTriggeredTraceProcess == null || !mSystemTriggeredTraceProcess.isAlive()) {
+                if (DEBUG) {
+                    Log.d(
+                            TAG,
+                            "checkAndEndSystemTriggeredTraceIfNoEligibleApps: Trace process is not"
+                                    + " running, returning.");
+                }
+                return;
+            }
+
+            if (mDebugPackageName != null) {
+                if (DEBUG) {
+                    Log.d(
+                            TAG,
+                            "checkAndEndSystemTriggeredTraceIfNoEligibleApps: Debug package is set,"
+                                    + " returning.");
+                }
+                return;
+            }
+
+            BackgroundTraceEligibility backgroundTraceEligibility =
+                    getBackgroundTraceEligibility(false);
+
+            if (backgroundTraceEligibility.mAnyAppHasQuota) {
+                if (DEBUG) {
+                    Log.d(
+                            TAG,
+                            "checkAndEndSystemTriggeredTraceIfNoEligibleApps: Some app has quota,"
+                                    + " returning.");
+                }
+                return;
+            }
+
+            if (DEBUG) {
+                Log.d(
+                        TAG,
+                        "checkAndEndSystemTriggeredTraceIfNoEligibleApps: No eligible apps remain"
+                                + " for background triggers, ending trace early.");
+            }
+            stopSystemTriggeredTraceLocked();
+        }
+    }
+
+    private void enforceAnomalyTriggerType(int triggerType) {
+        if (!ProfilingTrigger.isAnomalyTriggerType(triggerType)) {
+            throw new IllegalArgumentException(
+                    "Expected anomaly trigger type but received: " + triggerType);
+        }
+    }
+
+    /** Send the session result back to anomaly detector. */
+    private void sendSessionToAnomalyDetector(TracingSession session) {
+        if (!session.isReturnToAnomalyDetectorOnly()) {
+            // This should only be called if the session is supposed to be returned to the anomaly
+            // detector.
+            Log.w(
+                    TAG,
+                    "Tried sending a profiling result to anomaly detector that is not intended for"
+                            + " it.",
+                    new Throwable());
+        }
+
+        sendToAnomalyDetectorIfAnomalyTrigger(
+                session.getKeyMostSigBits(),
+                session.getKeyLeastSigBits(),
+                session.getUid(),
+                session.getDestinationFileName(sTempTracePath),
+                session.getErrorStatus(),
+                session.getTag(),
+                session.getTriggerType());
+    }
+
+    /**
+     * Send a status to anomaly detector if the trigger type is an anomaly trigger type. This should
+     * be used on completion of a session for both success and all failure cases so that anomaly
+     * detector can track their requests to completion.
+     */
+    private void sendToAnomalyDetectorIfAnomalyTrigger(
+            long keyMostSigBits,
+            long keyLeastSigBits,
+            int uid,
+            @Nullable String fileName,
+            int errorStatus,
+            @Nullable String tag,
+            int triggerType) {
+        if (!ProfilingTrigger.isAnomalyTriggerType(triggerType)) {
+            return;
+        }
+
+        if (mAnomalyCallback == null) {
+            if (DEBUG) {
+                Log.d(
+                        TAG,
+                        "Attempting to send a status to anomaly detector but no callback has been"
+                                + " registered.");
+            }
+            return;
+        }
+
+        try {
+            mAnomalyCallback.sendResult(
+                    fileName, keyMostSigBits, keyLeastSigBits, uid, errorStatus, tag, triggerType);
+        } catch (RemoteException e) {
+            // Ignore
+        }
+    }
+
+    /**
+     * This method will check if the profiling subprocess is still alive. If it's still alive and
+     * there is still time permitted to run, another check will be scheduled. If the process is
+     * still alive but max allotted processing time has been exceeded, the profiling process will be
+     * stopped and results processed and returned to client. If the profiling process is complete
+     * results will be processed and returned to the client.
      */
     private void checkProfilingCompleteRescheduleIfNeeded(TracingSession session) {
-        long processingTimeRemaining = session.getMaxProfilingTimeAllowedMs()
-                - (System.currentTimeMillis() - session.getProfilingStartTimeMs());
+        long processingTimeRemaining =
+                session.getMaxProfilingTimeAllowedMs()
+                        - (System.currentTimeMillis() - session.getProfilingStartTimeMs());
 
-        if (session.getActiveTrace().isAlive()
-                && processingTimeRemaining >= 0) {
+        if (session.getActiveTrace().isAlive() && processingTimeRemaining >= 0) {
+            if (DEBUG) {
+                Log.d(
+                        TAG,
+                        "Profiling not yet finished. processingTimeRemaining="
+                                + processingTimeRemaining
+                                + " reschedule check in "
+                                + Math.min(mProfilingRecheckDelayMs, processingTimeRemaining));
+            }
             // still running and under max allotted processing time, reschedule the check.
-            getHandler().postDelayed(session.getProcessResultRunnable(),
-                    Math.min(mProfilingRecheckDelayMs, processingTimeRemaining));
-        } else if (session.getActiveTrace().isAlive()
-                && processingTimeRemaining < 0) {
+            getHandler()
+                    .postDelayed(
+                            session.getProcessResultRunnable(),
+                            Math.min(mProfilingRecheckDelayMs, processingTimeRemaining));
+        } else if (session.getActiveTrace().isAlive() && processingTimeRemaining < 0) {
             // still running but exceeded max allotted processing time, stop profiling and deliver
             // what results are available.
+            performTriggerCallback(session, LoggingHelper.TRIGGER_CALLBACK_STATUS_TIMEOUT);
             stopProfiling(session.getKey(), LoggingHelper.PROFILING_STOPPED_REASON_TIMED_OUT);
         } else {
             // complete, process results and deliver.
-            LoggingHelper.logProfilingStopped(session.getUid(), session.getProfilingType(),
+            performTriggerCallback(session, LoggingHelper.TRIGGER_CALLBACK_STATUS_SUCCESS);
+            LoggingHelper.logProfilingStopped(
+                    session.getUid(),
+                    session.getProfilingType(),
                     session.getTriggerType(),
                     LoggingHelper.PROFILING_STOPPED_REASON_TIMED_OUT);
             session.setProcessResultRunnable(null);
@@ -2022,11 +3405,20 @@ public class ProfilingService extends IProfilingService.Stub {
     /** Stop active profiling for the given session key. */
     private void stopProfiling(String key, int loggingReason) {
         TracingSession session = mActiveTracingSessions.get(key);
+        if (DEBUG) {
+            Log.d(
+                    TAG,
+                    "stopProfiling for session="
+                            + session.getFileName()
+                            + " loggingReason="
+                            + loggingReason);
+        }
         stopProfiling(session, loggingReason);
     }
 
     /** Stop active profiling for the given session. */
-    private void stopProfiling(TracingSession session, int loggingReason) {
+    @VisibleForTesting
+    public void stopProfiling(TracingSession session, int loggingReason) {
         if (session == null || session.getActiveTrace() == null) {
             if (DEBUG) Log.d(TAG, "No active trace, nothing to stop.");
             return;
@@ -2034,7 +3426,8 @@ public class ProfilingService extends IProfilingService.Stub {
 
         if (session.getProcessResultRunnable() == null) {
             if (DEBUG) {
-                Log.d(TAG,
+                Log.d(
+                        TAG,
                         "No runnable, it either stopped already or is in the process of stopping.");
             }
             return;
@@ -2047,18 +3440,24 @@ public class ProfilingService extends IProfilingService.Stub {
         // End the tracing session.
         session.getActiveTrace().destroyForcibly();
         try {
-            if (!session.getActiveTrace().waitFor(mPerfettoDestroyTimeoutMs,
-                    TimeUnit.MILLISECONDS)) {
+            if (!session.getActiveTrace()
+                    .waitFor(mPerfettoDestroyTimeoutMs, TimeUnit.MILLISECONDS)) {
                 if (DEBUG) Log.d(TAG, "Stopping of running trace process timed out.");
                 return;
+            }
+            if (DEBUG) {
+                Log.d(TAG, "Stopped running trace process.");
             }
         } catch (InterruptedException e) {
             if (DEBUG) Log.d(TAG, "Stopping of running trace error occurred.", e);
             return;
         }
 
-        LoggingHelper.logProfilingStopped(session.getUid(), session.getProfilingType(),
-                session.getTriggerType(), loggingReason);
+        LoggingHelper.logProfilingStopped(
+                session.getUid(),
+                session.getProfilingType(),
+                session.getTriggerType(),
+                loggingReason);
 
         // If we made it here the result is ready, now run the post processing runnable.
         getHandler().post(session.getProcessResultRunnable());
@@ -2076,9 +3475,9 @@ public class ProfilingService extends IProfilingService.Stub {
 
     /**
      * Cleanup the data structure of active sessions. Non active sessions are never expected to be
-     * present in {@link mActiveTracingSessions} as they would be moved to
-     * {@link mQueuedTracingResults} when profiling completes. If a session is present but not
-     * running, remove it. If a session has a not alive process, try to stop it.
+     * present in {@link mActiveTracingSessions} as they would be moved to {@link
+     * mQueuedTracingResults} when profiling completes. If a session is present but not running,
+     * remove it. If a session has a not alive process, try to stop it.
      */
     public void cleanupActiveTracingSessions() throws RuntimeException {
         // Create a temporary list to store the keys of sessions to be stopped.
@@ -2105,8 +3504,7 @@ public class ProfilingService extends IProfilingService.Stub {
         // sessions should be moved to queue if they reach this state.
         if (!sessionsToStop.isEmpty()) {
             for (int i = 0; i < sessionsToStop.size(); i++) {
-                stopProfiling(sessionsToStop.get(i),
-                        LoggingHelper.PROFILING_STOPPED_REASON_ERROR);
+                stopProfiling(sessionsToStop.get(i), LoggingHelper.PROFILING_STOPPED_REASON_ERROR);
             }
         }
     }
@@ -2130,9 +3528,9 @@ public class ProfilingService extends IProfilingService.Stub {
     }
 
     /**
-     * Begin moving result to storage by validating and then sending a request to
-     * {@link ProfilingManager} for a file to write to. File will be returned as a
-     * {@link ParcelFileDescriptor} via {@link sendFileDescriptor}.
+     * Begin moving result to storage by validating and then sending a request to {@link
+     * ProfilingManager} for a file to write to. File will be returned as a {@link
+     * ParcelFileDescriptor} via {@link sendFileDescriptor}.
      */
     @VisibleForTesting
     public void beginMoveFileToAppStorage(TracingSession session) {
@@ -2140,8 +3538,10 @@ public class ProfilingService extends IProfilingService.Stub {
             // This should not have happened, if the session has a state of error or later then why
             // are we trying to continue processing it? Remove from all data stores just in case.
             if (DEBUG) {
-                Log.d(TAG, "Attempted beginMoveFileToAppStorage on a session with status error"
-                        + " or an invalid status.");
+                Log.d(
+                        TAG,
+                        "Attempted beginMoveFileToAppStorage on a session with status error"
+                                + " or an invalid status.");
             }
             mActiveTracingSessions.remove(session.getKey());
             cleanupTracingSession(session);
@@ -2152,26 +3552,20 @@ public class ProfilingService extends IProfilingService.Stub {
         if (perUidCallbacks == null || perUidCallbacks.isEmpty()) {
             // No callback so no way to obtain a file to populate with result.
             if (DEBUG) Log.d(TAG, "No callback to ProfilingManager, callback dropped.");
-            // TODO: b/333456916 run a cleanup of old results based on a max size and time.
             return;
         }
 
         requestFileForResult(perUidCallbacks, session);
     }
 
-    /**
-     * Delete a file which failed to copy via ProfilingManager.
-     */
+    /** Delete a file which failed to copy via ProfilingManager. */
     private void deleteBadCopiedFile(TracingSession session) {
         List<IProfilingResultCallback> perUidCallbacks = mResultCallbacks.get(session.getUid());
         for (int i = 0; i < perUidCallbacks.size(); i++) {
             try {
-                String fileName =
-                        session.getProfilingType() == ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE
-                        ? session.getRedactedFileName() : session.getFileName();
                 IProfilingResultCallback callback = perUidCallbacks.get(i);
                 if (callback.asBinder().isBinderAlive()) {
-                    callback.deleteFile(OUTPUT_FILE_RELATIVE_PATH + fileName);
+                    callback.deleteFile(OUTPUT_FILE_RELATIVE_PATH + getResultFileName(session));
                     // Only need one delete call, return.
                     return;
                 }
@@ -2186,24 +3580,26 @@ public class ProfilingService extends IProfilingService.Stub {
      * Request a {@link ParcelFileDescriptor} to a new file in app storage from the first live
      * callback for this uid.
      *
-     * The new file is created by {@link ProfilingManager} from within app context. We only need a
-     * single file, which can be created from any of the contexts belonging to the app that
+     * <p>The new file is created by {@link ProfilingManager} from within app context. We only need
+     * a single file, which can be created from any of the contexts belonging to the app that
      * requested this profiling, so it does not matter which of the requesting app's callbacks we
      * use.
      */
     @Nullable
     private void requestFileForResult(
             @NonNull List<IProfilingResultCallback> perUidCallbacks, TracingSession session) {
-        String fileName = session.getProfilingType() == ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE
-                ? session.getRedactedFileName()
-                : session.getFileName();
         for (int i = 0; i < perUidCallbacks.size(); i++) {
             try {
                 IProfilingResultCallback callback = perUidCallbacks.get(i);
                 if (callback.asBinder().isBinderAlive()) {
                     // Great, this one works! Call it and exit if we don't hit an exception.
-                    perUidCallbacks.get(i).generateFile(OUTPUT_FILE_RELATIVE_PATH, fileName,
-                            session.getKeyMostSigBits(), session.getKeyLeastSigBits());
+                    perUidCallbacks
+                            .get(i)
+                            .generateFile(
+                                    OUTPUT_FILE_RELATIVE_PATH,
+                                    getResultFileName(session),
+                                    session.getKeyMostSigBits(),
+                                    session.getKeyLeastSigBits());
                     return;
                 }
             } catch (RemoteException e) {
@@ -2214,101 +3610,47 @@ public class ProfilingService extends IProfilingService.Stub {
         if (DEBUG) Log.d(TAG, "Failed to obtain file descriptor from callbacks.");
     }
 
-    /** Handle a result which required redaction by attempting to kick off redaction process. */
+    /**
+     * Handle a result which required redaction by attempting to kick off redaction process.
+     *
+     * <p>A new {@link CompletableFuture} is returned which will be completed when the redaction
+     * process completes. The future will be completed with the success status of the redaction
+     * process. If the redaction process fails, the future will be completed with false. If the
+     * redaction process is not started, the future will be completed with true.
+     */
     @VisibleForTesting
-    public void handleRedactionRequiredResult(TracingSession session) {
-        try {
-            // We need to create an empty file for the redaction process to write the output into.
-            File emptyRedactedTraceFile = new File(TEMP_TRACE_PATH
-                    + session.getRedactedFileName());
-            emptyRedactedTraceFile.createNewFile();
-        } catch (Exception exception) {
-            if (DEBUG) Log.e(TAG, "Creating empty redacted file failed.", exception);
-            session.setError(ProfilingResult.ERROR_FAILED_POST_PROCESSING);
-            advanceTracingSession(session, TracingState.ERROR_OCCURRED);
-            return;
+    public CompletableFuture<Boolean> handleRedactionRequiredResult(TracingSession session) {
+        if (session == null) {
+            return CompletableFuture.completedFuture(false);
         }
-
-        try {
-            // Start the redaction process and log the time of start.  Redaction has
-            // mRedactionMaxRuntimeAllottedMs to complete. Redaction status will be checked every
-            // mRedactionCheckFrequencyMs.
-            ProcessBuilder redactionProcess = new ProcessBuilder(
-                    "/apex/com.android.profiling/bin/trace_redactor",
-                    TEMP_TRACE_PATH + session.getFileName(),
-                    TEMP_TRACE_PATH + session.getRedactedFileName(),
-                    session.getPackageName());
-            session.setActiveRedaction(redactionProcess.start());
-            session.setRedactionStartTimeMs(System.currentTimeMillis());
-        } catch (Exception exception) {
-            if (DEBUG) Log.e(TAG, "Redaction failed to run completely.", exception);
-            session.setError(ProfilingResult.ERROR_FAILED_POST_PROCESSING);
-            advanceTracingSession(session, TracingState.ERROR_OCCURRED);
-            return;
-        }
-
-        session.setProcessResultRunnable(new Runnable() {
-
-            @Override
-            public void run() {
-                checkRedactionStatus(session);
-            }
-        });
-        getHandler().postDelayed(session.getProcessResultRunnable(),
-                mRedactionCheckFrequencyMs);
-    }
-
-    private void checkRedactionStatus(TracingSession session) {
-        // Check if redaction is complete.
-        if (!session.getActiveRedaction().isAlive()) {
-            handleRedactionComplete(session);
-            session.setProcessResultRunnable(null);
-            return;
-        }
-
-        // Check if we are over the mRedactionMaxRuntimeAllottedMs threshold.
-        if ((System.currentTimeMillis() - session.getRedactionStartTimeMs())
-                > mRedactionMaxRuntimeAllottedMs) {
-            if (DEBUG) Log.d(TAG, "Redaction process has timed out");
-
-            session.getActiveRedaction().destroyForcibly();
-            session.setProcessResultRunnable(null);
-            session.setError(ProfilingResult.ERROR_FAILED_POST_PROCESSING);
-            advanceTracingSession(session, TracingState.ERROR_OCCURRED);
-            return;
-        }
-
-        // Schedule the next check.
-        getHandler().postDelayed(session.getProcessResultRunnable(),
-                Math.min(mRedactionCheckFrequencyMs, mRedactionMaxRuntimeAllottedMs
-                        - (System.currentTimeMillis() - session.getRedactionStartTimeMs())));
-
-    }
-
-    private void handleRedactionComplete(TracingSession session) {
-        int redactionErrorCode = session.getActiveRedaction().exitValue();
-        if (redactionErrorCode != 0) {
-            // Redaction process failed. This failure cannot be recovered.
-            if (DEBUG) {
-                Log.d(TAG, String.format("Redaction processed failed with error code: %s",
-                        redactionErrorCode));
-            }
-            session.setError(ProfilingResult.ERROR_FAILED_POST_PROCESSING);
-            advanceTracingSession(session, TracingState.ERROR_OCCURRED);
-            return;
-        }
-
-        // At this point redaction has completed successfully it is safe to delete the
-        // unredacted trace file unless {@link mKeepResultInTempDir} has been enabled.
         synchronized (mLock) {
-            if (!mKeepResultInTempDir) {
-                deleteProfilingFiles(session,
-                        false, /* Don't delete the newly redacted file */
-                        true); /* Do delete the no longer needed unredacted file.*/
+            CompletableFuture<Boolean> redactionChainedFuture =
+                    mActiveRedactionFutures.get(session);
+            if (redactionChainedFuture != null) {
+                return redactionChainedFuture;
             }
-        }
 
-        advanceTracingSession(session, TracingState.REDACTED);
+            // The output of this function will be whether the redaction succeeded or failed
+            Function<Boolean, Boolean> onRedactComplete =
+                    (Boolean success) -> {
+                        if (success) {
+                            advanceTracingSession(session, TracingState.REDACTED);
+                        } else {
+                            // Error status should have been set by TraceRedactor
+                            advanceTracingSession(session, TracingState.ERROR_OCCURRED);
+                        }
+                        synchronized (mLock) {
+                            mActiveRedactionFutures.remove(session);
+                        }
+                        return success;
+                    };
+            redactionChainedFuture =
+                    mTraceRedactor
+                            .scheduleRedaction(session, mRedactionMaxRuntimeAllottedMs)
+                            .thenApply(onRedactComplete);
+            mActiveRedactionFutures.put(session, redactionChainedFuture);
+            return redactionChainedFuture;
+        }
     }
 
     /**
@@ -2329,7 +3671,7 @@ public class ProfilingService extends IProfilingService.Stub {
             boolean makeReadableSucceeded = makeFileReadable(session.getFileName());
             logRetainedFileDetails(session.getFileName(), makeReadableSucceeded);
 
-            if (session.getProfilingType() == ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE) {
+            if (needsRedaction(session)) {
                 // For a trace, output the location of the redacted file.
                 makeReadableSucceeded = makeFileReadable(session.getRedactedFileName());
                 logRetainedFileDetails(session.getFileName(), makeReadableSucceeded);
@@ -2340,10 +3682,15 @@ public class ProfilingService extends IProfilingService.Stub {
     /** Wrapper to log all necessary information about retained file locations. */
     private void logRetainedFileDetails(String fileName, boolean readable) {
         if (readable) {
-            Log.i(TAG, "Profiling file retained at: " + TEMP_TRACE_PATH + fileName);
+            Log.i(TAG, "Profiling file retained at: " + sTempTracePath + fileName);
         } else {
-            Log.i(TAG, "Profiling file retained at: " + TEMP_TRACE_PATH + fileName
-                    + " | File is not publicly accessible, root access is required to read.");
+            Log.i(
+                    TAG,
+                    "Profiling file retained at: "
+                            + sTempTracePath
+                            + fileName
+                            + " | File is not publicly accessible, root access is required to"
+                            + " read.");
         }
     }
 
@@ -2357,7 +3704,7 @@ public class ProfilingService extends IProfilingService.Stub {
     @SuppressWarnings("SetWorldReadable")
     private boolean makeFileReadable(String fileName) {
         try {
-            File file = new File(TEMP_TRACE_PATH + fileName);
+            File file = new File(sTempTracePath + fileName);
             return file.setReadable(true, false);
         } catch (Exception e) {
             Log.w(TAG, "Failed to make file readable for testing.", e);
@@ -2366,8 +3713,8 @@ public class ProfilingService extends IProfilingService.Stub {
     }
 
     /**
-     * Called whenever a new global listener has been added to the specified uid.
-     * Attempts to process queued results if present.
+     * Called whenever a new global listener has been added to the specified uid. Attempts to
+     * process queued results if present.
      */
     @VisibleForTesting
     public void handleQueuedResults(int uid) {
@@ -2402,27 +3749,57 @@ public class ProfilingService extends IProfilingService.Stub {
 
     /** Run through all queued sessions and clean up the ones that are too old. */
     private void maybeCleanupQueue() {
-        List<TracingSession> sessionsToRemove = new ArrayList();
-        // Iterate in reverse so we can remove the index if empty.
-        for (int i = mQueuedTracingResults.size() - 1; i >= 0; i--) {
-            List<TracingSession> sessions = mQueuedTracingResults.valueAt(i);
-            if (sessions != null && !sessions.isEmpty()) {
-                sessionsToRemove.clear();
-                for (int j = 0; j < sessions.size(); j++) {
-                    TracingSession session = sessions.get(j);
-                    if (session.getProfilingStartTimeMs() + QUEUED_RESULT_MAX_RETAINED_DURATION_MS
-                            < System.currentTimeMillis()) {
-                        cleanupTracingSession(session);
-                        sessionsToRemove.add(session);
+        synchronized (mLock) {
+            List<TracingSession> sessionsToRemove = new ArrayList();
+            // Iterate in reverse so we can remove the index if empty.
+            for (int i = mQueuedTracingResults.size() - 1; i >= 0; i--) {
+                List<TracingSession> sessions = mQueuedTracingResults.valueAt(i);
+                if (sessions != null && !sessions.isEmpty()) {
+                    sessionsToRemove.clear();
+                    for (int j = 0; j < sessions.size(); j++) {
+                        TracingSession session = sessions.get(j);
+                        if (session.getProfilingStartTimeMs()
+                                        + QUEUED_RESULT_MAX_RETAINED_DURATION_MS
+                                < System.currentTimeMillis()) {
+                            cleanupTracingSession(session);
+                            sessionsToRemove.add(session);
+                        }
                     }
-                }
-                sessions.removeAll(sessionsToRemove);
-                if (sessions.isEmpty()) {
+                    sessions.removeAll(sessionsToRemove);
+                    if (sessions.isEmpty()) {
+                        mQueuedTracingResults.removeAt(i);
+                    }
+                } else {
                     mQueuedTracingResults.removeAt(i);
                 }
-            } else {
-                mQueuedTracingResults.removeAt(i);
             }
+        }
+    }
+
+    /**
+     * Clear the queue of profiling sessions in any state.
+     *
+     * <p>Used for testing only.
+     */
+    @VisibleForTesting
+    public void clearQueue() {
+        synchronized (mLock) {
+            deletePersistQueueFile();
+            for (int i = 0; i < mQueuedTracingResults.size(); i++) {
+                List<TracingSession> sessions = mQueuedTracingResults.valueAt(i);
+                for (int j = 0; j < sessions.size(); j++) {
+                    TracingSession session = sessions.get(j);
+                    deleteProfilingFiles(session, true, true);
+
+                    CompletableFuture<Boolean> redactionFuture =
+                            mActiveRedactionFutures.remove(session);
+                    if (redactionFuture != null) {
+                        redactionFuture.cancel(true);
+                    }
+                }
+                sessions.clear();
+            }
+            mQueuedTracingResults.clear();
         }
     }
 
@@ -2430,7 +3807,7 @@ public class ProfilingService extends IProfilingService.Stub {
      * Cleanup is intended for when we're done with a queued trace session, whether successful or
      * not.
      *
-     * Cleanup will attempt to delete the temporary file(s) and then remove it from the queue.
+     * <p>Cleanup will attempt to delete the temporary file(s) and then remove it from the queue.
      */
     @VisibleForTesting
     public void cleanupTracingSession(TracingSession session) {
@@ -2442,11 +3819,15 @@ public class ProfilingService extends IProfilingService.Stub {
      * Cleanup is intended for when we're done with a queued trace session, whether successful or
      * not.
      *
-     * Cleanup will attempt to delete the temporary file(s) and then remove it from the queue.
+     * <p>Cleanup will attempt to delete the temporary file(s) and then remove it from the queue.
      */
-    private void cleanupTracingSession(TracingSession session,
-            @Nullable List<TracingSession> queuedSessions) {
+    private void cleanupTracingSession(
+            TracingSession session, @Nullable List<TracingSession> queuedSessions) {
+        if (DEBUG) {
+            Log.d(TAG, "cleanupTracingSession for fileName=" + session.getFileName());
+        }
         synchronized (mLock) {
+            mActiveRedactionFutures.remove(session);
             if (mKeepResultInTempDir) {
                 // If {@link mKeepResultInTempDir} is enabled, don't cleanup anything. Continue
                 // progressing as if cleanup is complete.
@@ -2471,16 +3852,19 @@ public class ProfilingService extends IProfilingService.Stub {
     /**
      * Attempt to delete profiling output.
      *
-     * If both boolean params are false, this method expectedly does nothing.
+     * <p>If both boolean params are false, this method expectedly does nothing.
      *
      * @param deleteRedacted Whether to delete the redacted file.
      * @param deleteUnredacted Whether to delete the unredacted file.
      */
-    private void deleteProfilingFiles(TracingSession session, boolean deleteRedacted,
-            boolean deleteUnredacted) {
+    private void deleteProfilingFiles(
+            TracingSession session, boolean deleteRedacted, boolean deleteUnredacted) {
         if (deleteRedacted) {
             try {
-                Files.deleteIfExists(Path.of(TEMP_TRACE_PATH + session.getRedactedFileName()));
+                if (DEBUG) {
+                    Log.d(TAG, "delete redacted file=" + session.getRedactedFileName());
+                }
+                Files.deleteIfExists(Path.of(sTempTracePath + session.getRedactedFileName()));
             } catch (Exception exception) {
                 if (DEBUG) Log.e(TAG, "Failed to delete file.", exception);
             }
@@ -2488,7 +3872,10 @@ public class ProfilingService extends IProfilingService.Stub {
 
         if (deleteUnredacted) {
             try {
-                Files.deleteIfExists(Path.of(TEMP_TRACE_PATH + session.getFileName()));
+                if (DEBUG) {
+                    Log.d(TAG, "delete unredacted file session=" + session.getFileName());
+                }
+                Files.deleteIfExists(Path.of(sTempTracePath + session.getFileName()));
             } catch (Exception exception) {
                 if (DEBUG) Log.e(TAG, "Failed to delete file.", exception);
             }
@@ -2499,21 +3886,35 @@ public class ProfilingService extends IProfilingService.Stub {
      * Move session to list of queued sessions. Removes the session from the list of active
      * sessions, if it is present.
      *
-     * Sessions are expected to be in the queue when their states are between PROFILING_FINISHED and
-     * NOTIFIED_REQUESTER, inclusive.
+     * <p>Sessions are expected to be in the queue when their states are between PROFILING_FINISHED
+     * and NOTIFIED_REQUESTER, inclusive.
      *
-     * Sessions should only be added to the queue with a valid profiling start time. Sessions added
-     * without a valid start time may be cleaned up in middle of their execution and fail to deliver
-     * any result.
+     * <p>Sessions should only be added to the queue with a valid profiling start time. Sessions
+     * added without a valid start time may be cleaned up in middle of their execution and fail to
+     * deliver any result.
      *
-     * @param session      the session to move to the queue
+     * @param session the session to move to the queue
      * @param maybePersist whether to persist the queue to disk if the queue is eligible to be
-     *          persisted
+     *     persisted
      */
     private void moveSessionToQueue(TracingSession session, boolean maybePersist) {
         if (DEBUG && session.getProfilingStartTimeMs() == 0) {
-            Log.e(TAG, "Attempting to move session to queue without a start time set.",
+            Log.e(
+                    TAG,
+                    "Attempting to move session to queue without a start time set.",
                     new Throwable());
+        }
+
+        if (DEBUG) {
+            Log.d(TAG, "Add to queue session with file=" + session.getFileName());
+        }
+
+        if (session.isReturnToAnomalyDetectorOnly()) {
+            // Sessions that are returned directly to anomaly detector are not queued as we expect
+            // the service to be up. If the service is not up and able to receive the result, it
+            // will be lost.
+            if (DEBUG) Log.d(TAG, "Pulse specific session not added to queue");
+            return;
         }
 
         List<TracingSession> queuedResults = mQueuedTracingResults.get(session.getUid());
@@ -2529,11 +3930,37 @@ public class ProfilingService extends IProfilingService.Stub {
         }
     }
 
-    private boolean needsRedaction(TracingSession session) {
-        return session.getProfilingType() == ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE;
+    /**
+     * Checks whether a temporary profile has been saved for a tracing session.
+     *
+     * @param session Tracing session to evaluate.
+     * @return true if there is a temporary profile for tracing session, false otherwise.
+     */
+    public boolean tempProfileExists(TracingSession session) {
+        File perfettoOutputFile = new File(sTempTracePath + session.getFileName());
+        if (!perfettoOutputFile.exists()) {
+            return false;
+        }
+        return true;
     }
 
-    private Handler getHandler() {
+    private boolean needsRedaction(TracingSession session) {
+        return session.getProfilingType() == ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE
+                || (session.getProfilingType() == ProfilingManager.PROFILING_TYPE_STACK_SAMPLING
+                        && Flags.redactStackSampling());
+    }
+
+    /**
+     * Obtain the final result file name, which is the redacted file name if the profiling type goes
+     * through redaction, or the general file name if not.
+     */
+    private String getResultFileName(TracingSession session) {
+        return needsRedaction(session) ? session.getRedactedFileName() : session.getFileName();
+    }
+
+    /** Returns the handler for the ProfilingService's internal thread. */
+    @VisibleForTesting
+    public Handler getHandler() {
         if (mHandler == null) {
             mHandler = new Handler(mHandlerThread.getLooper());
         }
@@ -2541,15 +3968,48 @@ public class ProfilingService extends IProfilingService.Stub {
     }
 
     private RateLimiter getRateLimiter() {
-        if (mRateLimiter == null) {
-            mRateLimiter = new RateLimiter(new RateLimiter.HandlerCallback() {
-                @Override
-                public Handler obtainHandler() {
-                    return getHandler();
-                }
-            });
+        if (mRateLimiter != null) {
+            return mRateLimiter;
+        }
+        synchronized (mLock) {
+            // Check null again before proceeding in case it was instantiated while waiting for
+            // the lock.
+            if (mRateLimiter == null) {
+                mRateLimiter =
+                        new RateLimiter(
+                                new RateLimiterBase.HandlerCallback() {
+                                    @Override
+                                    public Handler obtainHandler() {
+                                        return getHandler();
+                                    }
+                                });
+                mRateLimiter.initialize();
+            }
         }
         return mRateLimiter;
+    }
+
+    private MemoryAnomalyRateLimiter getMemoryAnomalyRateLimiter() {
+        if (mMemoryAnomalyRateLimiter != null) {
+            return mMemoryAnomalyRateLimiter;
+        }
+
+        synchronized (mLock) {
+            // Check null again before proceeding in case it was instantiated while waiting for
+            // the lock.
+            if (mMemoryAnomalyRateLimiter == null) {
+                mMemoryAnomalyRateLimiter =
+                        new MemoryAnomalyRateLimiter(
+                                new RateLimiterBase.HandlerCallback() {
+                                    @Override
+                                    public Handler obtainHandler() {
+                                        return getHandler();
+                                    }
+                                });
+                mMemoryAnomalyRateLimiter.initialize();
+            }
+        }
+        return mMemoryAnomalyRateLimiter;
     }
 
     private String getFormattedDate() {
@@ -2557,10 +4017,34 @@ public class ProfilingService extends IProfilingService.Stub {
             mCalendar = Calendar.getInstance(TimeZone.getTimeZone("GMT"));
         }
         if (mDateFormat == null) {
-            mDateFormat = new SimpleDateFormat("yyyy-MM-dd-HH-mm-ss", Locale.US);
+            mDateFormat = new SimpleDateFormat("yyyy-MM-dd-HH-mm-ss-SSS", Locale.US);
         }
         mCalendar.setTimeInMillis(System.currentTimeMillis());
         return mDateFormat.format(mCalendar.getTime());
+    }
+
+    private String generateBaseFileName(int triggerType, @Nullable String tag, int uid) {
+        // Create a version of tag that is non null, containing only valid filename chars,
+        // and shortened to class defined max size.
+        String sanitizedTag = tag == null ? "" : removeInvalidFilenameChars(tag);
+        if (sanitizedTag.length() > TAG_MAX_CHARS_FOR_FILENAME) {
+            sanitizedTag = sanitizedTag.substring(0, TAG_MAX_CHARS_FOR_FILENAME);
+        }
+
+        return OUTPUT_FILE_PREFIX
+                + (triggerType > 0
+                        ? OUTPUT_FILE_SECTION_SEPARATOR
+                                + OUTPUT_FILE_TRIGGER
+                                + OUTPUT_FILE_FIELD_SEPARATOR
+                                + triggerType
+                        : "")
+                + (sanitizedTag.isEmpty() ? "" : OUTPUT_FILE_SECTION_SEPARATOR + sanitizedTag)
+                + OUTPUT_FILE_SECTION_SEPARATOR
+                + getFormattedDate()
+                + OUTPUT_FILE_SECTION_SEPARATOR
+                + OUTPUT_FILE_UID
+                + OUTPUT_FILE_FIELD_SEPARATOR
+                + uid;
     }
 
     private static String getFileSuffixForRequest(int profilingType) {
@@ -2570,12 +4054,23 @@ public class ProfilingService extends IProfilingService.Stub {
             case ProfilingManager.PROFILING_TYPE_HEAP_PROFILE:
                 return OUTPUT_FILE_HEAP_PROFILE_SUFFIX;
             case ProfilingManager.PROFILING_TYPE_STACK_SAMPLING:
-                return OUTPUT_FILE_STACK_SAMPLING_SUFFIX;
+                return Flags.redactStackSampling()
+                        ? OUTPUT_FILE_UNREDACTED_STACK_SAMPLING_SUFFIX
+                        : OUTPUT_FILE_STACK_SAMPLING_SUFFIX;
             case ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE:
                 return OUTPUT_FILE_UNREDACTED_TRACE_SUFFIX;
             default:
                 throw new IllegalArgumentException("Invalid profiling type");
         }
+    }
+
+    private static String getRedactedFileSuffixForRequest(int profilingType) {
+        return switch (profilingType) {
+            case ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE -> OUTPUT_FILE_TRACE_SUFFIX;
+            case ProfilingManager.PROFILING_TYPE_STACK_SAMPLING ->
+                    OUTPUT_FILE_STACK_SAMPLING_SUFFIX;
+            default -> throw new IllegalArgumentException("Invalid profiling type for redaction");
+        };
     }
 
     private static String removeInvalidFilenameChars(String original) {
@@ -2605,13 +4100,26 @@ public class ProfilingService extends IProfilingService.Stub {
         return false;
     }
 
+    private static int statusToResult(@RateLimiterBase.RateLimitResult int resultStatus) {
+        return switch (resultStatus) {
+            case RateLimiterBase.RATE_LIMIT_RESULT_BLOCKED_PROCESS ->
+                    ProfilingResult.ERROR_FAILED_RATE_LIMIT_PROCESS;
+            case RateLimiterBase.RATE_LIMIT_RESULT_BLOCKED_SYSTEM ->
+                    ProfilingResult.ERROR_FAILED_RATE_LIMIT_SYSTEM;
+            default -> ProfilingResult.ERROR_UNKNOWN;
+        };
+    }
+
     /**
      * Persist service data to disk following the following rules:
-     * - If a persist is already scheduled, do nothing.
-     * - If a persist happened within the last {@link #mPersistFrequencyMs} then schedule a
-     *      persist for {@link #mPersistFrequencyMs} after the last persist.
-     * - If no persist has occurred yet or the most recent persist was more than
-     *      {@link #mPersistFrequencyMs} ago, persist immediately.
+     *
+     * <ul>
+     *   <li>If a persist is already scheduled, do nothing.
+     *   <li>If a persist happened within the last {@link #mPersistFrequencyMs} then schedule a
+     *       persist for {@link #mPersistFrequencyMs} after the last persist.
+     *   <li>If no persist has occurred yet or the most recent persist was more than {@link
+     *       #mPersistFrequencyMs} ago, persist immediately.
+     * </ul>
      */
     @VisibleForTesting
     public void maybePersistToDisk() {
@@ -2628,25 +4136,28 @@ public class ProfilingService extends IProfilingService.Stub {
 
             if (mPersistFrequencyMs.get() != 0
                     && (System.currentTimeMillis() - mLastPersistedTimestampMs
-                    < mPersistFrequencyMs.get())) {
+                            < mPersistFrequencyMs.get())) {
                 // Schedule the persist job.
                 if (mPersistRunnable == null) {
-                    mPersistRunnable = new Runnable() {
-                        @Override
-                        public void run() {
-                            if (Flags.persistQueue()) {
-                                persistQueueToDisk();
-                            }
-                            if (Flags.systemTriggeredProfilingNew()) {
-                                persistAppTriggersToDisk();
-                            }
-                            mPersistScheduled = false;
-                        }
-                    };
+                    mPersistRunnable =
+                            new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (Flags.persistQueue()) {
+                                        persistQueueToDisk();
+                                    }
+                                    if (Flags.systemTriggeredProfilingNew()) {
+                                        persistAppTriggersToDisk();
+                                    }
+                                    mPersistScheduled = false;
+                                }
+                            };
                 }
                 mPersistScheduled = true;
-                long persistDelay = mLastPersistedTimestampMs + mPersistFrequencyMs.get()
-                        - System.currentTimeMillis();
+                long persistDelay =
+                        mLastPersistedTimestampMs
+                                + mPersistFrequencyMs.get()
+                                - System.currentTimeMillis();
                 getHandler().postDelayed(mPersistRunnable, persistDelay);
                 return;
             }
@@ -2748,8 +4259,10 @@ public class ProfilingService extends IProfilingService.Stub {
                 if (!setupPersistAppTriggerFiles()) {
                     // No file, nowhere to save.
                     if (DEBUG) {
-                        Log.d(TAG, "Failed setting up app triggers persist files so nowhere to save"
-                                + " to.");
+                        Log.d(
+                                TAG,
+                                "Failed setting up app triggers persist files so nowhere to save"
+                                        + " to.");
                     }
                     return;
                 }
@@ -2817,7 +4330,8 @@ public class ProfilingService extends IProfilingService.Stub {
 
     /** Handle updates to debug package config value. */
     @GuardedBy("mLock")
-    private void handleDebugPackageChangeLocked(String newDebugPackageName) {
+    @VisibleForTesting
+    public void handleDebugPackageChangeLocked(String newDebugPackageName) {
         if (newDebugPackageName == null) {
 
             // Debug package has been set to null, check whether it was null previously.
@@ -2847,7 +4361,7 @@ public class ProfilingService extends IProfilingService.Stub {
     /**
      * Stop the system triggered trace.
      *
-     * Locked because {link mSystemTriggeredTraceProcess} is guarded and all callers are already
+     * <p>Locked because {link mSystemTriggeredTraceProcess} is guarded and all callers are already
      * locked.
      */
     @GuardedBy("mLock")
@@ -2864,6 +4378,56 @@ public class ProfilingService extends IProfilingService.Stub {
 
         // Set session name to null.
         mSystemTriggeredTraceUniqueSessionName = null;
+    }
+
+    private void performTriggerCallback(
+            @NonNull TracingSession session, @LoggingHelper.TriggerCallbackStatus int status) {
+        performTriggerCallback(
+                session.getUid(),
+                session.getTriggerType(),
+                status,
+                session.getProfilingTriggerCallback());
+        session.setProfilingTriggerCallback(null);
+    }
+
+    private void performTriggerCallback(
+            int uid,
+            int triggerType,
+            @LoggingHelper.TriggerCallbackStatus int status,
+            @Nullable IProfilingTriggerCallback callback) {
+        if (callback != null) {
+            try {
+                callback.onComplete();
+                LoggingHelper.logProfilingTriggerCallbackStatus(uid, triggerType, status);
+            } catch (RemoteException e) {
+                Log.w(TAG, "Exception notifying caller of process trigger complete.", e);
+                LoggingHelper.logProfilingTriggerCallbackStatus(
+                        uid, triggerType, LoggingHelper.TRIGGER_CALLBACK_STATUS_ERROR_REMOTE);
+            }
+        }
+    }
+
+    /**
+     * Returns a Bundle of parameters for a given trigger type, or null if no specific parameters
+     * are needed.
+     */
+    private @Nullable Bundle getParamsForTriggerType(int triggerType) {
+        if (triggerType == ProfilingTrigger.TRIGGER_TYPE_COLD_START) {
+            Bundle params = new Bundle();
+            // Collect both system trace and stack sampling.
+            params.putBoolean(ProfilingManager.KEY_COLLECT_STACK_SAMPLING, true);
+            params.putInt(
+                    ProfilingManager.KEY_DURATION_MS,
+                    DeviceConfigHelper.getInt(
+                            DeviceConfigHelper.PROFILING_TRIGGER_COLD_START_TRACE_DURATION_MS,
+                            PROFILING_TRIGGER_COLD_START_TRACE_DURATION_DEFAULT_MS));
+            // Persist the beginning part of the collected trace.
+            params.putInt(
+                    ProfilingManager.KEY_BUFFER_FILL_POLICY,
+                    ProfilingManager.VALUE_BUFFER_FILL_POLICY_DISCARD);
+            return params;
+        }
+        return null;
     }
 
     private class ProfilingDeathRecipient implements IBinder.DeathRecipient {
@@ -2902,6 +4466,40 @@ public class ProfilingService extends IProfilingService.Stub {
                 // app the next time it registers a general listener.
                 stopAllProfilingForUid(mUid, LoggingHelper.PROFILING_STOPPED_REASON_APP_DIED);
             }
+        }
+    }
+
+    /**
+     * Attaches metadata to the profiling result if the trigger type is an anomaly memory limit
+     * trigger.
+     */
+    private void attachMetadataIfNeeded(TracingSession session) {
+        if (session.getTriggerType() != ProfilingTrigger.TRIGGER_TYPE_ANOMALY
+                || !ANOMALY_MEMORY_LIMIT_TAG.equals(session.getTag())) {
+            return;
+        }
+
+        try {
+            PerfettoMetadata metadata = new PerfettoMetadata();
+            metadata.addAnomaly(
+                    session.getUid(),
+                    session.getPackageName(),
+                    0,
+                    0,
+                    MEMORY_LIMIT_METADATA_HIGHLIGHT_REASON,
+                    PerfettoMetadata.AnomalyDetails.ofMemoryLimit());
+
+            String resultPath = sTempTracePath + getResultFileName(session);
+            // Generate the metadata.zip file. The original result file will be deleted after
+            // generating the zip.
+            String zipPath = metadata.attachToProfilingResult(resultPath);
+
+            // Update session with zip file name. Currently only memory limit anomalies are
+            // supported, which do not require redaction.
+            session.setFileName(new File(zipPath).getName());
+
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to attach metadata to profiling result", e);
         }
     }
 

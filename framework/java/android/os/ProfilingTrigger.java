@@ -15,7 +15,10 @@
  */
 package android.os;
 
+import static android.os.ProfilingManager.TRIGGER_ALL;
+
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.os.profiling.Flags;
@@ -23,19 +26,19 @@ import android.os.profiling.Flags;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 
-/**
- * Encapsulates a single profiling trigger.
- */
+/** Encapsulates a single profiling trigger. */
 @FlaggedApi(Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
 public final class ProfilingTrigger {
 
+    // LINT.IfChange(trigger_types)
     /** No trigger. Used in {@link ProfilingResult} for non trigger caused results. */
     public static final int TRIGGER_TYPE_NONE = 0;
 
     /**
-     * Trigger occurs after {@link Activity#reportFullyDrawn} is called for a cold start.
+     * Trigger occurs after {@link android.app.Activity#reportFullyDrawn} is called for a cold
+     * start.
      *
-     * System will provide a snapshot of a running system trace in response to this trigger.
+     * <p>System will provide a snapshot of a running system trace in response to this trigger.
      */
     public static final int TRIGGER_TYPE_APP_FULLY_DRAWN = 1;
 
@@ -43,15 +46,15 @@ public final class ProfilingTrigger {
      * Trigger occurs after an ANR has been identified, but before the system would attempt to kill
      * the app. The trigger does not necessarily indicate that the app was killed due to the ANR.
      *
-     * System will provide a snapshot of a running system trace in response to this trigger.
+     * <p>System will provide a snapshot of a running system trace in response to this trigger.
      */
     public static final int TRIGGER_TYPE_ANR = 2;
 
     /**
-     * Trigger occurs when an app requests the actively running trace by calling
-     * {@link ProfilingManager#requestRunningSystemTrace}.
+     * Trigger occurs when an app requests the actively running trace by calling {@link
+     * ProfilingManager#requestRunningSystemTrace}.
      *
-     * System will provide a snapshot of a running system trace in response to this trigger.
+     * <p>System will provide a snapshot of a running system trace in response to this trigger.
      */
     @FlaggedApi(Flags.FLAG_PROFILING_25Q4)
     public static final int TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE = 3;
@@ -60,7 +63,7 @@ public final class ProfilingTrigger {
      * Trigger occurs when an app is killed due to the user clicking the "Force stop" button of the
      * App info page in Settings.
      *
-     * System will provide a snapshot of a running system trace in response to this trigger.
+     * <p>System will provide a snapshot of a running system trace in response to this trigger.
      */
     @FlaggedApi(Flags.FLAG_PROFILING_25Q4)
     public static final int TRIGGER_TYPE_KILL_FORCE_STOP = 4;
@@ -69,7 +72,7 @@ public final class ProfilingTrigger {
      * Trigger occurs when an app is killed due to the user removing it in the <a
      * href="https://developer.android.com/guide/components/activities/recents">Recents screen</a>.
      *
-     * System will provide a snapshot of a running system trace in response to this trigger.
+     * <p>System will provide a snapshot of a running system trace in response to this trigger.
      */
     @FlaggedApi(Flags.FLAG_PROFILING_TRIGGER_KILL_RECENTS)
     public static final int TRIGGER_TYPE_KILL_RECENTS = 5;
@@ -80,28 +83,110 @@ public final class ProfilingTrigger {
      * "https://developer.android.com/develop/background-work/services/fgs/handle-user-stopping">
      * Task Manager</a>.
      *
-     * System will provide a snapshot of a running system trace in response to this trigger.
+     * <p>System will provide a snapshot of a running system trace in response to this trigger.
      */
     @FlaggedApi(Flags.FLAG_PROFILING_25Q4)
     public static final int TRIGGER_TYPE_KILL_TASK_MANAGER = 6;
 
-    /** @hide */
-    @IntDef(value = {
-        TRIGGER_TYPE_NONE,
-        TRIGGER_TYPE_APP_FULLY_DRAWN,
-        TRIGGER_TYPE_ANR,
-        TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE,
-        TRIGGER_TYPE_KILL_FORCE_STOP,
-        TRIGGER_TYPE_KILL_RECENTS,
-        TRIGGER_TYPE_KILL_TASK_MANAGER,
-    })
+    /**
+     * Trigger occurs when an app has an Out Of Memory Exception.
+     *
+     * <p>System will provide a Java heap dump in response to this trigger.
+     *
+     * <p>Use of this trigger requires that any custom {@link
+     * java.lang.Thread.UncaughtExceptionHandler} call through to the default uncaught exception
+     * handler ({@link java.lang.Thread#getDefaultUncaughtExceptionHandler}). If the default
+     * uncaught exception handler is not called, then this trigger cannot be used. The app can still
+     * obtain a Java heap dump in this case, but will have to request the profiling itself using
+     * {@link ProfilingManager#requestProfiling}.
+     */
+    @FlaggedApi(Flags.FLAG_PROFILING_TRIGGER_OOM)
+    public static final int TRIGGER_TYPE_OOM = 7;
+
+    /**
+     * Trigger occurs when the system detects an anomalous behavior by the app. Anomalous behaviors
+     * may span all areas. The artifact returned will vary by the anomaly.
+     *
+     * <p>The tag returned with the {@link ProfilingResult#getTag()} will contain additional
+     * information about the type of anomaly.
+     *
+     * <p>Note: For some anomalous behaviors, the system may not provide artifacts if this trigger
+     * is registered by more than one package with the same user id
+     * (see {@link PackageManager#getPackagesForUid(int)}).
+     */
+    @FlaggedApi(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
+    public static final int TRIGGER_TYPE_ANOMALY = 8;
+
+    /**
+     * Trigger occurs when an app is killed due to excessive CPU usage with an {@link
+     * android.app.ApplicationExitInfo#getReason} of {@link
+     * android.app.ApplicationExitInfo#REASON_EXCESSIVE_RESOURCE_USAGE}.
+     *
+     * <p>System will provide a snapshot of a running system trace in response to this trigger.
+     */
+    @FlaggedApi(Flags.FLAG_PROFILING_TRIGGER_KILL_EXCESSIVE_CPU_USAGE)
+    public static final int TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE = 9;
+
+    /**
+     * Trigger occurs as early as possible when an app cold starts.
+     *
+     * <p>This happens when the {@link android.app.ApplicationStartInfo#getStartType} start type is
+     * {@link android.app.ApplicationStartInfo#START_TYPE_COLD}.
+     *
+     * <p>The system will provide a newly started system trace and stack sampling profile in
+     * response to this trigger. Profiling will continue until the app calls {@link
+     * android.app.Activity#reportFullyDrawn}; otherwise, it will stop after a default period of 5
+     * seconds.
+     *
+     * <p>The system uses a discard buffer for this trigger. This means that if the buffer fills up,
+     * newer events are discarded. This ensures that the earliest available tracepoints are always
+     * retained.
+     *
+     * <p>Note: There might be a delay before profiling begins, similar to when {@link
+     * ProfilingManager#requestProfiling} is used.
+     */
+    @FlaggedApi(Flags.FLAG_PROFILING_TRIGGER_COLD_START)
+    public static final int TRIGGER_TYPE_COLD_START = 10;
+
+    /**
+     * Trigger occurs when the system detects an anomalous behavior by the app which will become
+     * unsupported in future Android versions. The artifact returned will vary by the anomaly.
+     *
+     * <p>The tag returned with the {@link ProfilingResult#getTag()} will contain additional
+     * information about the app compatibility issues.
+     */
+    @FlaggedApi(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
+    public static final int TRIGGER_TYPE_APP_COMPAT = 11;
+
+    // LINT.ThenChange(:trigger_intdef)
+
+    // LINT.IfChange(trigger_intdef)
+
+    @Hide
+    @IntDef(
+            value = {
+                TRIGGER_TYPE_NONE,
+                TRIGGER_TYPE_APP_FULLY_DRAWN,
+                TRIGGER_TYPE_ANR,
+                TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE,
+                TRIGGER_TYPE_KILL_FORCE_STOP,
+                TRIGGER_TYPE_KILL_RECENTS,
+                TRIGGER_TYPE_KILL_TASK_MANAGER,
+                TRIGGER_TYPE_OOM,
+                TRIGGER_TYPE_ANOMALY,
+                TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE,
+                TRIGGER_TYPE_COLD_START,
+                TRIGGER_TYPE_APP_COMPAT,
+            })
     @Retention(RetentionPolicy.SOURCE)
     @interface TriggerType {}
 
-    /** @see #getTriggerType */
+    // LINT.ThenChange(:use_background_system_trace)
+
+    /** {@link #getTriggerType} */
     private final @TriggerType int mTriggerType;
 
-    /** @see #getRateLimitingPeriodHours  */
+    /** {@link #getRateLimitingPeriodHours} */
     private final int mRateLimitingPeriodHours;
 
     private ProfilingTrigger(@TriggerType int triggerType, int rateLimitingPeriodHours) {
@@ -109,9 +194,7 @@ public final class ProfilingTrigger {
         mRateLimitingPeriodHours = rateLimitingPeriodHours;
     }
 
-    /**
-     * Builder class to create a {@link ProfilingTrigger} object.
-     */
+    /** Builder class to create a {@link ProfilingTrigger} object. */
     @FlaggedApi(Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public static final class Builder {
         // Trigger type has to be set, so make it an object and set to null.
@@ -123,9 +206,8 @@ public final class ProfilingTrigger {
         /**
          * Create a new builder instance to create a {@link ProfilingTrigger} object.
          *
-         * Requires a trigger type. An app can only have one registered trigger per trigger type.
+         * <p>Requires a trigger type. An app can only have one registered trigger per trigger type.
          * Adding a new trigger with the same type will override the previously set one.
-         *
          *
          * @throws IllegalArgumentException if the trigger type is not valid.
          */
@@ -140,20 +222,20 @@ public final class ProfilingTrigger {
         /** Build the {@link ProfilingTrigger} object. */
         @NonNull
         public ProfilingTrigger build() {
-            return new ProfilingTrigger(mBuilderTriggerType,
-                    mBuilderRateLimitingPeriodHours);
+            return new ProfilingTrigger(mBuilderTriggerType, mBuilderRateLimitingPeriodHours);
         }
 
         /**
          * Set a rate limiting period in hours.
          *
-         * The period is the minimum time the system should wait before providing another
+         * <p>The period is the minimum time the system should wait before providing another
          * profiling result for the same trigger; actual time between events may be longer.
          *
-         * If the rate limiting period is not provided or set to 0, no app-provided rate limiting
+         * <p>If the rate limiting period is not provided or set to 0, no app-provided rate limiting
          * will be used.
          *
-         * This rate limiting is in addition to any system level rate limiting that may be applied.
+         * <p>This rate limiting is in addition to any system level rate limiting that may be
+         * applied.
          *
          * @throws IllegalArgumentException if the value is less than 0.
          */
@@ -176,12 +258,12 @@ public final class ProfilingTrigger {
     /**
      * The requester set rate limiting period in hours.
      *
-     * The period is the minimum time the system should wait before providing another
-     * profiling result for the same trigger; actual time between events may be longer.
+     * <p>The period is the minimum time the system should wait before providing another profiling
+     * result for the same trigger; actual time between events may be longer.
      *
-     * If the rate limiting period is set to 0, no app-provided rate limiting will be used.
+     * <p>If the rate limiting period is set to 0, no app-provided rate limiting will be used.
      *
-     * This rate limiting is in addition to any system level rate limiting that may be applied.
+     * <p>This rate limiting is in addition to any system level rate limiting that may be applied.
      */
     public int getRateLimitingPeriodHours() {
         return mRateLimitingPeriodHours;
@@ -189,9 +271,8 @@ public final class ProfilingTrigger {
 
     /**
      * Convert to value parcel. Used for binder.
-     *
-     * @hide
      */
+    @Hide
     public ProfilingTriggerValueParcel toValueParcel() {
         ProfilingTriggerValueParcel valueParcel = new ProfilingTriggerValueParcel();
 
@@ -204,15 +285,66 @@ public final class ProfilingTrigger {
     /**
      * Check whether the trigger type is valid for request use. Note that this means that a value of
      * {@link TRIGGER_TYPE_NONE} will return false.
-     *
-     * @hide
      */
+    @Hide
     public static boolean isValidRequestTriggerType(int triggerType) {
         return triggerType == TRIGGER_TYPE_APP_FULLY_DRAWN
-            || triggerType == TRIGGER_TYPE_ANR
-            || (Flags.profiling25q4() && triggerType == TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE)
-            || (Flags.profiling25q4() && triggerType == TRIGGER_TYPE_KILL_FORCE_STOP)
-            || (Flags.profilingTriggerKillRecents() && triggerType == TRIGGER_TYPE_KILL_RECENTS)
-            || (Flags.profiling25q4() && triggerType == TRIGGER_TYPE_KILL_TASK_MANAGER);
+                || triggerType == TRIGGER_TYPE_ANR
+                || (Flags.profiling25q4() && triggerType == TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE)
+                || (Flags.profiling25q4() && triggerType == TRIGGER_TYPE_KILL_FORCE_STOP)
+                || (Flags.profilingTriggerKillRecents() && triggerType == TRIGGER_TYPE_KILL_RECENTS)
+                || (Flags.profiling25q4() && triggerType == TRIGGER_TYPE_KILL_TASK_MANAGER)
+                || (Flags.profilingTriggerOom() && triggerType == TRIGGER_TYPE_OOM)
+                || (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()
+                        && triggerType == TRIGGER_TYPE_ANOMALY)
+                || (Flags.profilingTriggerKillExcessiveCpuUsage()
+                        && triggerType == TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE)
+                || (Flags.profilingTriggerColdStart() && triggerType == TRIGGER_TYPE_COLD_START)
+                || (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()
+                        && triggerType == TRIGGER_TYPE_APP_COMPAT);
+    }
+
+    /**
+     * Check whether the provided trigger type is one of the anomaly trigger types.
+     */
+    @Hide
+    public static boolean isAnomalyTriggerType(int triggerType) {
+        if (!android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()) {
+            // If the flag is off then it can't be an anomaly trigger.
+            return false;
+        } else if (triggerType == ProfilingTrigger.TRIGGER_TYPE_ANOMALY
+                || triggerType == ProfilingTrigger.TRIGGER_TYPE_APP_COMPAT) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Check whether the provided trigger type uses background system trace.
+     */
+    @Hide
+    public static boolean usesBackgroundSystemTrace(int triggerType) {
+        // LINT.IfChange(use_background_system_trace)
+        // Explicitly exclude triggers that don't use background system trace.
+        if (triggerType == TRIGGER_TYPE_NONE
+                || triggerType == TRIGGER_TYPE_OOM
+                || triggerType == TRIGGER_TYPE_COLD_START) {
+            return false;
+        }
+
+        return triggerType == TRIGGER_TYPE_APP_FULLY_DRAWN
+                || triggerType == TRIGGER_TYPE_ANR
+                || triggerType == TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE
+                || triggerType == TRIGGER_TYPE_KILL_FORCE_STOP
+                || triggerType == TRIGGER_TYPE_KILL_RECENTS
+                || triggerType == TRIGGER_TYPE_KILL_TASK_MANAGER
+                || triggerType == TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE
+                // Anomaly and AppCompat triggers are included because they may request to clone the
+                // background trace via PROFILING_TYPE_SYSTEM_TRACE_ONGOING.
+                || triggerType == TRIGGER_TYPE_ANOMALY
+                || triggerType == TRIGGER_TYPE_APP_COMPAT
+                // TRIGGER_ALL includes all triggers, some of which require background trace.
+                || triggerType == TRIGGER_ALL;
+        // LINT.ThenChange(/service/java/com/android/os/profiling/LoggingHelper.java:trigger_types)
     }
 }

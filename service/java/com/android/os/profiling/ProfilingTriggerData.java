@@ -21,7 +21,9 @@ import android.os.ProfilingTriggersWrapper;
 
 public final class ProfilingTriggerData {
 
+    // LINT.IfChange(TriggerTypes)
     public static final int TRIGGER_ALL = -1;
+    // LINT.ThenChange(packages/modules/Profiling/framework/java/android/os/ProfilingManager.java)
 
     // LINT.IfChange(params)
     private final int mUid;
@@ -29,10 +31,11 @@ public final class ProfilingTriggerData {
     private final int mTriggerType;
     private final int mRateLimitingPeriodHours;
     private long mLastTriggeredTimeMs = 0;
+
     // LINT.ThenChange(:from_proto)
 
-    public ProfilingTriggerData(int uid, @NonNull String packageName, int triggerType,
-            int rateLimitingPeriodHours) {
+    public ProfilingTriggerData(
+            int uid, @NonNull String packageName, int triggerType, int rateLimitingPeriodHours) {
         mUid = uid;
         mPackageName = packageName;
         mTriggerType = triggerType;
@@ -48,8 +51,8 @@ public final class ProfilingTriggerData {
         mRateLimitingPeriodHours = triggerProto.getRateLimitingPeriodHours();
         mLastTriggeredTimeMs = triggerProto.getLastTriggeredTimeMillis();
     }
-    // LINT.ThenChange(:to_proto)
 
+    // LINT.ThenChange(:to_proto)
 
     public void setLastTriggeredTimeMs(long lastTriggeredTimeMs) {
         mLastTriggeredTimeMs = lastTriggeredTimeMs;
@@ -89,5 +92,5 @@ public final class ProfilingTriggerData {
 
         return builder.build();
     }
-    // LINT.ThenChange(/tests/cts/src/android/profiling/cts/ProfilingServiceTests.java:trigger_equals)
+    // LINT.ThenChange(/tests/mts/src/android/profiling/mts/ProfilingServiceTests.java:trigger_equals)
 }

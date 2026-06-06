@@ -21,6 +21,7 @@ import static android.os.profiling.ProfilingService.TracingState;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Bundle;
+import android.os.IProfilingTriggerCallback;
 import android.os.QueuedResultsWrapper;
 import android.util.Log;
 
@@ -49,33 +50,52 @@ public final class TracingSession {
     // Expected to be populated with ProfilingResult.ERROR_* values.
     private int mErrorStatus = -1; // Default to invalid value.
     private long mProfilingStartTimeMs;
+    // A timestamp of when the request was received. Used for calculating request callback latency.
+    private final long mProfilingRequestTimeMs;
     // LINT.ThenChange(:from_proto)
 
     // Non-persisted params
     @Nullable private final Bundle mParams;
     @Nullable private Process mActiveTrace;
-    @Nullable private Process mActiveRedaction;
     @Nullable private Runnable mProcessResultRunnable;
     @Nullable private String mKey = null;
     @Nullable private String mDestinationFileName = null;
     private long mRedactionStartTimeMs;
     private int mMaxProfilingTimeAllowedMs = 0;
+    @Nullable private IProfilingTriggerCallback mProfilingTriggerCallback = null;
+    private boolean mReturnToAnomalyDetectorOnly = false;
 
-    public TracingSession(int profilingType,  int uid, String packageName, int triggerType,
-            String tag) {
+    public TracingSession(
+            int profilingType,
+            Bundle params,
+            int uid,
+            String packageName,
+            String tag,
+            long keyMostSigBits,
+            long keyLeastSigBits,
+            int triggerType) {
         this(
                 profilingType,
-                null,
+                params,
                 uid,
                 packageName,
                 tag,
-                0L,
-                0L,
-                triggerType);
+                keyMostSigBits,
+                keyLeastSigBits,
+                triggerType,
+                System.currentTimeMillis());
     }
 
-    public TracingSession(int profilingType, Bundle params, int uid, String packageName, String tag,
-            long keyMostSigBits, long keyLeastSigBits, int triggerType) {
+    public TracingSession(
+            int profilingType,
+            Bundle params,
+            int uid,
+            String packageName,
+            String tag,
+            long keyMostSigBits,
+            long keyLeastSigBits,
+            int triggerType,
+            long profilingRequestTimeMs) {
         mProfilingType = profilingType;
         mTriggerType = triggerType;
         mParams = params;
@@ -85,6 +105,7 @@ public final class TracingSession {
         mKeyMostSigBits = keyMostSigBits;
         mKeyLeastSigBits = keyLeastSigBits;
         mState = TracingState.REQUESTED;
+        mProfilingRequestTimeMs = profilingRequestTimeMs;
     }
 
     // LINT.IfChange(from_proto)
@@ -109,6 +130,10 @@ public final class TracingSession {
         mErrorStatus = sessionProto.getErrorStatus();
         mTriggerType = sessionProto.getTriggerType();
         mProfilingStartTimeMs = sessionProto.getProfilingStartTime();
+        mProfilingRequestTimeMs =
+                sessionProto.hasProfilingRequestTime()
+                        ? sessionProto.getProfilingRequestTime()
+                        : -1;
 
         // params is not persisted because we cannot guarantee that it does not contain some large
         // store of data, and because we don't need it anymore once the request has gotten to the
@@ -125,6 +150,7 @@ public final class TracingSession {
             Log.e(TAG, "Attempting to load a queued session with an invalid state.");
         }
     }
+
     // LINT.ThenChange(:to_proto)
 
     /** Generates the config for this request and converts to bytes. */
@@ -142,14 +168,14 @@ public final class TracingSession {
 
     /**
      * Gets the maximum profiling time allowed for this TracingSession.
+     *
      * @return maximum profiling time allowed in ms.
      */
     public int getMaxProfilingTimeAllowedMs() {
         if (mMaxProfilingTimeAllowedMs != 0) {
             return mMaxProfilingTimeAllowedMs;
         }
-        mMaxProfilingTimeAllowedMs =
-                Configs.getMaxProfilingTimeAllowedMs(mProfilingType, mParams);
+        mMaxProfilingTimeAllowedMs = Configs.getMaxProfilingTimeAllowedMs(mProfilingType, mParams);
         return mMaxProfilingTimeAllowedMs;
     }
 
@@ -164,10 +190,6 @@ public final class TracingSession {
 
     public void setActiveTrace(Process activeTrace) {
         mActiveTrace = activeTrace;
-    }
-
-    public void setActiveRedaction(Process activeRedaction) {
-        mActiveRedaction = activeRedaction;
     }
 
     public void setProcessResultRunnable(Runnable processResultRunnable) {
@@ -193,8 +215,8 @@ public final class TracingSession {
     }
 
     /**
-     * Do not call directly!
-     * State should only be updated with {@link ProfilingService#advanceStateAndContinue}.
+     * Do not call directly! State should only be updated with {@link
+     * ProfilingService#advanceStateAndContinue}.
      */
     public void setState(TracingState state) {
         mState = state;
@@ -205,7 +227,7 @@ public final class TracingSession {
         mRetryCount += 1;
     }
 
-    public void setProfilingStartTimeMs(long startTime)  {
+    public void setProfilingStartTimeMs(long startTime) {
         mProfilingStartTimeMs = startTime;
     }
 
@@ -228,6 +250,15 @@ public final class TracingSession {
         mErrorMessage = message;
     }
 
+    public void setProfilingTriggerCallback(
+            @Nullable IProfilingTriggerCallback profilingTriggerCallback) {
+        mProfilingTriggerCallback = profilingTriggerCallback;
+    }
+
+    public void setReturnToAnomalyDetectorOnly(boolean returnToAnomalyDetectorOnly) {
+        mReturnToAnomalyDetectorOnly = returnToAnomalyDetectorOnly;
+    }
+
     @Nullable
     public Bundle getParams() {
         return mParams;
@@ -236,11 +267,6 @@ public final class TracingSession {
     @Nullable
     public Process getActiveTrace() {
         return mActiveTrace;
-    }
-
-    @Nullable
-    public Process getActiveRedaction() {
-        return mActiveRedaction;
     }
 
     @Nullable
@@ -294,9 +320,14 @@ public final class TracingSession {
         return mProfilingStartTimeMs;
     }
 
+    public long getProfilingRequestTimeMs() {
+        return mProfilingRequestTimeMs;
+    }
+
     /**
      * Returns the relative path starting from apps storage dir including name of the file being
      * returned to the client.
+     *
      * @param appRelativePath relative path to app storage.
      * @return relative file path and name of file.
      */
@@ -306,8 +337,11 @@ public final class TracingSession {
             return null;
         }
         if (mDestinationFileName == null) {
-            mDestinationFileName = appRelativePath
-                    + ((this.getRedactedFileName() == null) ? mFileName : mRedactedFileName);
+            mDestinationFileName =
+                    appRelativePath
+                            + ((this.getRedactedFileName() == null)
+                                    ? mFileName
+                                    : mRedactedFileName);
         }
         return mDestinationFileName;
     }
@@ -332,6 +366,15 @@ public final class TracingSession {
 
     public int getTriggerType() {
         return mTriggerType;
+    }
+
+    @Nullable
+    public IProfilingTriggerCallback getProfilingTriggerCallback() {
+        return mProfilingTriggerCallback;
+    }
+
+    public boolean isReturnToAnomalyDetectorOnly() {
+        return mReturnToAnomalyDetectorOnly;
     }
 
     // LINT.IfChange(to_proto)
@@ -362,8 +405,9 @@ public final class TracingSession {
         tracingSessionBuilder.setErrorStatus(mErrorStatus);
         tracingSessionBuilder.setTriggerType(mTriggerType);
         tracingSessionBuilder.setProfilingStartTime(mProfilingStartTimeMs);
+        tracingSessionBuilder.setProfilingRequestTime(mProfilingRequestTimeMs);
 
         return tracingSessionBuilder.build();
     }
-    // LINT.ThenChange(/tests/cts/src/android/profiling/cts/ProfilingServiceTests.java:equals)
+    // LINT.ThenChange(/tests/mts/src/android/profiling/mts/ProfilingServiceTests.java:equals)
 }

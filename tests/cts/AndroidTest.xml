@@ -26,6 +26,7 @@
     <target_preparer class="com.android.tradefed.targetprep.suite.SuiteApkInstaller">
         <option name="cleanup-apks" value="true" />
         <option name="test-file-name" value="CtsProfilingModuleTests.apk" />
+        <option name="test-file-name" value="CtsProfilingTestApp.apk" />
     </target_preparer>
 
     <metrics_collector class="com.android.tradefed.device.metric.FilePullerLogCollector">
@@ -37,6 +38,10 @@
     <test class="com.android.tradefed.testtype.AndroidJUnitTest" >
         <option name="package" value="com.android.profiling.tests" />
     </test>
+
+    <!-- Only run tests if the device under test is SDK version 35 (Android 15) or above. -->
+    <object type="module_controller"
+        class="com.android.tradefed.testtype.suite.module.Sdk35ModuleController" />
 
     <object type="module_controller"
             class="com.android.tradefed.testtype.suite.module.MainlineTestModuleController">

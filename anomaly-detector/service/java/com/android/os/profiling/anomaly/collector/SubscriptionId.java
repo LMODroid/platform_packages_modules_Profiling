@@ -29,20 +29,18 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Represents a unique identifier for a data subscription.
- * This is a value object that wraps a UUID for better type safety, and readability.
- *
- * @hide
+ * Represents a unique identifier for a data subscription. This is a value object that wraps a UUID
+ * for better type safety, and readability.
  */
 @SystemApi(client = SYSTEM_SERVER)
-@FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE)
+@FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public final class SubscriptionId {
     private final UUID mUuid;
 
     /**
      * Private constructor to enforce creation via static factory methods.
+     *
      * @param uuid The underlying UUID. Must not be null.
-     * @throws NullPointerException if the provided UUID is null.
      */
     @VisibleForTesting
     SubscriptionId(@NonNull UUID uuid) {
@@ -52,6 +50,7 @@ public final class SubscriptionId {
 
     /**
      * Generates a new, unique, random SubscriptionId.
+     *
      * @return A new SubscriptionId instance.
      */
     @NonNull

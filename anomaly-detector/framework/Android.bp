@@ -40,29 +40,27 @@ java_sdk_library {
         ":framework-anomaly-detector-sources",
     ],
 
-    libs: [
-        "androidx.annotation_annotation",
-    ],
-
     aconfig_declarations: [
         "android.os.profiling.anomaly.flags-aconfig",
+        "android.os.profiling.anomaly.beta.flags-aconfig",
     ],
 
     static_libs: [
         "anomaly-detector-aconfig-flags-lib",
+        "anomaly-detector-beta-aconfig-flags-lib",
+        "modules-utils-build",
     ],
 
     permitted_packages: [
         "android.app",
-        "android.os",
+        "android.os.profiling.anomaly",
         "android.util",
-        "com.android.modules.utils.build",
         "com.android.internal.profiling.anomaly",
     ],
 
     api_packages: [
         "android.app",
-        "android.os",
+        "android.os.profiling.anomaly",
         "android.util",
     ],
 
@@ -76,5 +74,5 @@ java_sdk_library {
     apex_available: [
         "com.android.profiling",
     ],
-    min_sdk_version: "36",
+    min_sdk_version: "37",
 }

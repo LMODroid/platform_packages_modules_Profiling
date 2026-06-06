@@ -2,9 +2,16 @@ package: "android.os.profiling.anomaly.flags"
 container: "com.android.profiling"
 
 flag {
-   name: "anomaly_detector_core"
+   name: "anomaly_detector_core_c"
    namespace: "backstage_power"
    is_exported: true
-   description: "Flag for the anomaly detection service"
+   description: "Flag for the anomaly detection service in the Android CinnamonBun release"
    bug: "418225779"
+}
+flag {
+   name: "anomaly_detector_memory"
+   namespace: "backstage_power"
+   is_exported: false
+   description: "Flag for the anomaly detection memory feature"
+   bug: "415136779"
 }
