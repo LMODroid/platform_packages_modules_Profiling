@@ -14,3 +14,11 @@
 
 rule com.google.protobuf.** android.os.profiling.protobuf.@1
 rule perfetto.protos.** android.os.profiling.perfetto.protos.@1
+
+# Repackage exported flags (libcore and android.os) to avoid collisions with system framework.
+# Context: Both this APEX module and the platform bundle identical flag classes.
+# Without repackaging, duplicate class names lead to class loader conflicts. Repackaging ensures
+# strict isolation for the Profiling module.
+rule com.android.libcore.** android.os.profiling.flags.libcore.@1
+rule android.os.*Flags* android.os.profiling.flags.android.os.@1Flags@2
+rule android.os.Flags android.os.profiling.flags.android.os.Flags

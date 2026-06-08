@@ -40,6 +40,8 @@ java_library {
         "modules-utils-build",
         "modules-utils-shell-command-handler",
         "profiling_flags_not_exported_lib",
+        "android.os.flags-aconfig-java-export",
+        "libcore_exported_aconfig_flags_lib",
         "service-profiling-proto",
         "perfetto_config_java_protos_system_server_current",
         "anomaly-detector-aconfig-flags-lib",

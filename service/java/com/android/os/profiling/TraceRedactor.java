@@ -142,9 +142,32 @@ public final class TraceRedactor {
 
                 Process process = redactionProcess.start();
 
+                if (isAtLeast26Q4()) {
+                    try {
+                        // If APIs are enabled, set trace_redactor CPUset to
+                        // THREAD_GROUP_SYSTEM
+                        if (com.android.libcore.Flags.openjdk25V2Apis()
+                                && android.os.Flags.exposeSetProcessThreadGroup()) {
+                            int pid = (int) process.pid();
+                            android.os.Process.setProcessThreadGroup(
+                                    pid, android.os.Process.THREAD_GROUP_SYSTEM);
+                            if (DEBUG) {
+                                Log.d(
+                                        TAG,
+                                        "trace_redactor thread group Changed to "
+                                                + "THREAD_GROUP_SYSTEM");
+                            }
+                        }
+                    } catch (Exception e) {
+                        Log.e(TAG, "Failed to set THREAD_GROUP_SYSTEM for trace_redactor", e);
+                    } catch (Throwable t) {
+                        Log.e(TAG, "Missing API when calling pid or setProcessThreadGroup", t);
+                    }
+                }
+
                 // This will perform a polled wait that wakes every 100 ms. If redaction
                 // the expected wait time should not be so long as redaction's execution
-                // is not delayed. However, if redactor every wants to be seriously delayed
+                // is not delayed. However, if redactor ever wants to be seriously delayed
                 // it may be better to perform a non-polled wait like waitFor(long) to avoid
                 // waking up the thread constantly.
                 boolean completed = process.waitFor(maxRuntimeMs, TimeUnit.MILLISECONDS);
@@ -188,5 +211,10 @@ public final class TraceRedactor {
         } finally {
             android.os.Trace.endSection();
         }
+    }
+
+    private boolean isAtLeast26Q4() {
+        // TODO(b/527428650): Change this to CINNAMON_BUN_2 (26Q4).
+        return android.os.Build.VERSION.SDK_INT_FULL >= 3700002;
     }
 }
