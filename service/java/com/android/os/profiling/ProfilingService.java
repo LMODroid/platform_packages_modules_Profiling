@@ -2290,11 +2290,9 @@ public class ProfilingService extends IProfilingService.Stub {
         if (triggerType == ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN
                 || triggerType == ProfilingTrigger.TRIGGER_TYPE_ANR
                 || triggerType == ProfilingTrigger.TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE
-                || (Flags.profiling25q4()
-                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_FORCE_STOP)
+                || triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_FORCE_STOP
                 || triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_RECENTS
-                || (Flags.profiling25q4()
-                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_TASK_MANAGER)
+                || triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_TASK_MANAGER
                 || (Flags.profilingTriggerKillExcessiveCpuUsage()
                         && triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE)
                 || (Flags.profilingTriggerColdStart()

@@ -56,7 +56,6 @@ public final class ProfilingTrigger {
      *
      * <p>System will provide a snapshot of a running system trace in response to this trigger.
      */
-    @FlaggedApi(Flags.FLAG_PROFILING_25Q4)
     public static final int TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE = 3;
 
     /**
@@ -65,7 +64,6 @@ public final class ProfilingTrigger {
      *
      * <p>System will provide a snapshot of a running system trace in response to this trigger.
      */
-    @FlaggedApi(Flags.FLAG_PROFILING_25Q4)
     public static final int TRIGGER_TYPE_KILL_FORCE_STOP = 4;
 
     /**
@@ -84,7 +82,6 @@ public final class ProfilingTrigger {
      *
      * <p>System will provide a snapshot of a running system trace in response to this trigger.
      */
-    @FlaggedApi(Flags.FLAG_PROFILING_25Q4)
     public static final int TRIGGER_TYPE_KILL_TASK_MANAGER = 6;
 
     /**
@@ -289,10 +286,10 @@ public final class ProfilingTrigger {
     public static boolean isValidRequestTriggerType(int triggerType) {
         return triggerType == TRIGGER_TYPE_APP_FULLY_DRAWN
                 || triggerType == TRIGGER_TYPE_ANR
-                || (Flags.profiling25q4() && triggerType == TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE)
-                || (Flags.profiling25q4() && triggerType == TRIGGER_TYPE_KILL_FORCE_STOP)
+                || triggerType == TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE
+                || triggerType == TRIGGER_TYPE_KILL_FORCE_STOP
                 || triggerType == TRIGGER_TYPE_KILL_RECENTS
-                || (Flags.profiling25q4() && triggerType == TRIGGER_TYPE_KILL_TASK_MANAGER)
+                || triggerType == TRIGGER_TYPE_KILL_TASK_MANAGER
                 || (Flags.profilingTriggerOom() && triggerType == TRIGGER_TYPE_OOM)
                 || (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()
                         && triggerType == TRIGGER_TYPE_ANOMALY)

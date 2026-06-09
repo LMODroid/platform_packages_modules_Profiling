@@ -708,7 +708,6 @@ public final class ProfilingManager {
      *
      * <p>See {@link #addProfilingTriggers} for more on triggers.
      */
-    @FlaggedApi(Flags.FLAG_PROFILING_25Q4)
     public void addAllProfilingTriggers() {
         synchronized (mLock) {
             final IProfilingService service = getOrCreateIProfilingServiceLocked(false);
@@ -838,7 +837,6 @@ public final class ProfilingManager {
      * trigger. Apps must register interest in this trigger in order to receive the result using
      * either {@link #addProfilingTriggers} or {@link #addAllProfilingTriggers()}.
      */
-    @FlaggedApi(Flags.FLAG_PROFILING_25Q4)
     public void requestRunningSystemTrace(@Nullable String tag) {
         synchronized (mLock) {
             final IProfilingService service = getOrCreateIProfilingServiceLocked(false);
