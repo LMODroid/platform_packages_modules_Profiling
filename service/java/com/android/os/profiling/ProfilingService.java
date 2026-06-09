@@ -2292,8 +2292,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 || triggerType == ProfilingTrigger.TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE
                 || (Flags.profiling25q4()
                         && triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_FORCE_STOP)
-                || (Flags.profilingTriggerKillRecents()
-                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_RECENTS)
+                || triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_RECENTS
                 || (Flags.profiling25q4()
                         && triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_TASK_MANAGER)
                 || (Flags.profilingTriggerKillExcessiveCpuUsage()

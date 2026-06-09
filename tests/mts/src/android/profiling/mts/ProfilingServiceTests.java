@@ -3303,10 +3303,7 @@ public final class ProfilingServiceTests {
      * individual triggers.
      */
     @Test
-    @RequiresFlagsEnabled({
-        android.os.profiling.Flags.FLAG_PROFILING_25Q4,
-        android.os.profiling.Flags.FLAG_PROFILING_TRIGGER_KILL_RECENTS
-    })
+    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PROFILING_25Q4)
     public void testSystemTriggeredProfiling_AddTriggerAll() throws Exception {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3382,10 +3379,7 @@ public final class ProfilingServiceTests {
      * javadoc for more details.
      */
     @Test
-    @RequiresFlagsEnabled({
-        android.os.profiling.Flags.FLAG_PROFILING_25Q4,
-        android.os.profiling.Flags.FLAG_PROFILING_TRIGGER_KILL_RECENTS
-    })
+    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PROFILING_25Q4)
     public void testSystemTriggeredProfiling_GetTriggerDataObject() throws Exception {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
