@@ -30,7 +30,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import android.os.Bundle;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
-import android.os.profiling.Flags;
 import android.os.profiling.ProfilingStatsLog;
 
 import com.android.compatibility.common.util.SystemUtil;
@@ -265,12 +264,10 @@ public final class ProfilingTestUtils {
             // Anomaly trigger types do not respect Profiling rate limiting, so the rate limiter
             // disabled message would not be relevant and is therefore not added.
             expect.withMessage("result.getErrorMessage()").that(result.getErrorMessage()).isNull();
-        } else if (Flags.addRateLimiterDisabledToResult()) {
+        } else {
             expect.withMessage("result.getErrorMessage()")
                     .that(result.getErrorMessage())
                     .isNotNull();
-        } else {
-            expect.withMessage("result.getErrorMessage()").that(result.getErrorMessage()).isNull();
         }
     }
 
