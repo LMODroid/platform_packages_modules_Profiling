@@ -604,9 +604,7 @@ public class ProfilingService extends IProfilingService.Stub {
      */
     @VisibleForTesting
     public void loadQueueFromPersistedData() {
-        if (!Flags.persistQueue()) {
-            return;
-        }
+
 
         // Setup persist files
         try {
@@ -4111,10 +4109,7 @@ public class ProfilingService extends IProfilingService.Stub {
      */
     @VisibleForTesting
     public void maybePersistToDisk() {
-        if (!Flags.persistQueue() && !Flags.systemTriggeredProfilingNew()) {
-            // No persisting is enabled.
-            return;
-        }
+
 
         synchronized (mLock) {
             if (mPersistScheduled) {
@@ -4131,9 +4126,7 @@ public class ProfilingService extends IProfilingService.Stub {
                             new Runnable() {
                                 @Override
                                 public void run() {
-                                    if (Flags.persistQueue()) {
-                                        persistQueueToDisk();
-                                    }
+                                    persistQueueToDisk();
                                     if (Flags.systemTriggeredProfilingNew()) {
                                         persistAppTriggersToDisk();
                                     }
@@ -4153,9 +4146,7 @@ public class ProfilingService extends IProfilingService.Stub {
 
         // If we got here then either persist frequency is 0 or it has already been longer than
         // persist frequency since the last persist. Persist immediately.
-        if (Flags.persistQueue()) {
-            persistQueueToDisk();
-        }
+        persistQueueToDisk();
         if (Flags.systemTriggeredProfilingNew()) {
             persistAppTriggersToDisk();
         }
@@ -4164,9 +4155,6 @@ public class ProfilingService extends IProfilingService.Stub {
     /** Persist the current queue to disk after cleaning it up. */
     @VisibleForTesting
     public void persistQueueToDisk() {
-        if (!Flags.persistQueue()) {
-            return;
-        }
 
         // Check if file exists
         try {
