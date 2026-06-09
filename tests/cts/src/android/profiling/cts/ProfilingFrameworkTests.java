@@ -381,7 +381,6 @@ public final class ProfilingFrameworkTests {
      * non-empty file.
      */
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_SYSTEM_TRACE_ADD_STACK_SAMPLING)
     public void testRequestSystemTraceWithStackSamplingSuccess() throws Exception {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 
@@ -909,7 +908,6 @@ public final class ProfilingFrameworkTests {
      * trace with stack sampling type.
      */
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_SYSTEM_TRACE_ADD_STACK_SAMPLING)
     public void testSystemTraceWithStackSamplingKillswitchEnabled() throws Exception {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 

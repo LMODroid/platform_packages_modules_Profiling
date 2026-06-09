@@ -87,13 +87,6 @@ flag {
      bug: "448360272"
 }
 
-flag {
-     name: "system_trace_add_stack_sampling"
-     namespace: "system_performance"
-     is_exported: false
-     description: "Enables adding stack sampling to system trace profiling type."
-     bug: "432284821"
-}
 
 flag {
      name: "profiling_trigger_kill_excessive_cpu_usage"
