@@ -43,9 +43,7 @@ import android.content.IntentFilter;
 import android.os.Bundle;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
-import android.os.profiling.Flags;
 import android.os.profiling.ProfilingStatsLog;
-import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.util.Log;
@@ -97,8 +95,6 @@ public class ProfilingMemoryLimiterTests {
                 DeviceConfigHelper.SYSTEM_TRIGGERED_DEBUG_PACKAGE_NAME,
                 "android.profiling.cts.profilingapp");
 
-        // Ensure profiling is enabled and allow all apps (bypass debuggable check for test).
-        overrideDeviceConfig(DeviceConfigHelper.NAMESPACE, "system_triggered_profiling_new", true);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE, "system_triggered_profiling_all_apps", true);
         overrideDeviceConfig("backstage_power", "anomaly_detector_core_c", true);
@@ -136,7 +132,6 @@ public class ProfilingMemoryLimiterTests {
     }
 
     @Test
-    @RequiresFlagsEnabled({Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW})
     public void testMemoryAnomalyTrigger() throws Exception {
         // Anomaly trigger was added in C.
         assumeTrue("SDK level must be at least C", SdkLevel.isAtLeastC());

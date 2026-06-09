@@ -16,12 +16,10 @@
 
 package android.os;
 
-import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.os.profiling.Flags;
 import android.text.TextUtils;
 
 import java.lang.annotation.Retention;
@@ -180,7 +178,6 @@ public final class ProfilingResult implements Parcelable {
      * Trigger type that started this profiling, or {@link ProfilingTrigger#TRIGGER_TYPE_NONE} for
      * profiling not started by a trigger.
      */
-    @FlaggedApi(Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public int getTriggerType() {
         return mTriggerType;
     }
@@ -196,10 +193,8 @@ public final class ProfilingResult implements Parcelable {
 
         final ProfilingResult o = (ProfilingResult) other;
 
-        if (Flags.systemTriggeredProfilingNew()) {
-            if (mTriggerType != o.getTriggerType()) {
-                return false;
-            }
+        if (mTriggerType != o.getTriggerType()) {
+            return false;
         }
 
         return mErrorCode == o.getErrorCode()

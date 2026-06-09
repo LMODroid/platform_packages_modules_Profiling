@@ -4,10 +4,10 @@ package android.os {
 
   public final class ProfilingManager {
     method public void addAllProfilingTriggers();
-    method @FlaggedApi("android.os.profiling.system_triggered_profiling_new") public void addProfilingTriggers(@NonNull java.util.List<android.os.ProfilingTrigger>);
-    method @FlaggedApi("android.os.profiling.system_triggered_profiling_new") public void clearProfilingTriggers();
+    method public void addProfilingTriggers(@NonNull java.util.List<android.os.ProfilingTrigger>);
+    method public void clearProfilingTriggers();
     method public void registerForAllProfilingResults(@NonNull java.util.concurrent.Executor, @NonNull java.util.function.Consumer<android.os.ProfilingResult>);
-    method @FlaggedApi("android.os.profiling.system_triggered_profiling_new") public void removeProfilingTriggersByType(@NonNull int[]);
+    method public void removeProfilingTriggersByType(@NonNull int[]);
     method public void requestProfiling(int, @Nullable android.os.Bundle, @Nullable String, @Nullable android.os.CancellationSignal, @Nullable java.util.concurrent.Executor, @Nullable java.util.function.Consumer<android.os.ProfilingResult>);
     method public void requestRunningSystemTrace(@Nullable String);
     method public void unregisterForAllProfilingResults(@Nullable java.util.function.Consumer<android.os.ProfilingResult>);
@@ -23,7 +23,7 @@ package android.os {
     method @Nullable public String getErrorMessage();
     method @Nullable public String getResultFilePath();
     method @Nullable public String getTag();
-    method @FlaggedApi("android.os.profiling.system_triggered_profiling_new") public int getTriggerType();
+    method public int getTriggerType();
     method public void writeToParcel(@NonNull android.os.Parcel, int);
     field @NonNull public static final android.os.Parcelable.Creator<android.os.ProfilingResult> CREATOR;
     field public static final int ERROR_FAILED_EXECUTING = 4; // 0x4
@@ -37,7 +37,7 @@ package android.os {
     field public static final int ERROR_UNKNOWN = 8; // 0x8
   }
 
-  @FlaggedApi("android.os.profiling.system_triggered_profiling_new") public final class ProfilingTrigger {
+  public final class ProfilingTrigger {
     method public int getRateLimitingPeriodHours();
     method public int getTriggerType();
     field @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public static final int TRIGGER_TYPE_ANOMALY = 8; // 0x8
@@ -54,7 +54,7 @@ package android.os {
     field @FlaggedApi("android.os.profiling.profiling_trigger_oom") public static final int TRIGGER_TYPE_OOM = 7; // 0x7
   }
 
-  @FlaggedApi("android.os.profiling.system_triggered_profiling_new") public static final class ProfilingTrigger.Builder {
+  public static final class ProfilingTrigger.Builder {
     ctor public ProfilingTrigger.Builder(int);
     method @NonNull public android.os.ProfilingTrigger build();
     method @NonNull public android.os.ProfilingTrigger.Builder setRateLimitingPeriodHours(int);

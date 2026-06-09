@@ -1128,7 +1128,6 @@ public final class ProfilingFrameworkTests {
      */
     @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingManager lock.
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testSystemTriggeredProfiling() throws Exception {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 
@@ -1405,7 +1404,6 @@ public final class ProfilingFrameworkTests {
      */
     @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingManager lock.
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testSystemTriggeredProfilingRemove() throws Exception {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 
@@ -1452,7 +1450,6 @@ public final class ProfilingFrameworkTests {
      */
     @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingManager lock.
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testSystemTriggeredProfilingClear() throws Exception {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 

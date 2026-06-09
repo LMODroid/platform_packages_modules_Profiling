@@ -2117,7 +2117,6 @@ public final class ProfilingServiceTests {
      * all previous triggers.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testAppTriggersPersist_PersistAndRestore() {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -2192,7 +2191,6 @@ public final class ProfilingServiceTests {
      * loaded set to true, and correct methods called.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testAppTriggersPersist_NoPersistFile() {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -2993,7 +2991,6 @@ public final class ProfilingServiceTests {
      * the same trigger, uid, and process name are used.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testAddTriggers() throws Exception {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3061,7 +3058,6 @@ public final class ProfilingServiceTests {
 
     /** Test that app level rate limiting works correctly in the allow case. */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testProcessTrigger_appLevelRateLimit_allow() throws Exception {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3112,7 +3108,6 @@ public final class ProfilingServiceTests {
 
     /** Test that app level rate limiting works correctly in the deny case. */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testProcessTrigger_appLevelRateLimit_deny() throws Exception {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3164,7 +3159,6 @@ public final class ProfilingServiceTests {
 
     /** Test that system level rate limiting works correctly in the allow case. */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testProcessTrigger_systemLevelRateLimit_allow() throws Exception {
         overrideRateLimiterDefaults();
 
@@ -3204,7 +3198,6 @@ public final class ProfilingServiceTests {
 
     /** Test that system level rate limiting works correctly in the deny case. */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testProcessTrigger_systemLevelRateLimit_deny() throws Exception {
         overrideRateLimiterDefaults();
 
@@ -3253,7 +3246,6 @@ public final class ProfilingServiceTests {
      * run delay for correct amount of time.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testSystemTriggeredProfiling_Scheduling() throws Exception {
         // Override system triggered trace start values so that the trace will be attempted to be
         // started within the test duration. If these values are changed, make sure to update the
@@ -3458,7 +3450,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testStartSystemTriggeredTrace_OnlyNonTraceTriggers_NotStarted() {
         // First, clear any existing triggers.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3491,7 +3482,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testStartSystemTriggeredTrace_MixedTriggers_Started() {
         // First, clear any existing triggers.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3524,7 +3514,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testStartSystemTriggeredTrace_AppHasQuota_Started() {
         // First, clear any existing triggers.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3555,7 +3544,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testStartSystemTriggeredTrace_NoAppHasQuota_NotStarted() {
         // First, clear any existing triggers.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3596,7 +3584,6 @@ public final class ProfilingServiceTests {
 
     @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingService lock.
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testCheckAndEndSystemTriggeredTraceIfNoEligibleApps_NoQuota_Stopped()
             throws Exception {
         // Setup: Start a system triggered trace (mocking the process)

@@ -18,7 +18,6 @@ package android.os;
 import static android.os.Build.VERSION.SDK_INT;
 import static android.os.ProfilingTrigger.TriggerType;
 
-import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
@@ -362,9 +361,7 @@ public final class ProfilingManager {
                                                     null,
                                                     tag,
                                                     "ProfilingService is not available",
-                                                    Flags.systemTriggeredProfilingNew()
-                                                            ? ProfilingTrigger.TRIGGER_TYPE_NONE
-                                                            : 0)));
+                                                    ProfilingTrigger.TRIGGER_TYPE_NONE)));
                     if (DEBUG) Log.d(TAG, "ProfilingService is not available");
                     return;
                 }
@@ -379,9 +376,7 @@ public final class ProfilingManager {
                                                     null,
                                                     tag,
                                                     "Failed to resolve package name",
-                                                    Flags.systemTriggeredProfilingNew()
-                                                            ? ProfilingTrigger.TRIGGER_TYPE_NONE
-                                                            : 0)));
+                                                    ProfilingTrigger.TRIGGER_TYPE_NONE)));
                     if (DEBUG) Log.d(TAG, "Failed to resolve package name.");
                     return;
                 }
@@ -459,9 +454,7 @@ public final class ProfilingManager {
                                                 null,
                                                 null,
                                                 "Binder exception processing request",
-                                                Flags.systemTriggeredProfilingNew()
-                                                        ? ProfilingTrigger.TRIGGER_TYPE_NONE
-                                                        : 0)));
+                                                ProfilingTrigger.TRIGGER_TYPE_NONE)));
                 return;
             }
             mCallbacks.add(new ProfilingRequestCallbackWrapper(executor, listener, null));
@@ -660,7 +653,6 @@ public final class ProfilingManager {
      * aligned with their needs. More details can be found at {@link
      * ProfilingTrigger.Builder#setRateLimitingPeriodHours}.
      */
-    @FlaggedApi(Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void addProfilingTriggers(@NonNull List<ProfilingTrigger> triggers) {
         synchronized (mLock) {
             if (triggers.isEmpty()) {
@@ -734,7 +726,6 @@ public final class ProfilingManager {
         }
     }
 
-    @FlaggedApi(Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     private List<ProfilingTriggerValueParcel> toValueParcelList(
             List<ProfilingTrigger> triggerList) {
         List<ProfilingTriggerValueParcel> triggerValueParcelList =
@@ -749,7 +740,6 @@ public final class ProfilingManager {
 
     /** Remove triggers for this process with trigger types in the provided list. */
     @SuppressWarnings("NewApi")
-    @FlaggedApi(Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void removeProfilingTriggersByType(@NonNull @TriggerType int[] triggers) {
         synchronized (mLock) {
             if (triggers.length == 0) {
@@ -795,7 +785,6 @@ public final class ProfilingManager {
 
     /** Remove all triggers for this process. */
     @SuppressWarnings("NewApi")
-    @FlaggedApi(Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void clearProfilingTriggers() {
         synchronized (mLock) {
             mRegisteredTriggerTypes.clear();

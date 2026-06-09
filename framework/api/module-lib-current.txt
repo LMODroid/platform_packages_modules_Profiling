@@ -7,7 +7,7 @@ package android.os {
     method public static void setProfilingServiceManager(@NonNull android.os.ProfilingServiceManager);
   }
 
-  @FlaggedApi("android.os.profiling.system_triggered_profiling_new") public class ProfilingServiceHelper {
+  public class ProfilingServiceHelper {
     method @NonNull public static android.os.ProfilingServiceHelper getInstance();
     method public void onProfilingTriggerOccurred(int, @NonNull String, int);
     method @FlaggedApi("android.os.profiling.profiling_trigger_oom") @NonNull public java.time.Duration profileApplicationCrash(int, @NonNull String, @NonNull android.app.ApplicationErrorReport.CrashInfo, @NonNull java.util.concurrent.Executor, @NonNull Runnable);

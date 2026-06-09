@@ -27,7 +27,6 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 
 /** Encapsulates a single profiling trigger. */
-@FlaggedApi(Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
 public final class ProfilingTrigger {
 
     // LINT.IfChange(trigger_types)
@@ -191,7 +190,6 @@ public final class ProfilingTrigger {
     }
 
     /** Builder class to create a {@link ProfilingTrigger} object. */
-    @FlaggedApi(Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public static final class Builder {
         // Trigger type has to be set, so make it an object and set to null.
         private int mBuilderTriggerType;

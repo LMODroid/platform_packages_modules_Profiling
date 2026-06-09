@@ -849,10 +849,7 @@ public class ProfilingService extends IProfilingService.Stub {
      */
     @VisibleForTesting
     public void scheduleNextSystemTriggeredTraceStart() {
-        if (!Flags.systemTriggeredProfilingNew()) {
-            // Feature disabled.
-            return;
-        }
+
 
         if (mStartSystemTriggeredTraceScheduledFuture != null) {
             // If an existing start is already scheduled, don't schedule another.
@@ -1498,10 +1495,7 @@ public class ProfilingService extends IProfilingService.Stub {
      * cleaner. When cleaning up the system triggered flag, remove this method and inline the value.
      */
     private int getTriggerTypeNone() {
-        if (Flags.systemTriggeredProfilingNew()) {
-            return ProfilingTrigger.TRIGGER_TYPE_NONE;
-        }
-        return 0;
+        return ProfilingTrigger.TRIGGER_TYPE_NONE;
     }
 
     /** Call from application to register a callback object. */
@@ -2082,10 +2076,7 @@ public class ProfilingService extends IProfilingService.Stub {
      */
     @VisibleForTesting
     public void startSystemTriggeredTrace() {
-        if (!Flags.systemTriggeredProfilingNew()) {
-            // Flag disabled.
-            return;
-        }
+
 
         if (!mAppTriggersLoaded) {
             // Until the triggers are loaded we can't create a proper config so just return.
@@ -2216,15 +2207,7 @@ public class ProfilingService extends IProfilingService.Stub {
                     uid, triggerType, LoggingHelper.TRIGGER_CALLBACK_STATUS_RECEIVED);
         }
 
-        if (!Flags.systemTriggeredProfilingNew()) {
-            // Flag disabled.
-            performTriggerCallback(
-                    uid,
-                    triggerType,
-                    LoggingHelper.TRIGGER_CALLBACK_STATUS_FEATURE_DISABLED,
-                    callback);
-            return;
-        }
+
 
         if ((Flags.profiling25q4()
                         && triggerType == ProfilingTrigger.TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE)
@@ -2927,10 +2910,7 @@ public class ProfilingService extends IProfilingService.Stub {
      */
     @VisibleForTesting
     public void addTrigger(ProfilingTriggerData trigger, boolean maybePersist) {
-        if (!Flags.systemTriggeredProfilingNew()) {
-            // Flag disabled.
-            return;
-        }
+
 
         if (!ProfilingTrigger.isValidRequestTriggerType(trigger.getTriggerType())
                 && trigger.getTriggerType() != ProfilingTriggerData.TRIGGER_ALL) {
@@ -4124,9 +4104,7 @@ public class ProfilingService extends IProfilingService.Stub {
                                 @Override
                                 public void run() {
                                     persistQueueToDisk();
-                                    if (Flags.systemTriggeredProfilingNew()) {
-                                        persistAppTriggersToDisk();
-                                    }
+                                    persistAppTriggersToDisk();
                                     mPersistScheduled = false;
                                 }
                             };
@@ -4144,9 +4122,7 @@ public class ProfilingService extends IProfilingService.Stub {
         // If we got here then either persist frequency is 0 or it has already been longer than
         // persist frequency since the last persist. Persist immediately.
         persistQueueToDisk();
-        if (Flags.systemTriggeredProfilingNew()) {
-            persistAppTriggersToDisk();
-        }
+        persistAppTriggersToDisk();
     }
 
     /** Persist the current queue to disk after cleaning it up. */
