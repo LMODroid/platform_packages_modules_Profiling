@@ -1080,7 +1080,7 @@ public class ProfilingService extends IProfilingService.Stub {
                     session.setError(ProfilingResult.ERROR_NONE);
                 }
                 processTracingSessionResultCallback(
-                        session, !Flags.notifyResultDelivered() /* Continue advancing session */);
+                        session, false /* Continue advancing session */);
 
                 // This is a good place to persist the queue if possible because the processing work
                 // is complete and we tried to send a callback to the app. If the callback
@@ -1093,7 +1093,7 @@ public class ProfilingService extends IProfilingService.Stub {
             case ERROR_OCCURRED:
                 // An error has occurred, proceed to callback.
                 processTracingSessionResultCallback(
-                        session, !Flags.notifyResultDelivered() /* Continue advancing session */);
+                        session, false /* Continue advancing session */);
 
                 // This is a good place to persist the queue if possible because the processing work
                 // is complete and we tried to send a callback to the app. If the callback
@@ -1607,9 +1607,6 @@ public class ProfilingService extends IProfilingService.Stub {
 
     /** Call from manager to notify that the result has been successfully delivered to the app. */
     public void notifyResultDelivered(long keyMostSigBits, long keyLeastSigBits) {
-        if (!Flags.notifyResultDelivered()) {
-            return;
-        }
         int uid = Binder.getCallingUid();
         List<TracingSession> sessions = mQueuedTracingResults.get(uid);
         if (sessions == null) {
@@ -2364,13 +2361,11 @@ public class ProfilingService extends IProfilingService.Stub {
 
             long keyMostSigBits = 0L;
             long keyLeastSigBits = 0L;
-            if (Flags.notifyResultDelivered()) {
-                // Generate a random key for this trigger so that we can uniquely identify the
-                // session later.
-                UUID key = UUID.randomUUID();
-                keyMostSigBits = key.getMostSignificantBits();
-                keyLeastSigBits = key.getLeastSignificantBits();
-            }
+            // Generate a random key for this trigger so that we can uniquely identify the
+            // session later.
+            UUID key = UUID.randomUUID();
+            keyMostSigBits = key.getMostSignificantBits();
+            keyLeastSigBits = key.getLeastSignificantBits();
 
             // If a future trigger requires starting a new trace rather than leveraging the existing
             // one, then an additional condition will need to be added to this check.
