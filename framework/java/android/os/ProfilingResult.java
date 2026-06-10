@@ -29,7 +29,6 @@ import java.lang.annotation.RetentionPolicy;
 import java.util.Objects;
 
 /** Encapsulates results of a single profiling request operation. */
-@FlaggedApi(Flags.FLAG_TELEMETRY_APIS)
 public final class ProfilingResult implements Parcelable {
 
     // LINT.IfChange(params)

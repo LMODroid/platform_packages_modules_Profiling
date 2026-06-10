@@ -116,7 +116,6 @@ import java.util.function.Consumer;
  * User Data Using ProfilingManager</a> for a detailed guide on using this API, covering capturing
  * Profiling all they way through interpreting the results.
  */
-@FlaggedApi(Flags.FLAG_TELEMETRY_APIS)
 public final class ProfilingManager {
     private static final String TAG = ProfilingManager.class.getSimpleName();
     private static final boolean DEBUG = false;

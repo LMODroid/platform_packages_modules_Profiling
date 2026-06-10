@@ -2,7 +2,7 @@
 // - style=java
 package android.os {
 
-  @FlaggedApi("android.os.profiling.telemetry_apis") public final class ProfilingManager {
+  public final class ProfilingManager {
     method @FlaggedApi("android.os.profiling.profiling_25q4") public void addAllProfilingTriggers();
     method @FlaggedApi("android.os.profiling.system_triggered_profiling_new") public void addProfilingTriggers(@NonNull java.util.List<android.os.ProfilingTrigger>);
     method @FlaggedApi("android.os.profiling.system_triggered_profiling_new") public void clearProfilingTriggers();
@@ -17,7 +17,7 @@ package android.os {
     field public static final int PROFILING_TYPE_SYSTEM_TRACE = 4; // 0x4
   }
 
-  @FlaggedApi("android.os.profiling.telemetry_apis") public final class ProfilingResult implements android.os.Parcelable {
+  public final class ProfilingResult implements android.os.Parcelable {
     method public int describeContents();
     method public int getErrorCode();
     method @Nullable public String getErrorMessage();
