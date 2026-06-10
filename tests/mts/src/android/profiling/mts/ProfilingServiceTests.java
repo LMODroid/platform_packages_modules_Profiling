@@ -64,7 +64,6 @@ import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
 import android.os.ProfilingTriggerValueParcel;
 import android.os.TestLooperManager;
-import android.os.profiling.Flags;
 import android.os.profiling.LoggingHelper;
 import android.os.profiling.MemoryAnomalyRateLimiter;
 import android.os.profiling.ProfilingService;
@@ -4348,7 +4347,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_PROFILING_TRIGGER_OOM)
     public void testProcessTrigger_GeneratesKey() {
         // Setup rate limiter to allow.
         doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)

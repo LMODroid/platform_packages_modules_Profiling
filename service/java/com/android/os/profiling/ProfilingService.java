@@ -2292,12 +2292,9 @@ public class ProfilingService extends IProfilingService.Stub {
                     uid, triggerType, LoggingHelper.TRIGGER_CALLBACK_STATUS_RECEIVED);
         }
 
-
-
         if ((Flags.profiling25q4()
                         && triggerType == ProfilingTrigger.TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE)
-                || (Flags.profilingTriggerOom()
-                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_OOM)) {
+                || triggerType == ProfilingTrigger.TRIGGER_TYPE_OOM) {
             // Triggers of these types are expected to come from the process that the trigger
             // relates to, so enforce that caller matches package name.
             enforceCallerMatchesPackageName(packageName);
@@ -2366,7 +2363,7 @@ public class ProfilingService extends IProfilingService.Stub {
             return ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE;
         }
 
-        if ((Flags.profilingTriggerOom() && triggerType == ProfilingTrigger.TRIGGER_TYPE_OOM)
+        if (triggerType == ProfilingTrigger.TRIGGER_TYPE_OOM
                 || (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()
                         && triggerType == ProfilingTrigger.TRIGGER_TYPE_ANOMALY)) {
             // Anomaly trigger types are sent from anomaly detector service and include an

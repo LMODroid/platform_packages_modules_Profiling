@@ -16,7 +16,6 @@
 
 package android.os;
 
-import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresNoPermission;
@@ -141,7 +140,6 @@ public class ProfilingServiceHelper {
      *     which case blocking is not necessary and the provided runnable will be queued to the
      *     executor before the method completes.
      */
-    @FlaggedApi(Flags.FLAG_PROFILING_TRIGGER_OOM)
     @NonNull
     public Duration profileApplicationCrash(
             int uid,
