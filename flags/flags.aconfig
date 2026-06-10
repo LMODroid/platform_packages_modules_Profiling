@@ -68,16 +68,6 @@ flag {
      bug: "406809160"
 }
 
-flag {
-     name: "add_rate_limiter_disabled_to_result"
-     namespace: "system_performance"
-     is_exported: false
-     description: "Adds rate limiter disabled message to result error message."
-     bug: "435462552"
-     metadata {
-        purpose: PURPOSE_BUGFIX
-     }
-}
 
 flag {
      name: "profiling_trigger_oom"
@@ -87,13 +77,6 @@ flag {
      bug: "448360272"
 }
 
-flag {
-     name: "system_trace_add_stack_sampling"
-     namespace: "system_performance"
-     is_exported: false
-     description: "Enables adding stack sampling to system trace profiling type."
-     bug: "432284821"
-}
 
 flag {
      name: "profiling_trigger_kill_excessive_cpu_usage"

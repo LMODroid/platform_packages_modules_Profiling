@@ -1085,10 +1085,6 @@ public final class Configs {
         StackSamplingParams stackSamplingParams = null;
 
         if (getAndRemove(ProfilingManager.KEY_COLLECT_STACK_SAMPLING, false, params)) {
-            if (!Flags.systemTraceAddStackSampling()) {
-                throw new IllegalArgumentException(
-                        "Adding stack sampling to system trace is not supported.");
-            }
 
             initializeStackSamplingConfigsIfNecessary();
 

@@ -1072,13 +1072,9 @@ public class ProfilingService extends IProfilingService.Stub {
                 break;
             case COPIED_FILE:
                 // File has already been copied to app storage, proceed to callback.
-                if (Flags.addRateLimiterDisabledToResult()) {
-                    // Set error using existing error message to retain message in case it was set
-                    // to indicate that rate limiter was disabled.
-                    session.setError(ProfilingResult.ERROR_NONE, session.getErrorMessage());
-                } else {
-                    session.setError(ProfilingResult.ERROR_NONE);
-                }
+                // Set error using existing error message to retain message in case it was set
+                // to indicate that rate limiter was disabled.
+                session.setError(ProfilingResult.ERROR_NONE, session.getErrorMessage());
                 processTracingSessionResultCallback(
                         session, !Flags.notifyResultDelivered() /* Continue advancing session */);
 
@@ -1418,8 +1414,7 @@ public class ProfilingService extends IProfilingService.Stub {
                                 keyLeastSigBits,
                                 getTriggerTypeNone(),
                                 profilingRequestTimeMs);
-                if (Flags.addRateLimiterDisabledToResult()
-                        && getRateLimiter().isRateLimiterDisabled()) {
+                if (getRateLimiter().isRateLimiterDisabled()) {
                     session.setErrorMessage(RATE_LIMITER_DISABLED_ERROR_MESSAGE);
                 }
                 advanceTracingSession(session, TracingState.APPROVED);
@@ -2469,8 +2464,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 session.setProfilingTriggerCallback(callback);
                 session.setReturnToAnomalyDetectorOnly(returnToAnomalyDetectorOnly);
 
-                if (Flags.addRateLimiterDisabledToResult()
-                        && packageName.equals(mDebugPackageName)) {
+                if (packageName.equals(mDebugPackageName)) {
                     session.setErrorMessage(RATE_LIMITER_DISABLED_ERROR_MESSAGE);
                 }
                 advanceTracingSession(session, TracingState.APPROVED);
@@ -2740,8 +2734,7 @@ public class ProfilingService extends IProfilingService.Stub {
         session.setFileName(unredactedFullName);
         session.setProfilingStartTimeMs(System.currentTimeMillis());
         session.setReturnToAnomalyDetectorOnly(returnToAnomalyDetectorOnly);
-        if (Flags.addRateLimiterDisabledToResult()
-                && packageName.equals(mDebugPackageName)
+        if (packageName.equals(mDebugPackageName)
                 && !ProfilingTrigger.isAnomalyTriggerType(triggerType)) {
             // Don't add for anomaly type triggers because anomaly does not respect rate limiting,
             // so whether rate limiting was disabled has no impact on anomaly sessions.
