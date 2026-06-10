@@ -140,7 +140,6 @@ public final class ProfilingTrigger {
      * <p>Note: There might be a delay before profiling begins, similar to when {@link
      * ProfilingManager#requestProfiling} is used.
      */
-    @FlaggedApi(Flags.FLAG_PROFILING_TRIGGER_COLD_START)
     public static final int TRIGGER_TYPE_COLD_START = 10;
 
     /**
@@ -293,7 +292,7 @@ public final class ProfilingTrigger {
                         && triggerType == TRIGGER_TYPE_ANOMALY)
                 || (Flags.profilingTriggerKillExcessiveCpuUsage()
                         && triggerType == TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE)
-                || (Flags.profilingTriggerColdStart() && triggerType == TRIGGER_TYPE_COLD_START)
+                || triggerType == TRIGGER_TYPE_COLD_START
                 || (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()
                         && triggerType == TRIGGER_TYPE_APP_COMPAT);
     }

@@ -1221,7 +1221,6 @@ public final class ProfilingFrameworkTests {
      */
     @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingManager lock.
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_PROFILING_TRIGGER_COLD_START)
     public void testSystemTriggeredProfilingColdStart() throws Exception {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 
@@ -1261,7 +1260,6 @@ public final class ProfilingFrameworkTests {
 
     /** Test that Stopping an active triggered profiling session works correctly. */
     @Test
-    @RequiresFlagsEnabled({android.os.profiling.Flags.FLAG_PROFILING_TRIGGER_COLD_START})
     public void testStopActiveProfiling() {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 

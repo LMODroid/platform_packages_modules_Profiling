@@ -114,7 +114,6 @@ public class ProfilingServiceHelper {
      * @param packageName The package name of the process that is being profiled.
      * @param triggerType The trigger type of the profiling session to stop.
      */
-    @FlaggedApi(Flags.FLAG_PROFILING_TRIGGER_COLD_START)
     public void stopActiveProfiling(int uid, @NonNull String packageName, int triggerType) {
         synchronized (mLock) {
             try {
