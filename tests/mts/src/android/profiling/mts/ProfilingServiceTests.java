@@ -2599,7 +2599,6 @@ public final class ProfilingServiceTests {
      * redacted.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_REDACT_STACK_SAMPLING)
     public void testQueuedResult_StackSampling_RedactionEnabled() {
         // Clear all existing queued results.
         mProfilingService.mQueuedTracingResults.clear();

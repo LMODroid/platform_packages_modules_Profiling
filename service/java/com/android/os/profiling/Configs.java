@@ -931,88 +931,70 @@ public final class Configs {
 
         TraceConfig.Builder builder = TraceConfig.newBuilder();
 
-        if (Flags.redactStackSampling()) {
-            // Add base buffer for required data sources
-            TraceConfig.BufferConfig buffer0 =
-                    TraceConfig.BufferConfig.newBuilder()
-                            .setSizeKb(sStackSamplingDiscardBufferSizeKb)
-                            .setFillPolicy(TraceConfig.BufferConfig.FillPolicy.DISCARD)
-                            .build();
-            builder.addBuffers(buffer0);
+        // Add base buffer for required data sources
+        TraceConfig.BufferConfig buffer0 =
+                TraceConfig.BufferConfig.newBuilder()
+                        .setSizeKb(sStackSamplingDiscardBufferSizeKb)
+                        .setFillPolicy(TraceConfig.BufferConfig.FillPolicy.DISCARD)
+                        .build();
+        builder.addBuffers(buffer0);
 
-            // Add buffer for stack sampling data
-            TraceConfig.BufferConfig buffer1 =
-                    TraceConfig.BufferConfig.newBuilder()
-                            .setSizeKb(bufferSizeKb)
-                            .setFillPolicy(bufferFillPolicy)
-                            .build();
-            builder.addBuffers(buffer1);
+        // Add buffer for stack sampling data
+        TraceConfig.BufferConfig buffer1 =
+                TraceConfig.BufferConfig.newBuilder()
+                        .setSizeKb(bufferSizeKb)
+                        .setFillPolicy(bufferFillPolicy)
+                        .build();
+        builder.addBuffers(buffer1);
 
-            // Add package list data source
-            PackagesListConfig.Builder packagesListConfigBuilder = PackagesListConfig.newBuilder();
-            packagesListConfigBuilder.addPackageNameFilter(packageName);
-            DataSourceConfig dataSourceConfigPackagesList =
-                    DataSourceConfig.newBuilder()
-                            .setName("android.packages_list")
-                            .setTargetBuffer(0)
-                            .setPackagesListConfig(packagesListConfigBuilder.build())
-                            .build();
-            TraceConfig.DataSource dataSourcePackagesList =
-                    TraceConfig.DataSource.newBuilder()
-                            .setConfig(dataSourceConfigPackagesList)
-                            .build();
-            builder.addDataSources(dataSourcePackagesList);
+        // Add package list data source
+        PackagesListConfig.Builder packagesListConfigBuilder = PackagesListConfig.newBuilder();
+        packagesListConfigBuilder.addPackageNameFilter(packageName);
+        DataSourceConfig dataSourceConfigPackagesList =
+                DataSourceConfig.newBuilder()
+                        .setName("android.packages_list")
+                        .setTargetBuffer(0)
+                        .setPackagesListConfig(packagesListConfigBuilder.build())
+                        .build();
+        TraceConfig.DataSource dataSourcePackagesList =
+                TraceConfig.DataSource.newBuilder().setConfig(dataSourceConfigPackagesList).build();
+        builder.addDataSources(dataSourcePackagesList);
 
-            // Process stats config is required as it is used to build the process lifecycles start
-            // events for trace redactor.
-            ProcessStatsConfig processStatsConfig =
-                    ProcessStatsConfig.newBuilder()
-                            .setScanAllProcessesOnStart(true)
-                            .setRecordThreadNames(true)
-                            .build();
-            DataSourceConfig dataSourceConfigProcessStats =
-                    DataSourceConfig.newBuilder()
-                            .setName("linux.process_stats")
-                            .setTargetBuffer(0)
-                            .setProcessStatsConfig(processStatsConfig)
-                            .build();
-            TraceConfig.DataSource dataSourceProcessStats =
-                    TraceConfig.DataSource.newBuilder()
-                            .setConfig(dataSourceConfigProcessStats)
-                            .build();
-            builder.addDataSources(dataSourceProcessStats);
+        // Process stats config is required as it is used to build the process lifecycles start
+        // events for trace redactor.
+        ProcessStatsConfig processStatsConfig =
+                ProcessStatsConfig.newBuilder()
+                        .setScanAllProcessesOnStart(true)
+                        .setRecordThreadNames(true)
+                        .build();
+        DataSourceConfig dataSourceConfigProcessStats =
+                DataSourceConfig.newBuilder()
+                        .setName("linux.process_stats")
+                        .setTargetBuffer(0)
+                        .setProcessStatsConfig(processStatsConfig)
+                        .build();
+        TraceConfig.DataSource dataSourceProcessStats =
+                TraceConfig.DataSource.newBuilder().setConfig(dataSourceConfigProcessStats).build();
+        builder.addDataSources(dataSourceProcessStats);
 
-            FtraceConfig.Builder ftraceConfigBuilder = FtraceConfig.newBuilder();
-            ftraceConfigBuilder
-                    // Required for trace redactor to build the process lifecycles end events.
-                    .addFtraceEvents("sched/sched_process_free");
+        FtraceConfig.Builder ftraceConfigBuilder = FtraceConfig.newBuilder();
+        ftraceConfigBuilder
+                // Required for trace redactor to build the process lifecycles end events.
+                .addFtraceEvents("sched/sched_process_free");
 
-            DataSourceConfig dataSourceConfigFtrace =
-                    DataSourceConfig.newBuilder()
-                            .setName("linux.ftrace")
-                            .setTargetBuffer(0)
-                            .setFtraceConfig(ftraceConfigBuilder.build())
-                            .build();
-            TraceConfig.DataSource dataSourceFtrace =
-                    TraceConfig.DataSource.newBuilder().setConfig(dataSourceConfigFtrace).build();
-            builder.addDataSources(dataSourceFtrace);
+        DataSourceConfig dataSourceConfigFtrace =
+                DataSourceConfig.newBuilder()
+                        .setName("linux.ftrace")
+                        .setTargetBuffer(0)
+                        .setFtraceConfig(ftraceConfigBuilder.build())
+                        .build();
+        TraceConfig.DataSource dataSourceFtrace =
+                TraceConfig.DataSource.newBuilder().setConfig(dataSourceConfigFtrace).build();
+        builder.addDataSources(dataSourceFtrace);
 
-            // Use target buffer 1 which is the stack sampling data buffer
-            addStackSamplingGeneralConfigs(
-                    builder, 1 /* targetBuffer */, packageName, stackSamplingParams);
-        } else {
-            // Add a buffer
-            TraceConfig.BufferConfig buffer =
-                    TraceConfig.BufferConfig.newBuilder()
-                            .setSizeKb(bufferSizeKb)
-                            .setFillPolicy(bufferFillPolicy)
-                            .build();
-            builder.addBuffers(buffer);
-
-            // Use target buffer 0 as we just created the singular buffer above.
-            addStackSamplingGeneralConfigs(
-                    builder, 0 /* targetBuffer */, packageName, stackSamplingParams);
-        }
+        // Use target buffer 1 which is the stack sampling data buffer
+        addStackSamplingGeneralConfigs(
+                builder, 1 /* targetBuffer */, packageName, stackSamplingParams);
 
         // Add duration
         builder.setDurationMs(durationMs);
