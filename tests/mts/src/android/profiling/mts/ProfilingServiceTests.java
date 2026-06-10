@@ -47,7 +47,10 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 
 import android.app.Instrumentation;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.AnomalyProfilingManager;
 import android.os.Binder;
 import android.os.Bundle;
@@ -220,6 +223,9 @@ public final class ProfilingServiceTests {
         assumeTrue("SELinux should be in enforcing mode", isSELinuxEnforced());
 
         mContext = spy(ApplicationProvider.getApplicationContext());
+        PackageManager mockPm = spy(mContext.getPackageManager());
+        doReturn(mockPm).when(mContext).getPackageManager();
+        doReturn(new String[] {APP_PACKAGE_NAME}).when(mockPm).getPackagesForUid(FAKE_UID);
         mProfilingService = spy(new ProfilingService(mContext));
         mRateLimiter =
                 spy(
@@ -480,7 +486,7 @@ public final class ProfilingServiceTests {
                                         KEY_MOST_SIG_BITS,
                                         KEY_LEAST_SIG_BITS,
                                         null));
-        assertEquals("Package name empty, is not associated with caller.", throwable.getMessage());
+        assertTrue(throwable.getMessage().contains("not associated with calling uid"));
     }
 
     /** Test that requesting with a package name not associated with the calling uid fails. */
@@ -4362,6 +4368,93 @@ public final class ProfilingServiceTests {
         expect.withMessage("session.getKeyLeastSigBits()")
                 .that(session.getKeyLeastSigBits())
                 .isNotEqualTo(0L);
+    }
+
+    @Test
+    public void testPackageFullyRemovedBroadcast_cleansUpResultsAndTriggers() throws Exception {
+        ArgumentCaptor<BroadcastReceiver> captor = ArgumentCaptor.forClass(BroadcastReceiver.class);
+        verify(mContext, times(1)).registerReceiver(captor.capture(), any(), any(), any());
+        BroadcastReceiver receiver = captor.getValue();
+
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        List<TracingSession> queued = new ArrayList<>();
+        queued.add(session);
+        mProfilingService.mQueuedTracingResults.put(FAKE_UID, queued);
+
+        SparseArray<ProfilingTriggerData> triggers = new SparseArray<>();
+        triggers.put(1, new ProfilingTriggerData(FAKE_UID, APP_PACKAGE_NAME, 1, 0));
+        mProfilingService.mAppTriggers.put(APP_PACKAGE_NAME, FAKE_UID, triggers);
+
+        assertWithMessage("Before broadcast: mProfilingService.mQueuedTracingResults.size()")
+                .that(mProfilingService.mQueuedTracingResults.size())
+                .isEqualTo(1);
+
+        Intent intent = new Intent(Intent.ACTION_PACKAGE_FULLY_REMOVED);
+        intent.setData(android.net.Uri.parse("package:" + APP_PACKAGE_NAME));
+        intent.putExtra(Intent.EXTRA_UID, FAKE_UID);
+        receiver.onReceive(mContext, intent);
+
+        expect.withMessage("mProfilingService.mQueuedTracingResults.size()")
+                .that(mProfilingService.mQueuedTracingResults.size())
+                .isEqualTo(0);
+        expect.withMessage("mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID)")
+                .that(mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID))
+                .isNull();
+    }
+
+    @Test
+    public void testReceiveFileDescriptor_packageMismatch_dropsSession() throws Exception {
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        Binder.getCallingUid(),
+                        NOT_THIS_APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        List<TracingSession> queued = new ArrayList<>();
+        queued.add(session);
+        mProfilingService.mQueuedTracingResults.put(Binder.getCallingUid(), queued);
+
+        mProfilingService.receiveFileDescriptor(null, KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
+
+        List<TracingSession> remaining =
+                mProfilingService.mQueuedTracingResults.get(Binder.getCallingUid());
+        assertWithMessage("remaining").that(remaining).isNull();
+    }
+
+    @Test
+    public void testHandleQueuedResults_packageMismatch_dropsSession() throws Exception {
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        Binder.getCallingUid(),
+                        NOT_THIS_APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        List<TracingSession> queued = new ArrayList<>();
+        queued.add(session);
+        mProfilingService.mQueuedTracingResults.put(Binder.getCallingUid(), queued);
+
+        mProfilingService.handleQueuedResults(Binder.getCallingUid());
+
+        List<TracingSession> remaining =
+                mProfilingService.mQueuedTracingResults.get(Binder.getCallingUid());
+        assertWithMessage("remaining").that(remaining).isNull();
     }
 
     private RateLimiter.EntryGroupWrapper getRateLimiterPastRunsHour() {
