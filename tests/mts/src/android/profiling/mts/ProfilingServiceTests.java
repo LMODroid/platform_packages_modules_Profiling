@@ -1742,9 +1742,9 @@ public final class ProfilingServiceTests {
         // Trigger an advance to a subsequent state.
         mProfilingService.advanceTracingSession(session, TracingState.ERROR_OCCURRED);
 
-        // Ensure it attempts to send a callback to the requester. Advancement depends on flag.
+        // Ensure it attempts to send a callback to the requester and does not advance.
         verify(mProfilingService, times(1))
-                .processTracingSessionResultCallback(any(), eq(!Flags.notifyResultDelivered()));
+                .processTracingSessionResultCallback(any(), eq(false));
     }
 
     /** Test that advancing state in backwards direction does not work. */
@@ -2677,9 +2677,9 @@ public final class ProfilingServiceTests {
         mProfilingService.handleQueuedResults(FAKE_UID);
 
         // Confirm that the correct path was called and a success callback was received.
-        // Advancement depends on flag.
+        // And does not advance.
         verify(mProfilingService, times(1))
-                .processTracingSessionResultCallback(any(), eq(!Flags.notifyResultDelivered()));
+                .processTracingSessionResultCallback(any(), eq(false));
         assertFalse(mProfilingService.mQueuedTracingResults.contains(FAKE_UID));
     }
 
@@ -2717,9 +2717,9 @@ public final class ProfilingServiceTests {
         mProfilingService.handleQueuedResults(FAKE_UID);
 
         // Confirm that the correct path was called and an error callback was received.
-        // Advancement depends on flag.
+        // And does not advance.
         verify(mProfilingService, times(1))
-                .processTracingSessionResultCallback(any(), eq(!Flags.notifyResultDelivered()));
+                .processTracingSessionResultCallback(any(), eq(false));
         expect.withMessage("callback.mResultSent").that(callback.mResultSent).isTrue();
         expect.withMessage("callback.mStatus")
                 .that(callback.mStatus)
@@ -4261,7 +4261,6 @@ public final class ProfilingServiceTests {
      * Test that notifyResultDelivered advances the state from COPIED_FILE to NOTIFIED_REQUESTER.
      */
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_NOTIFY_RESULT_DELIVERED)
     public void testNotifyResultDelivered_CopiedFile_AdvancesState() {
         TracingSession session =
                 new TracingSession(
@@ -4290,7 +4289,6 @@ public final class ProfilingServiceTests {
      * Test that notifyResultDelivered advances the state from ERROR_OCCURRED to NOTIFIED_REQUESTER.
      */
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_NOTIFY_RESULT_DELIVERED)
     public void testNotifyResultDelivered_ErrorOccurred_AdvancesState() {
         TracingSession session =
                 new TracingSession(
@@ -4317,7 +4315,6 @@ public final class ProfilingServiceTests {
 
     /** Test that notifyResultDelivered does NOT advance the state if not in correct state. */
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_NOTIFY_RESULT_DELIVERED)
     public void testNotifyResultDelivered_WrongState_DoesNotAdvance() {
         TracingSession session =
                 new TracingSession(
@@ -4343,7 +4340,7 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled({Flags.FLAG_PROFILING_TRIGGER_OOM, Flags.FLAG_NOTIFY_RESULT_DELIVERED})
+    @RequiresFlagsEnabled(Flags.FLAG_PROFILING_TRIGGER_OOM)
     public void testProcessTrigger_GeneratesKey() {
         // Setup rate limiter to allow.
         doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)

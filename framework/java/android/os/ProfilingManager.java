@@ -1007,7 +1007,7 @@ public final class ProfilingManager {
                                     mCallbacks.remove(removeListenerPos);
                                 }
 
-                                if (Flags.notifyResultDelivered() && resultDelivered) {
+                                if (resultDelivered) {
                                     try {
                                         if (mProfilingService != null) {
                                             mProfilingService.notifyResultDelivered(
