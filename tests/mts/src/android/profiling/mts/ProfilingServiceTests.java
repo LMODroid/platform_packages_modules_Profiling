@@ -1816,7 +1816,6 @@ public final class ProfilingServiceTests {
      * previous queue and all persistable fields.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testQueuePersist_PersistAndRestore() {
         // Clear the queue.
         mProfilingService.mQueuedTracingResults.clear();
@@ -1915,7 +1914,6 @@ public final class ProfilingServiceTests {
      * correct methods called.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testQueuePersist_NoPersistFile() {
         // Clear the queue.
         mProfilingService.mQueuedTracingResults.clear();
@@ -1937,7 +1935,6 @@ public final class ProfilingServiceTests {
      * and correct methods called.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testQueuePersist_EmptyPersistFile() throws Exception {
         // Clear the queue.
         mProfilingService.mQueuedTracingResults.clear();
@@ -1963,7 +1960,6 @@ public final class ProfilingServiceTests {
      * and correct methods called.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testQueuePersist_BadPersistFile() throws Exception {
         // Clear the queue.
         mProfilingService.mQueuedTracingResults.clear();
@@ -1994,7 +1990,6 @@ public final class ProfilingServiceTests {
      * triggers so this test covers both.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testQueuePersist_RespectFrequency() throws Exception {
         // Override persist frequency to something large.
         updateDeviceConfigAndWaitForChange(
@@ -2064,7 +2059,6 @@ public final class ProfilingServiceTests {
      * so this test covers both.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testQueuePersist_Scheduling() throws Exception {
         // Override persist frequency to 5 seconds that way we can confirm both that the persist did
         // not happen immediately and that it did eventually happen. This is the time from the first
@@ -2227,7 +2221,6 @@ public final class ProfilingServiceTests {
      * added, loaded set to true, and correct methods called.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testAppTriggersPersist_EmptyPersistFile() throws Exception {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -2258,7 +2251,6 @@ public final class ProfilingServiceTests {
      * triggers added, loaded set to true, and correct methods called.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testAppTriggersPersist_BadPersistFile() throws Exception {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
