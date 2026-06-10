@@ -119,7 +119,6 @@ public final class ProfilingTrigger {
      *
      * <p>System will provide a snapshot of a running system trace in response to this trigger.
      */
-    @FlaggedApi(Flags.FLAG_PROFILING_TRIGGER_KILL_EXCESSIVE_CPU_USAGE)
     public static final int TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE = 9;
 
     /**
@@ -290,8 +289,7 @@ public final class ProfilingTrigger {
                 || (Flags.profilingTriggerOom() && triggerType == TRIGGER_TYPE_OOM)
                 || (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()
                         && triggerType == TRIGGER_TYPE_ANOMALY)
-                || (Flags.profilingTriggerKillExcessiveCpuUsage()
-                        && triggerType == TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE)
+                || triggerType == TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE
                 || triggerType == TRIGGER_TYPE_COLD_START
                 || (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()
                         && triggerType == TRIGGER_TYPE_APP_COMPAT);

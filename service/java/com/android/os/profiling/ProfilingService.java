@@ -2361,8 +2361,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 || triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_FORCE_STOP
                 || triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_RECENTS
                 || triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_TASK_MANAGER
-                || (Flags.profilingTriggerKillExcessiveCpuUsage()
-                        && triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE)
+                || triggerType == ProfilingTrigger.TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE
                 || triggerType == ProfilingTrigger.TRIGGER_TYPE_COLD_START) {
             return ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE;
         }

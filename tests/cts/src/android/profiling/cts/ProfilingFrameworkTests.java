@@ -1178,7 +1178,6 @@ public final class ProfilingFrameworkTests {
      */
     @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingManager lock.
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_PROFILING_TRIGGER_KILL_EXCESSIVE_CPU_USAGE)
     public void testSystemTriggeredProfilingKillExcessiveCpuUsage() {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 
