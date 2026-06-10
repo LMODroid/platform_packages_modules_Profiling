@@ -35,6 +35,7 @@ public final class ProfilingTestConstants {
     public static final int ACTION_SETUP_KILL_RECENTS_TRIGGER = 10;
     public static final int ACTION_REGISTER_AND_CPU_LOOP = 11;
     public static final int ACTION_REGISTER_AND_ALLOCATE_LOOP = 12;
+    public static final int ACTION_REGISTER_AND_REQUEST_SYSTEM_TRACE = 13;
 
     public static final int FILE_VALIDATION_RESULT_NONE = -1;
     public static final int FILE_VALIDATION_RESULT_SUCCESS = 0;

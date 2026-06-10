@@ -24,6 +24,7 @@ import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_AND_A
 import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_AND_ALLOCATE_MEMORY;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_AND_CPU_LOOP;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_AND_REPORT_FULLY_DRAWN;
+import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_AND_REQUEST_SYSTEM_TRACE;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_PROFILING_CALLBACK;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_SETUP_KILL_FORCE_STOP_TRIGGER;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_SETUP_KILL_RECENTS_TRIGGER;
@@ -93,6 +94,7 @@ public class ProfilingTriggerTestActivity extends Activity {
             case ACTION_SETUP_KILL_RECENTS_TRIGGER -> setupKillRecentsTrigger();
             case ACTION_REGISTER_AND_CPU_LOOP -> registerAndCpuLoop();
             case ACTION_REGISTER_AND_ALLOCATE_LOOP -> registerAndAllocateLoop();
+            case ACTION_REGISTER_AND_REQUEST_SYSTEM_TRACE -> registerAndRequestSystemTrace();
             default -> {
                 Log.e(TAG, "Unknown action: " + action);
                 finish();
@@ -210,6 +212,21 @@ public class ProfilingTriggerTestActivity extends Activity {
                             Log.i(TAG, "Allocation thread finished");
                         })
                 .start();
+    }
+
+    private void registerAndRequestSystemTrace() {
+        Log.i(TAG, "registerAndRequestSystemTrace starting");
+        registerCallback();
+        Bundle params = new Bundle();
+        params.putInt("KEY_DURATION_MS", 5 * 60 * 1000);
+        getSystemService(ProfilingManager.class)
+                .requestProfiling(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
+                        params,
+                        "test_trace",
+                        null,
+                        null,
+                        null);
     }
 
     /** Clears all profiling triggers and adds an app fully drawn profiling trigger. */
