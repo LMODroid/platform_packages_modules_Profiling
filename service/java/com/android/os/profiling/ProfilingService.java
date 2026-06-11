@@ -4226,6 +4226,9 @@ public class ProfilingService extends IProfilingService.Stub {
         synchronized (mLock) {
             if (mPersistScheduled) {
                 // We're already waiting on a scheduled persist job, do nothing.
+                if (DEBUG) {
+                    Log.d(TAG, "Skip disk persisting, already scheduled");
+                }
                 return;
             }
 
@@ -4249,6 +4252,9 @@ public class ProfilingService extends IProfilingService.Stub {
                         mLastPersistedTimestampMs
                                 + mPersistFrequencyMs.get()
                                 - System.currentTimeMillis();
+                if (DEBUG) {
+                    Log.d(TAG, "Schedule disk persisting in " + persistDelay + " ms");
+                }
                 getHandler().postDelayed(mPersistRunnable, persistDelay);
                 return;
             }
@@ -4263,6 +4269,10 @@ public class ProfilingService extends IProfilingService.Stub {
     /** Persist the current queue to disk after cleaning it up. */
     @VisibleForTesting
     public void persistQueueToDisk() {
+        if (DEBUG) {
+            Log.d(TAG, "Persisting queue to disk.");
+        }
+
         // Check if file exists
         try {
             if (mPersistQueueFile == null) {
@@ -4307,6 +4317,9 @@ public class ProfilingService extends IProfilingService.Stub {
             // No results, nothing to persist, delete the file as it may contain results that are no
             // longer meaningful and will just increase future work and then return.
             deletePersistQueueFile();
+            if (DEBUG) {
+                Log.d(TAG, "No results to persist, deleting persisted queue file.");
+            }
             return;
         }
 
@@ -4322,6 +4335,9 @@ public class ProfilingService extends IProfilingService.Stub {
             persistFile.finishWrite(out);
             synchronized (mLock) {
                 mLastPersistedTimestampMs = System.currentTimeMillis();
+            }
+            if (DEBUG) {
+                Log.d(TAG, "Successfully persisted queue to disk.");
             }
         } catch (IOException e) {
             if (DEBUG) Log.e(TAG, "Exception writing queued results", e);
