@@ -289,7 +289,138 @@ public final class RuleTest {
         assertThat(rule.getConditionType()).isEqualTo(newCondition);
     }
 
-    // TODO(b/440140585): Update test to validate binder interface and method name.
+    @Test
+    @ApiTest(
+            apis = {
+                "android.os.profiling.anomaly.Rule.Builder#setRuleCondition",
+                "android.os.profiling.anomaly.Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME"
+            })
+    public void buildRule_binderSpamInvalidInterfaceName_throwsIllegalArgumentException() {
+        Bundle binderSpamConditionBundle = createBinderSpamBundle();
+        binderSpamConditionBundle.putString(
+                Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME, ""); // Empty string
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new Rule.Builder()
+                                .setName(TEST_GENERIC_RULE_NAME)
+                                .setConditionType(Rule.CONDITION_TYPE_BINDER_SPAM)
+                                .setRuleCondition(binderSpamConditionBundle)
+                                .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                                .build());
+    }
+
+    @Test
+    @ApiTest(
+            apis = {
+                "android.os.profiling.anomaly.Rule.Builder#setRuleCondition",
+                "android.os.profiling.anomaly.Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME"
+            })
+    public void buildRule_binderSpamInvalidMethodName_throwsIllegalArgumentException() {
+        Bundle binderSpamConditionBundle = createBinderSpamBundle();
+        binderSpamConditionBundle.putString(
+                Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME, ""); // Empty string
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new Rule.Builder()
+                                .setName(TEST_GENERIC_RULE_NAME)
+                                .setConditionType(Rule.CONDITION_TYPE_BINDER_SPAM)
+                                .setRuleCondition(binderSpamConditionBundle)
+                                .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                                .build());
+    }
+
+    @Test
+    @ApiTest(
+            apis = {
+                "android.os.profiling.anomaly.Rule.Builder#setRuleCondition",
+                "android.os.profiling.anomaly.Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT"
+            })
+    public void buildRule_binderSpamZeroCallLimit_throwsIllegalArgumentException() {
+        Bundle binderSpamConditionBundle = createBinderSpamBundle();
+        binderSpamConditionBundle.putInt(Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT, 0);
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new Rule.Builder()
+                                .setName(TEST_GENERIC_RULE_NAME)
+                                .setConditionType(Rule.CONDITION_TYPE_BINDER_SPAM)
+                                .setRuleCondition(binderSpamConditionBundle)
+                                .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                                .build());
+    }
+
+    @Test
+    @ApiTest(
+            apis = {
+                "android.os.profiling.anomaly.Rule.Builder#setRuleCondition",
+                "android.os.profiling.anomaly.Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT"
+            })
+    public void buildRule_binderSpamNegativeCallLimit_throwsIllegalArgumentException() {
+        Bundle binderSpamConditionBundle = createBinderSpamBundle();
+        binderSpamConditionBundle.putInt(Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT, -1);
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new Rule.Builder()
+                                .setName(TEST_GENERIC_RULE_NAME)
+                                .setConditionType(Rule.CONDITION_TYPE_BINDER_SPAM)
+                                .setRuleCondition(binderSpamConditionBundle)
+                                .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                                .build());
+    }
+
+    @Test
+    @ApiTest(
+            apis = {
+                "android.os.profiling.anomaly.Rule.Builder#setRuleCondition",
+                "android.os.profiling.anomaly.Rule"
+                        + ".BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS"
+            })
+    public void buildRule_binderSpamZeroIntervalMillis_throwsIllegalArgumentException() {
+        Bundle binderSpamConditionBundle = createBinderSpamBundle();
+        binderSpamConditionBundle.putLong(
+                Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS, 0L);
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new Rule.Builder()
+                                .setName(TEST_GENERIC_RULE_NAME)
+                                .setConditionType(Rule.CONDITION_TYPE_BINDER_SPAM)
+                                .setRuleCondition(binderSpamConditionBundle)
+                                .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                                .build());
+    }
+
+    @Test
+    @ApiTest(
+            apis = {
+                "android.os.profiling.anomaly.Rule.Builder#setRuleCondition",
+                "android.os.profiling.anomaly.Rule"
+                        + ".BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS"
+            })
+    public void buildRule_binderSpamNegativeIntervalMillis_throwsIllegalArgumentException() {
+        Bundle binderSpamConditionBundle = createBinderSpamBundle();
+        binderSpamConditionBundle.putLong(
+                Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS, -1L);
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new Rule.Builder()
+                                .setName(TEST_GENERIC_RULE_NAME)
+                                .setConditionType(Rule.CONDITION_TYPE_BINDER_SPAM)
+                                .setRuleCondition(binderSpamConditionBundle)
+                                .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                                .build());
+    }
+
     @Test
     @ApiTest(
             apis = {

@@ -420,6 +420,52 @@ public final class RuleStorageImplTests {
     }
 
     @Test
+    public void load_skipsRuleWithMalformedProperties() throws IOException {
+        RuleProto validProto =
+                RuleProto.newBuilder()
+                        .setName("valid_rule")
+                        .setConditionType("VALID_TYPE")
+                        .addAnomalyActions(1)
+                        .build();
+
+        // A malformed binder spam rule (interval is 0)
+        RuleProto invalidProto =
+                RuleProto.newBuilder()
+                        .setName("malformed_rule")
+                        .setConditionType("android.os.profiling.anomaly.Rule.binder_spam")
+                        .addAnomalyActions(2)
+                        .putRuleCondition(
+                                "android.os.profiling.anomaly.Rule.binder_call_interval_millis",
+                                BundleValue.newBuilder().setLongValue(0L).build())
+                        .putRuleCondition(
+                                "android.os.profiling.anomaly.Rule.binder_call_limit",
+                                BundleValue.newBuilder().setIntValue(100).build())
+                        .putRuleCondition(
+                                "android.os.profiling.anomaly.Rule.binder_interface_name",
+                                BundleValue.newBuilder()
+                                        .setStringValue("android.app.IActivityManager")
+                                        .build())
+                        .putRuleCondition(
+                                "android.os.profiling.anomaly.Rule.binder_method_name",
+                                BundleValue.newBuilder().setStringValue("startService").build())
+                        .build();
+
+        RuleSetProto ruleSetProto =
+                RuleSetProto.newBuilder().addRules(validProto).addRules(invalidProto).build();
+
+        try (FileOutputStream fos = new FileOutputStream(mTestFile)) {
+            fos.write(ruleSetProto.toByteArray());
+        }
+
+        mRuleStorage.load(mDirectExecutor, mLoadCallback);
+        verify(mLoadCallback).onResult(mRuleSetCaptor.capture());
+
+        Set<Rule> loadedRules = mRuleSetCaptor.getValue();
+        assertThat(loadedRules).hasSize(1);
+        assertThat(loadedRules.iterator().next().getConditionType()).isEqualTo("VALID_TYPE");
+    }
+
+    @Test
     public void saveAndLoad_mixedLegacyAndFlexibleRules() {
         Bundle bundle = new Bundle();
         bundle.putString("key", "value");
@@ -447,17 +493,17 @@ public final class RuleStorageImplTests {
         mRuleStorage.load(mDirectExecutor, mLoadCallback);
         verify(mLoadCallback).onResult(mRuleSetCaptor.capture());
 
-        Set<Rule> loadedRules = mRuleSetCaptor.getValue();
-        assertThat(loadedRules).isNotNull();
-        assertThat(loadedRules).hasSize(2);
+        Set<Rule> loadedRulesMixed = mRuleSetCaptor.getValue();
+        assertThat(loadedRulesMixed).isNotNull();
+        assertThat(loadedRulesMixed).hasSize(2);
 
         Rule loadedLegacy =
-                loadedRules.stream()
+                loadedRulesMixed.stream()
                         .filter(r -> r.getName().equals("legacy_rule"))
                         .findFirst()
                         .get();
         Rule loadedFlexible =
-                loadedRules.stream()
+                loadedRulesMixed.stream()
                         .filter(r -> r.getName().equals("flexible_rule"))
                         .findFirst()
                         .get();
