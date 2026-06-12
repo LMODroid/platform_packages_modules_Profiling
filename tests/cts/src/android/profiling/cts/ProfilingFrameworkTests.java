@@ -381,7 +381,6 @@ public final class ProfilingFrameworkTests {
      * non-empty file.
      */
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_SYSTEM_TRACE_ADD_STACK_SAMPLING)
     public void testRequestSystemTraceWithStackSamplingSuccess() throws Exception {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 
@@ -768,8 +767,10 @@ public final class ProfilingFrameworkTests {
                 new ImmediateExecutor(),
                 callbackSpecific);
 
-        // Wait until callback#onAccept is triggered so we can confirm the result.
+        // Wait for all three callbacks explicitly
         waitForCallback(callbackSpecific);
+        waitForCallback(callbackGeneral1);
+        waitForCallback(callbackGeneral2);
 
         // Assert that result matches assumptions for success in all callbacks.
         confirmCollectionSuccess(callbackSpecific.mResult, OUTPUT_FILE_STACK_SAMPLING_SUFFIX);
@@ -909,7 +910,6 @@ public final class ProfilingFrameworkTests {
      * trace with stack sampling type.
      */
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_SYSTEM_TRACE_ADD_STACK_SAMPLING)
     public void testSystemTraceWithStackSamplingKillswitchEnabled() throws Exception {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 

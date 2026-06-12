@@ -24,7 +24,10 @@ import static com.android.profiling.utils.DeviceConfigHelper.updateInt;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.icu.text.SimpleDateFormat;
 import android.icu.util.Calendar;
 import android.icu.util.TimeZone;
@@ -576,6 +579,8 @@ public class ProfilingService extends IProfilingService.Stub {
         // Load the queue and triggers right away.
         loadQueueFromPersistedData();
         loadAppTriggersFromPersistedData();
+
+        registerForAppRemovedBroadcasts();
     }
 
     /** Return the context of the service. */
@@ -604,9 +609,7 @@ public class ProfilingService extends IProfilingService.Stub {
      */
     @VisibleForTesting
     public void loadQueueFromPersistedData() {
-        if (!Flags.persistQueue()) {
-            return;
-        }
+
 
         // Setup persist files
         try {
@@ -774,6 +777,78 @@ public class ProfilingService extends IProfilingService.Stub {
         }
 
         mAppTriggersLoaded = true;
+    }
+
+    /**
+     * Register for package removed broadcasts to remove any results and registered triggers for the
+     * removed package.
+     */
+    private void registerForAppRemovedBroadcasts() {
+        BroadcastReceiver packageReceiver =
+                new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context context, Intent intent) {
+                        int uid = intent.getIntExtra(Intent.EXTRA_UID, -1);
+                        String packageName =
+                                intent.getData() != null
+                                        ? intent.getData().getSchemeSpecificPart()
+                                        : null;
+
+                        // We can remove triggers in 2 ways: by package name (the fast way), or by
+                        // uid (the slow way). Track whether we removed triggers so we only do it
+                        // once.
+                        boolean removedTriggers = false;
+
+                        if (packageName != null) {
+                            mAppTriggers.getMap().remove(packageName);
+                            removedTriggers = true;
+                        }
+
+                        if (uid != -1) {
+                            synchronized (mLock) {
+                                List<TracingSession> sessions = mQueuedTracingResults.get(uid);
+                                if (sessions != null) {
+                                    for (int i = 0; i < sessions.size(); i++) {
+                                        deleteProfilingFiles(sessions.get(i), true, true);
+                                    }
+                                    mQueuedTracingResults.remove(uid);
+                                }
+                            }
+
+                            if (!removedTriggers) {
+                                // This should not happen: we should always have a package name from
+                                // the intent, but just in case.
+                                ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>>
+                                        packageTriggersMap = mAppTriggers.getMap();
+
+                                // Iterate backwards so we can remove as we go.
+                                for (int i = packageTriggersMap.size() - 1; i >= 0; i--) {
+                                    SparseArray<SparseArray<ProfilingTriggerData>> uidTriggersMap =
+                                            packageTriggersMap.valueAt(i);
+                                    if (uidTriggersMap != null) {
+                                        uidTriggersMap.remove(uid);
+                                        if (uidTriggersMap.size() == 0) {
+                                            packageTriggersMap.removeAt(i);
+                                        }
+                                    }
+                                }
+                            }
+
+                            persistQueueToDisk();
+                            persistAppTriggersToDisk();
+                        } else {
+                            // This should never happen: uid should always be provided by the
+                            // intent.
+                            Log.e(
+                                    TAG,
+                                    "Invalid or no uid received in ACTION_PACKAGE_FULLY_REMOVED");
+                        }
+                    }
+                };
+
+        IntentFilter packageFilter = new IntentFilter(Intent.ACTION_PACKAGE_FULLY_REMOVED);
+        packageFilter.addDataScheme("package");
+        mContext.registerReceiver(packageReceiver, packageFilter, null, getHandler());
     }
 
     /** Setup the directory and file for persisting queue. */
@@ -1072,15 +1147,11 @@ public class ProfilingService extends IProfilingService.Stub {
                 break;
             case COPIED_FILE:
                 // File has already been copied to app storage, proceed to callback.
-                if (Flags.addRateLimiterDisabledToResult()) {
-                    // Set error using existing error message to retain message in case it was set
-                    // to indicate that rate limiter was disabled.
-                    session.setError(ProfilingResult.ERROR_NONE, session.getErrorMessage());
-                } else {
-                    session.setError(ProfilingResult.ERROR_NONE);
-                }
+                // Set error using existing error message to retain message in case it was set
+                // to indicate that rate limiter was disabled.
+                session.setError(ProfilingResult.ERROR_NONE, session.getErrorMessage());
                 processTracingSessionResultCallback(
-                        session, !Flags.notifyResultDelivered() /* Continue advancing session */);
+                        session, false /* Continue advancing session */);
 
                 // This is a good place to persist the queue if possible because the processing work
                 // is complete and we tried to send a callback to the app. If the callback
@@ -1093,7 +1164,7 @@ public class ProfilingService extends IProfilingService.Stub {
             case ERROR_OCCURRED:
                 // An error has occurred, proceed to callback.
                 processTracingSessionResultCallback(
-                        session, !Flags.notifyResultDelivered() /* Continue advancing session */);
+                        session, false /* Continue advancing session */);
 
                 // This is a good place to persist the queue if possible because the processing work
                 // is complete and we tried to send a callback to the app. If the callback
@@ -1238,39 +1309,31 @@ public class ProfilingService extends IProfilingService.Stub {
         return filenames;
     }
 
+    private boolean isPackageAssociatedWithUid(int uid, String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return false;
+        }
+
+        String[] uidPackages = mContext.getPackageManager().getPackagesForUid(uid);
+        if (uidPackages == null || !Arrays.asList(uidPackages).contains(packageName)) {
+            return false;
+        }
+
+        return true;
+    }
+
     /**
      * Enforce that the caller's UID matches the provided package name.
      *
      * @throws SecurityException if the package name does not match the calling UID.
      */
     private void enforceCallerMatchesPackageName(String packageName) {
-        if (packageName == null || packageName.isEmpty()) {
-            // Empty package cannot be valid.
-            throw new SecurityException("Package name empty, is not associated with caller.");
-        }
-
         int callingUid = Binder.getCallingUid();
-        String[] uidPackages = mContext.getPackageManager().getPackagesForUid(callingUid);
-        if (uidPackages == null || uidPackages.length == 0) {
-            // Failed to get packages for this uid, cannot validate package name.
-            throw new SecurityException("Failed to resolve package name for uid: " + callingUid);
-        }
-
-        boolean packageNameInUidList = false;
-        for (int i = 0; i < uidPackages.length; i++) {
-            if (packageName.equals(uidPackages[i])) {
-                packageNameInUidList = true;
-                break;
-            }
-        }
-
-        if (!packageNameInUidList) {
-            // Package name is not associated with calling uid, reject request.
+        if (!isPackageAssociatedWithUid(callingUid, packageName)) {
             throw new SecurityException(
                     "Package name "
                             + packageName
-                            + " not associated with "
-                            + "calling uid: "
+                            + " not associated with calling uid: "
                             + callingUid);
         }
     }
@@ -1418,8 +1481,7 @@ public class ProfilingService extends IProfilingService.Stub {
                                 keyLeastSigBits,
                                 getTriggerTypeNone(),
                                 profilingRequestTimeMs);
-                if (Flags.addRateLimiterDisabledToResult()
-                        && getRateLimiter().isRateLimiterDisabled()) {
+                if (getRateLimiter().isRateLimiterDisabled()) {
                     session.setErrorMessage(RATE_LIMITER_DISABLED_ERROR_MESSAGE);
                 }
                 advanceTracingSession(session, TracingState.APPROVED);
@@ -1607,9 +1669,6 @@ public class ProfilingService extends IProfilingService.Stub {
 
     /** Call from manager to notify that the result has been successfully delivered to the app. */
     public void notifyResultDelivered(long keyMostSigBits, long keyLeastSigBits) {
-        if (!Flags.notifyResultDelivered()) {
-            return;
-        }
         int uid = Binder.getCallingUid();
         List<TracingSession> sessions = mQueuedTracingResults.get(uid);
         if (sessions == null) {
@@ -1736,6 +1795,22 @@ public class ProfilingService extends IProfilingService.Stub {
                     null,
                     false,
                     "No profiling sessions found for key.");
+            return;
+        }
+
+        // Confirm that the package associated with the session is actually associated with the uid.
+        if (!isPackageAssociatedWithUid(Binder.getCallingUid(), session.getPackageName())) {
+            // This should never happen. Do not copy the file. Log an error and cleanup the session.
+            Log.e(
+                    TAG,
+                    "Session package name "
+                            + session.getPackageName()
+                            + " does not match calling UID "
+                            + Binder.getCallingUid()
+                            + " . Dropping session.");
+            finishReceiveFileDescriptor(
+                    null, fileDescriptor, null, null, false, "Package mismatch for calling UID.");
+            cleanupTracingSession(session);
             return;
         }
 
@@ -2364,13 +2439,11 @@ public class ProfilingService extends IProfilingService.Stub {
 
             long keyMostSigBits = 0L;
             long keyLeastSigBits = 0L;
-            if (Flags.notifyResultDelivered()) {
-                // Generate a random key for this trigger so that we can uniquely identify the
-                // session later.
-                UUID key = UUID.randomUUID();
-                keyMostSigBits = key.getMostSignificantBits();
-                keyLeastSigBits = key.getLeastSignificantBits();
-            }
+            // Generate a random key for this trigger so that we can uniquely identify the
+            // session later.
+            UUID key = UUID.randomUUID();
+            keyMostSigBits = key.getMostSignificantBits();
+            keyLeastSigBits = key.getLeastSignificantBits();
 
             // If a future trigger requires starting a new trace rather than leveraging the existing
             // one, then an additional condition will need to be added to this check.
@@ -2469,8 +2542,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 session.setProfilingTriggerCallback(callback);
                 session.setReturnToAnomalyDetectorOnly(returnToAnomalyDetectorOnly);
 
-                if (Flags.addRateLimiterDisabledToResult()
-                        && packageName.equals(mDebugPackageName)) {
+                if (packageName.equals(mDebugPackageName)) {
                     session.setErrorMessage(RATE_LIMITER_DISABLED_ERROR_MESSAGE);
                 }
                 advanceTracingSession(session, TracingState.APPROVED);
@@ -2740,8 +2812,7 @@ public class ProfilingService extends IProfilingService.Stub {
         session.setFileName(unredactedFullName);
         session.setProfilingStartTimeMs(System.currentTimeMillis());
         session.setReturnToAnomalyDetectorOnly(returnToAnomalyDetectorOnly);
-        if (Flags.addRateLimiterDisabledToResult()
-                && packageName.equals(mDebugPackageName)
+        if (packageName.equals(mDebugPackageName)
                 && !ProfilingTrigger.isAnomalyTriggerType(triggerType)) {
             // Don't add for anomaly type triggers because anomaly does not respect rate limiting,
             // so whether rate limiting was disabled has no impact on anomaly sessions.
@@ -3729,8 +3800,19 @@ public class ProfilingService extends IProfilingService.Stub {
         // Triggering the callbacks may result in the object being removed from the class level
         // queue list, ensure this remains safe by using a unmodifiable shallow copy of the list.
         List<TracingSession> unmodifiableQueuedSessions = List.copyOf(queuedSessions);
+        String[] packagesArray = mContext.getPackageManager().getPackagesForUid(uid);
+        List<String> packages =
+                (packagesArray != null) ? Arrays.asList(packagesArray) : new ArrayList<>();
         for (int i = 0; i < unmodifiableQueuedSessions.size(); i++) {
             TracingSession session = unmodifiableQueuedSessions.get(i);
+
+            // Confirm that the package that the result is from is actually associated with the uid.
+            if (!packages.contains(session.getPackageName())) {
+                // This should never happen. Discard the session and log an error.
+                Log.e(TAG, "Queued session package not associated with uid. Discarding session.");
+                cleanupTracingSession(session, queuedSessions);
+                continue;
+            }
 
             // Check if we already retried too many times and discard the result if we have.
             if (session.getRetryCount() >= mMaxResultRedeliveryCount) {
@@ -4123,10 +4205,7 @@ public class ProfilingService extends IProfilingService.Stub {
      */
     @VisibleForTesting
     public void maybePersistToDisk() {
-        if (!Flags.persistQueue() && !Flags.systemTriggeredProfilingNew()) {
-            // No persisting is enabled.
-            return;
-        }
+
 
         synchronized (mLock) {
             if (mPersistScheduled) {
@@ -4143,9 +4222,7 @@ public class ProfilingService extends IProfilingService.Stub {
                             new Runnable() {
                                 @Override
                                 public void run() {
-                                    if (Flags.persistQueue()) {
-                                        persistQueueToDisk();
-                                    }
+                                    persistQueueToDisk();
                                     if (Flags.systemTriggeredProfilingNew()) {
                                         persistAppTriggersToDisk();
                                     }
@@ -4165,9 +4242,7 @@ public class ProfilingService extends IProfilingService.Stub {
 
         // If we got here then either persist frequency is 0 or it has already been longer than
         // persist frequency since the last persist. Persist immediately.
-        if (Flags.persistQueue()) {
-            persistQueueToDisk();
-        }
+        persistQueueToDisk();
         if (Flags.systemTriggeredProfilingNew()) {
             persistAppTriggersToDisk();
         }
@@ -4176,9 +4251,6 @@ public class ProfilingService extends IProfilingService.Stub {
     /** Persist the current queue to disk after cleaning it up. */
     @VisibleForTesting
     public void persistQueueToDisk() {
-        if (!Flags.persistQueue()) {
-            return;
-        }
 
         // Check if file exists
         try {

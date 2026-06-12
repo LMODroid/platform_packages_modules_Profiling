@@ -15,6 +15,9 @@
           "exclude-annotation": "androidx.test.filters.LargeTest"
         }
       ]
+    },
+    {
+      "name": "ProfilingTraceValidationHostTest"
     }
   ],
   "presubmit": [
@@ -33,6 +36,9 @@
           "exclude-annotation": "androidx.test.filters.LargeTest"
         }
       ]
+    },
+    {
+      "name": "ProfilingTraceValidationHostTest"
     }
   ],
   "postsubmit": [
@@ -44,6 +50,9 @@
     },
     {
       "name": "MtsAnomalyDetectorTests"
+    },
+    {
+      "name": "ProfilingTraceValidationHostTest"
     }
   ]
 }

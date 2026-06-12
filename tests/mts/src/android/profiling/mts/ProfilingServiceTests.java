@@ -47,7 +47,10 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 
 import android.app.Instrumentation;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.AnomalyProfilingManager;
 import android.os.Binder;
 import android.os.Bundle;
@@ -220,6 +223,9 @@ public final class ProfilingServiceTests {
         assumeTrue("SELinux should be in enforcing mode", isSELinuxEnforced());
 
         mContext = spy(ApplicationProvider.getApplicationContext());
+        PackageManager mockPm = spy(mContext.getPackageManager());
+        doReturn(mockPm).when(mContext).getPackageManager();
+        doReturn(new String[] {APP_PACKAGE_NAME}).when(mockPm).getPackagesForUid(FAKE_UID);
         mProfilingService = spy(new ProfilingService(mContext));
         mRateLimiter =
                 spy(
@@ -480,7 +486,7 @@ public final class ProfilingServiceTests {
                                         KEY_MOST_SIG_BITS,
                                         KEY_LEAST_SIG_BITS,
                                         null));
-        assertEquals("Package name empty, is not associated with caller.", throwable.getMessage());
+        assertTrue(throwable.getMessage().contains("not associated with calling uid"));
     }
 
     /** Test that requesting with a package name not associated with the calling uid fails. */
@@ -1742,9 +1748,9 @@ public final class ProfilingServiceTests {
         // Trigger an advance to a subsequent state.
         mProfilingService.advanceTracingSession(session, TracingState.ERROR_OCCURRED);
 
-        // Ensure it attempts to send a callback to the requester. Advancement depends on flag.
+        // Ensure it attempts to send a callback to the requester and does not advance.
         verify(mProfilingService, times(1))
-                .processTracingSessionResultCallback(any(), eq(!Flags.notifyResultDelivered()));
+                .processTracingSessionResultCallback(any(), eq(false));
     }
 
     /** Test that advancing state in backwards direction does not work. */
@@ -1816,7 +1822,6 @@ public final class ProfilingServiceTests {
      * previous queue and all persistable fields.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testQueuePersist_PersistAndRestore() {
         // Clear the queue.
         mProfilingService.mQueuedTracingResults.clear();
@@ -1915,7 +1920,6 @@ public final class ProfilingServiceTests {
      * correct methods called.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testQueuePersist_NoPersistFile() {
         // Clear the queue.
         mProfilingService.mQueuedTracingResults.clear();
@@ -1937,7 +1941,6 @@ public final class ProfilingServiceTests {
      * and correct methods called.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testQueuePersist_EmptyPersistFile() throws Exception {
         // Clear the queue.
         mProfilingService.mQueuedTracingResults.clear();
@@ -1963,7 +1966,6 @@ public final class ProfilingServiceTests {
      * and correct methods called.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testQueuePersist_BadPersistFile() throws Exception {
         // Clear the queue.
         mProfilingService.mQueuedTracingResults.clear();
@@ -1994,7 +1996,6 @@ public final class ProfilingServiceTests {
      * triggers so this test covers both.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testQueuePersist_RespectFrequency() throws Exception {
         // Override persist frequency to something large.
         updateDeviceConfigAndWaitForChange(
@@ -2064,7 +2065,6 @@ public final class ProfilingServiceTests {
      * so this test covers both.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testQueuePersist_Scheduling() throws Exception {
         // Override persist frequency to 5 seconds that way we can confirm both that the persist did
         // not happen immediately and that it did eventually happen. This is the time from the first
@@ -2227,7 +2227,6 @@ public final class ProfilingServiceTests {
      * added, loaded set to true, and correct methods called.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testAppTriggersPersist_EmptyPersistFile() throws Exception {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -2258,7 +2257,6 @@ public final class ProfilingServiceTests {
      * triggers added, loaded set to true, and correct methods called.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PERSIST_QUEUE)
     public void testAppTriggersPersist_BadPersistFile() throws Exception {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -2677,9 +2675,9 @@ public final class ProfilingServiceTests {
         mProfilingService.handleQueuedResults(FAKE_UID);
 
         // Confirm that the correct path was called and a success callback was received.
-        // Advancement depends on flag.
+        // And does not advance.
         verify(mProfilingService, times(1))
-                .processTracingSessionResultCallback(any(), eq(!Flags.notifyResultDelivered()));
+                .processTracingSessionResultCallback(any(), eq(false));
         assertFalse(mProfilingService.mQueuedTracingResults.contains(FAKE_UID));
     }
 
@@ -2717,9 +2715,9 @@ public final class ProfilingServiceTests {
         mProfilingService.handleQueuedResults(FAKE_UID);
 
         // Confirm that the correct path was called and an error callback was received.
-        // Advancement depends on flag.
+        // And does not advance.
         verify(mProfilingService, times(1))
-                .processTracingSessionResultCallback(any(), eq(!Flags.notifyResultDelivered()));
+                .processTracingSessionResultCallback(any(), eq(false));
         expect.withMessage("callback.mResultSent").that(callback.mResultSent).isTrue();
         expect.withMessage("callback.mStatus")
                 .that(callback.mStatus)
@@ -4261,7 +4259,6 @@ public final class ProfilingServiceTests {
      * Test that notifyResultDelivered advances the state from COPIED_FILE to NOTIFIED_REQUESTER.
      */
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_NOTIFY_RESULT_DELIVERED)
     public void testNotifyResultDelivered_CopiedFile_AdvancesState() {
         TracingSession session =
                 new TracingSession(
@@ -4290,7 +4287,6 @@ public final class ProfilingServiceTests {
      * Test that notifyResultDelivered advances the state from ERROR_OCCURRED to NOTIFIED_REQUESTER.
      */
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_NOTIFY_RESULT_DELIVERED)
     public void testNotifyResultDelivered_ErrorOccurred_AdvancesState() {
         TracingSession session =
                 new TracingSession(
@@ -4317,7 +4313,6 @@ public final class ProfilingServiceTests {
 
     /** Test that notifyResultDelivered does NOT advance the state if not in correct state. */
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_NOTIFY_RESULT_DELIVERED)
     public void testNotifyResultDelivered_WrongState_DoesNotAdvance() {
         TracingSession session =
                 new TracingSession(
@@ -4343,7 +4338,7 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled({Flags.FLAG_PROFILING_TRIGGER_OOM, Flags.FLAG_NOTIFY_RESULT_DELIVERED})
+    @RequiresFlagsEnabled(Flags.FLAG_PROFILING_TRIGGER_OOM)
     public void testProcessTrigger_GeneratesKey() {
         // Setup rate limiter to allow.
         doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)
@@ -4373,6 +4368,93 @@ public final class ProfilingServiceTests {
         expect.withMessage("session.getKeyLeastSigBits()")
                 .that(session.getKeyLeastSigBits())
                 .isNotEqualTo(0L);
+    }
+
+    @Test
+    public void testPackageFullyRemovedBroadcast_cleansUpResultsAndTriggers() throws Exception {
+        ArgumentCaptor<BroadcastReceiver> captor = ArgumentCaptor.forClass(BroadcastReceiver.class);
+        verify(mContext, times(1)).registerReceiver(captor.capture(), any(), any(), any());
+        BroadcastReceiver receiver = captor.getValue();
+
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        List<TracingSession> queued = new ArrayList<>();
+        queued.add(session);
+        mProfilingService.mQueuedTracingResults.put(FAKE_UID, queued);
+
+        SparseArray<ProfilingTriggerData> triggers = new SparseArray<>();
+        triggers.put(1, new ProfilingTriggerData(FAKE_UID, APP_PACKAGE_NAME, 1, 0));
+        mProfilingService.mAppTriggers.put(APP_PACKAGE_NAME, FAKE_UID, triggers);
+
+        assertWithMessage("Before broadcast: mProfilingService.mQueuedTracingResults.size()")
+                .that(mProfilingService.mQueuedTracingResults.size())
+                .isEqualTo(1);
+
+        Intent intent = new Intent(Intent.ACTION_PACKAGE_FULLY_REMOVED);
+        intent.setData(android.net.Uri.parse("package:" + APP_PACKAGE_NAME));
+        intent.putExtra(Intent.EXTRA_UID, FAKE_UID);
+        receiver.onReceive(mContext, intent);
+
+        expect.withMessage("mProfilingService.mQueuedTracingResults.size()")
+                .that(mProfilingService.mQueuedTracingResults.size())
+                .isEqualTo(0);
+        expect.withMessage("mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID)")
+                .that(mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID))
+                .isNull();
+    }
+
+    @Test
+    public void testReceiveFileDescriptor_packageMismatch_dropsSession() throws Exception {
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        Binder.getCallingUid(),
+                        NOT_THIS_APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        List<TracingSession> queued = new ArrayList<>();
+        queued.add(session);
+        mProfilingService.mQueuedTracingResults.put(Binder.getCallingUid(), queued);
+
+        mProfilingService.receiveFileDescriptor(null, KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
+
+        List<TracingSession> remaining =
+                mProfilingService.mQueuedTracingResults.get(Binder.getCallingUid());
+        assertWithMessage("remaining").that(remaining).isNull();
+    }
+
+    @Test
+    public void testHandleQueuedResults_packageMismatch_dropsSession() throws Exception {
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        Binder.getCallingUid(),
+                        NOT_THIS_APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        List<TracingSession> queued = new ArrayList<>();
+        queued.add(session);
+        mProfilingService.mQueuedTracingResults.put(Binder.getCallingUid(), queued);
+
+        mProfilingService.handleQueuedResults(Binder.getCallingUid());
+
+        List<TracingSession> remaining =
+                mProfilingService.mQueuedTracingResults.get(Binder.getCallingUid());
+        assertWithMessage("remaining").that(remaining).isNull();
     }
 
     private RateLimiter.EntryGroupWrapper getRateLimiterPastRunsHour() {
