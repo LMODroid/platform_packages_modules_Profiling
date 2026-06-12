@@ -94,16 +94,6 @@ flag {
     bug: "458051536"
 }
 
-flag {
-    name: "redact_stack_sampling"
-    namespace: "system_performance"
-    is_exported: false
-    description: "Enables stack sampling to be ran through redaction process"
-    bug: "457496388"
-    metadata {
-       purpose: PURPOSE_BUGFIX
-    }
-}
 
 flag {
      name: "old_files_cleanup"

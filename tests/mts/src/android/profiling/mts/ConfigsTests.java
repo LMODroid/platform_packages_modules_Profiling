@@ -23,8 +23,6 @@ import static org.junit.Assert.assertThrows;
 import android.os.Bundle;
 import android.os.ProfilingManager;
 import android.os.profiling.Configs;
-import android.os.profiling.Flags;
-import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.provider.DeviceConfig;
@@ -171,7 +169,6 @@ public final class ConfigsTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_REDACT_STACK_SAMPLING)
     public void testGenerateConfigForRequest_stackSampling() throws Exception {
         Bundle params = new Bundle();
         byte[] configBytes =

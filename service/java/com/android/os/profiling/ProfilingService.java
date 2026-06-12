@@ -4028,8 +4028,7 @@ public class ProfilingService extends IProfilingService.Stub {
 
     private boolean needsRedaction(TracingSession session) {
         return session.getProfilingType() == ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE
-                || (session.getProfilingType() == ProfilingManager.PROFILING_TYPE_STACK_SAMPLING
-                        && Flags.redactStackSampling());
+                || session.getProfilingType() == ProfilingManager.PROFILING_TYPE_STACK_SAMPLING;
     }
 
     /**
@@ -4136,9 +4135,7 @@ public class ProfilingService extends IProfilingService.Stub {
             case ProfilingManager.PROFILING_TYPE_HEAP_PROFILE:
                 return OUTPUT_FILE_HEAP_PROFILE_SUFFIX;
             case ProfilingManager.PROFILING_TYPE_STACK_SAMPLING:
-                return Flags.redactStackSampling()
-                        ? OUTPUT_FILE_UNREDACTED_STACK_SAMPLING_SUFFIX
-                        : OUTPUT_FILE_STACK_SAMPLING_SUFFIX;
+                return OUTPUT_FILE_UNREDACTED_STACK_SAMPLING_SUFFIX;
             case ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE:
                 return OUTPUT_FILE_UNREDACTED_TRACE_SUFFIX;
             default:
