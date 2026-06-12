@@ -42,6 +42,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
@@ -4467,6 +4468,61 @@ public final class ProfilingServiceTests {
         List<TracingSession> remaining =
                 mProfilingService.mQueuedTracingResults.get(Binder.getCallingUid());
         assertWithMessage("remaining").that(remaining).isNull();
+    }
+
+    /**
+     * Test that when an application's binder dies, its registered callbacks are removed and all
+     * active profiling sessions for that UID are stopped.
+     */
+    @Test
+    public void testBinderDeath_cleansUpCallbacksAndStopsProfiling() throws Exception {
+        int uid = Binder.getCallingUid();
+        IProfilingResultCallback mockCallback = mock(IProfilingResultCallback.class);
+        android.os.IBinder mockBinder = mock(android.os.IBinder.class);
+
+        doReturn(mockBinder).when(mockCallback).asBinder();
+
+        // Register the callback which should link a death recipient to the binder
+        mProfilingService.mResultCallbacks.clear();
+        mProfilingService.registerResultsCallback(true, mockCallback);
+
+        // Capture the registered DeathRecipient
+        ArgumentCaptor<android.os.IBinder.DeathRecipient> deathRecipientCaptor =
+                ArgumentCaptor.forClass(android.os.IBinder.DeathRecipient.class);
+        verify(mockBinder).linkToDeath(deathRecipientCaptor.capture(), eq(0));
+
+        android.os.IBinder.DeathRecipient deathRecipient = deathRecipientCaptor.getValue();
+        assertWithMessage("Death recipient should not be null").that(deathRecipient).isNotNull();
+
+        // Confirm callback is registered initially
+        assertWithMessage("Initial callback count should be 1")
+                .that(mProfilingService.mResultCallbacks.get(uid).size())
+                .isEqualTo(1);
+
+        // Add an active session for the UID to verify stopProfiling is called
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        uid,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        mProfilingService.mActiveTracingSessions.put(session.getKey(), session);
+
+        // Simulate binder death
+        deathRecipient.binderDied(mockBinder);
+
+        // Verify callbacks are removed for the UID
+        assertWithMessage("Callbacks should be removed for the UID after binder death")
+                .that(mProfilingService.mResultCallbacks.get(uid))
+                .isNull();
+
+        // Verify that profiling is stopped for the UID with the correct reason
+        verify(mProfilingService)
+                .stopProfiling(eq(session), eq(LoggingHelper.PROFILING_STOPPED_REASON_APP_DIED));
     }
 
     private RateLimiter.EntryGroupWrapper getRateLimiterPastRunsHour() {
