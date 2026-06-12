@@ -465,6 +465,98 @@ public final class ConfigsTests {
                 .contains("Invalid buffer fill policy");
     }
 
+    @Test
+    public void testGenerateConfigForRequest_ParameterClamping_Min() throws Exception {
+        // Verifies that duration is clamped to the minimum allowed value
+        Bundle paramsMin = new Bundle();
+        paramsMin.putInt(ProfilingManager.KEY_DURATION_MS, 1); // Below minimum
+        byte[] configBytesMin =
+                Configs.generateConfigForRequest(
+                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE, paramsMin, PACKAGE_NAME);
+        TraceConfig configMin = TraceConfig.parseFrom(configBytesMin);
+        assertWithMessage("configMin.getDurationMs()")
+                .that(configMin.getDurationMs())
+                .isEqualTo(DeviceConfigHelper.DEFAULT_HEAP_PROFILE_DURATION_MS_MIN);
+    }
+
+    @Test
+    public void testGenerateConfigForRequest_ParameterClamping_Max() throws Exception {
+        // Verifies that duration is clamped to the maximum allowed value
+        Bundle paramsMax = new Bundle();
+        paramsMax.putInt(ProfilingManager.KEY_DURATION_MS, Integer.MAX_VALUE); // Above maximum
+        byte[] configBytesMax =
+                Configs.generateConfigForRequest(
+                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE, paramsMax, PACKAGE_NAME);
+        TraceConfig configMax = TraceConfig.parseFrom(configBytesMax);
+        assertWithMessage("configMax.getDurationMs()")
+                .that(configMax.getDurationMs())
+                .isEqualTo(DeviceConfigHelper.DEFAULT_HEAP_PROFILE_DURATION_MS_MAX);
+    }
+
+    @Test
+    public void testGenerateConfigForRequest_UnsupportedParameters() {
+        // Verifies that passing an unsupported parameter throws an exception
+        Bundle params = new Bundle();
+        params.putString("unsupported_key", "value");
+
+        Throwable e =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> {
+                            Configs.generateConfigForRequest(
+                                    ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                                    params,
+                                    PACKAGE_NAME);
+                        });
+        assertWithMessage("exception")
+                .that(e)
+                .hasMessageThat()
+                .contains("Bundle contains invalid or unsupported parameters");
+    }
+
+    @Test
+    public void testGenerateConfigForRequest_heapProfile_OptionalParams() throws Exception {
+        // Verifies that optional parameters for heap profiling are correctly applied
+        Bundle params = new Bundle();
+        params.putBoolean(ProfilingManager.KEY_TRACK_JAVA_ALLOCATIONS, true);
+        params.putLong(ProfilingManager.KEY_SAMPLING_INTERVAL_BYTES, 1024L);
+
+        byte[] configBytes =
+                Configs.generateConfigForRequest(
+                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE, params, PACKAGE_NAME);
+
+        TraceConfig config = TraceConfig.parseFrom(configBytes);
+        assertWithMessage("config").that(config).isNotNull();
+
+        TraceConfig.DataSource ds = config.getDataSources(0);
+        expect.withMessage("ds.getConfig().getHeapprofdConfig().getHeapsList()")
+                .that(ds.getConfig().getHeapprofdConfig().getHeapsList())
+                .contains("com.android.art");
+        expect.withMessage("ds.getConfig().getHeapprofdConfig().getSamplingIntervalBytes()")
+                .that(ds.getConfig().getHeapprofdConfig().getSamplingIntervalBytes())
+                .isEqualTo(1024L);
+    }
+
+    @Test
+    public void testGenerateConfigForRequest_systemTrace_WithStackSampling() throws Exception {
+        // Verifies that system trace can be configured with concurrent stack sampling
+        Bundle params = new Bundle();
+        params.putBoolean(ProfilingManager.KEY_COLLECT_STACK_SAMPLING, true);
+
+        byte[] configBytes =
+                Configs.generateConfigForRequest(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, params, PACKAGE_NAME);
+
+        TraceConfig config = TraceConfig.parseFrom(configBytes);
+        assertWithMessage("config").that(config).isNotNull();
+
+        // Verify linux.perf data source is present, which indicates stack sampling is enabled
+        boolean hasPerf =
+                config.getDataSourcesList().stream()
+                        .anyMatch(d -> d.getConfig().getName().equals("linux.perf"));
+        assertWithMessage("hasPerf").that(hasPerf).isTrue();
+    }
+
     private void assertPackagesListDataSource(TraceConfig config) {
         TraceConfig.DataSource dsPackagesList =
                 config.getDataSourcesList().stream()
