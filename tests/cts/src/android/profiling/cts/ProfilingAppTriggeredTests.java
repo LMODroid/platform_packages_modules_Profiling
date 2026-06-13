@@ -21,6 +21,7 @@ import static android.profiling.cts.ProfilingTestConstants.ACTION_INIT_AND_ADD_A
 import static android.profiling.cts.ProfilingTestConstants.ACTION_INIT_AND_REQUEST_RUNNING_TRACE;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_KEY;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_AND_REPORT_FULLY_DRAWN;
+import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_AND_REQUEST_SYSTEM_TRACE;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_REGISTER_PROFILING_CALLBACK;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_SETUP_KILL_FORCE_STOP_TRIGGER;
 import static android.profiling.cts.ProfilingTestConstants.ACTION_SETUP_KILL_RECENTS_TRIGGER;
@@ -311,6 +312,46 @@ public class ProfilingAppTriggeredTests {
                     String taskId = parseTaskId(output, STUB_PACKAGE_NAME);
                     executeShellCmd("am stack remove %s", taskId);
                 });
+    }
+
+    @Test
+    public void testLinkToDeath_stoppedOnDeathAndDeliveredOnRestart() throws Exception {
+        ProfilingTestUtils.overrideRateLimiter(true);
+
+        // Step 1: Start helper app activity with ACTION_REGISTER_AND_REQUEST_SYSTEM_TRACE
+        // to request System Trace profiling via ProfilingManager.
+        startActivityWithAction(ACTION_REGISTER_AND_REQUEST_SYSTEM_TRACE, STUB_PACKAGE_NAME);
+
+        // Wait while profiling gets started and runs for a bit.
+        sleep(1_000);
+
+        // Step 2: Simulate app death while profiling is actively running.
+        // This triggers linkToDeath (binderDied), forcibly terminating profiling
+        // and queuing the result.
+        executeShellCmd("am force-stop --user %d %s", mTestRunningUserId, STUB_PACKAGE_NAME);
+        ensureProcessStopped(STUB_PACKAGE_NAME);
+
+        // Allow time for perfetto termination, redaction, and queue processing
+        sleep(3_000);
+
+        // Prepare ResultReceiverFilter before restarting app
+        mResultReceiverFilter =
+                new ResultReceiverFilter(
+                        REPLY_ACTION_COMPLETE,
+                        /* resultsToWaitFor= */ 1,
+                        BROADCAST_RECEIVER_TIMEOUT_MS);
+
+        // Step 3: Restart helper app and register profiling listener.
+        // ProfilingService should detect the new listener and deliver the queued result.
+        startActivityWithAction(ACTION_REGISTER_PROFILING_CALLBACK, STUB_PACKAGE_NAME);
+
+        Log.d(TAG, "Waiting for broadcast receiver");
+        if (!mResultReceiverFilter.waitForBroadcast()) {
+            fail("Test timed out waiting for BroadcastReceiver");
+        }
+
+        assertProfilingResultAndFileValidation(
+                mResultReceiverFilter, ProfilingTrigger.TRIGGER_TYPE_NONE);
     }
 
     private interface ThrowingRunnable {
