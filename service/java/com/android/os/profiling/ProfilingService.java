@@ -1017,7 +1017,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 if (DEBUG) {
                     Log.d(TAG, "advanceTracingSession error: unexpected null state");
                 }
-                cleanupTracingSession(session);
+                cleanupTracingSession(session, /* persistToDisk= */ true);
                 return;
             }
         } else if (newState == session.getState()) {
@@ -1038,7 +1038,7 @@ public class ProfilingService extends IProfilingService.Stub {
             if (DEBUG) {
                 Log.d(TAG, "advanceTracingSession error: moving backwards");
             }
-            cleanupTracingSession(session);
+            cleanupTracingSession(session, /* persistToDisk= */ true);
             return;
         } else {
             // The new state is not null so update the sessions state.
@@ -1176,7 +1176,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 break;
             case NOTIFIED_REQUESTER:
                 // Callback has been completed successfully, start cleanup.
-                cleanupTracingSession(session);
+                cleanupTracingSession(session, /* persistToDisk= */ true);
                 break;
             case CLEANED_UP:
                 // Session was cleaned up, nothing left to do.
@@ -1810,7 +1810,7 @@ public class ProfilingService extends IProfilingService.Stub {
                             + " . Dropping session.");
             finishReceiveFileDescriptor(
                     null, fileDescriptor, null, null, false, "Package mismatch for calling UID.");
-            cleanupTracingSession(session);
+            cleanupTracingSession(session, /* persistToDisk= */ true);
             return;
         }
 
@@ -3615,7 +3615,7 @@ public class ProfilingService extends IProfilingService.Stub {
                                 + " or an invalid status.");
             }
             mActiveTracingSessions.remove(session.getKey());
-            cleanupTracingSession(session);
+            cleanupTracingSession(session, /* persistToDisk= */ true);
             return;
         }
 
@@ -3793,30 +3793,58 @@ public class ProfilingService extends IProfilingService.Stub {
         if (queuedSessions == null || queuedSessions.isEmpty()) {
             // No queued results for this uid, nothing to handle. Attempt to cleanup the queue for
             // all other uids before exiting.
-            maybeCleanupQueue();
+            maybeCleanupOldQueuedSessions();
             return;
         }
 
         // Triggering the callbacks may result in the object being removed from the class level
         // queue list, ensure this remains safe by using a unmodifiable shallow copy of the list.
         List<TracingSession> unmodifiableQueuedSessions = List.copyOf(queuedSessions);
+        List<TracingSession> sessionsToRemove = new ArrayList<TracingSession>();
+
         String[] packagesArray = mContext.getPackageManager().getPackagesForUid(uid);
         List<String> packages =
                 (packagesArray != null) ? Arrays.asList(packagesArray) : new ArrayList<>();
         for (int i = 0; i < unmodifiableQueuedSessions.size(); i++) {
             TracingSession session = unmodifiableQueuedSessions.get(i);
+            if (DEBUG) {
+                Log.d(
+                        TAG,
+                        "handle queued session file="
+                                + session.getFileName()
+                                + ", retries="
+                                + session.getRetryCount()
+                                + ", state="
+                                + session.getState());
+            }
+
+            if (session.getState() == TracingState.CLEANED_UP) {
+                // This should not occur, sessions are usually removed from the queue during
+                // NOTIFIED_REQUESTER state, but in case we do find a CLEANED_UP session,
+                // remove it from the queue.
+                if (DEBUG) {
+                    Log.d(
+                            TAG,
+                            "Found already cleaned up session in the queued for file="
+                                    + session.getFileName()
+                                    + ", remove from queue.");
+                }
+                // Batch all the updates to do a single attempt to write to storage.
+                sessionsToRemove.add(session);
+                continue;
+            }
 
             // Confirm that the package that the result is from is actually associated with the uid.
             if (!packages.contains(session.getPackageName())) {
                 // This should never happen. Discard the session and log an error.
                 Log.e(TAG, "Queued session package not associated with uid. Discarding session.");
-                cleanupTracingSession(session, queuedSessions);
+                cleanupTracingSession(session, /* persistToDisk= */ true);
                 continue;
             }
 
             // Check if we already retried too many times and discard the result if we have.
             if (session.getRetryCount() >= mMaxResultRedeliveryCount) {
-                cleanupTracingSession(session, queuedSessions);
+                cleanupTracingSession(session, /* persistToDisk= */ true);
                 continue;
             }
             session.incrementRetryCount();
@@ -3826,30 +3854,45 @@ public class ProfilingService extends IProfilingService.Stub {
         }
 
         // Now attempt to cleanup the queue.
-        maybeCleanupQueue();
+        maybeCleanupOldQueuedSessions();
+
+        if (!sessionsToRemove.isEmpty()) {
+            for (int i = 0; i < sessionsToRemove.size(); i++) {
+                removeSessionFromQueue(sessionsToRemove.get(i));
+            }
+            maybePersistToDisk();
+        }
     }
 
     /** Run through all queued sessions and clean up the ones that are too old. */
-    private void maybeCleanupQueue() {
+    private void maybeCleanupOldQueuedSessions() {
         synchronized (mLock) {
-            List<TracingSession> sessionsToRemove = new ArrayList();
+            List<TracingSession> sessionsToCleanup = new ArrayList();
             // Iterate in reverse so we can remove the index if empty.
             for (int i = mQueuedTracingResults.size() - 1; i >= 0; i--) {
                 List<TracingSession> sessions = mQueuedTracingResults.valueAt(i);
                 if (sessions != null && !sessions.isEmpty()) {
-                    sessionsToRemove.clear();
+                    sessionsToCleanup.clear();
                     for (int j = 0; j < sessions.size(); j++) {
                         TracingSession session = sessions.get(j);
                         if (session.getProfilingStartTimeMs()
                                         + QUEUED_RESULT_MAX_RETAINED_DURATION_MS
                                 < System.currentTimeMillis()) {
-                            cleanupTracingSession(session);
-                            sessionsToRemove.add(session);
+                            sessionsToCleanup.add(session);
                         }
                     }
-                    sessions.removeAll(sessionsToRemove);
-                    if (sessions.isEmpty()) {
-                        mQueuedTracingResults.removeAt(i);
+                    if (!sessionsToCleanup.isEmpty()) {
+                        for (int k = 0; k < sessionsToCleanup.size(); k++) {
+                            if (DEBUG) {
+                                Log.d(
+                                        TAG,
+                                        "Cleaning up old queued session filename: "
+                                                + sessionsToCleanup.get(k).getFileName());
+                            }
+                            cleanupTracingSession(
+                                    sessionsToCleanup.get(k), /* persistToDisk= */ false);
+                        }
+                        maybePersistToDisk();
                     }
                 } else {
                     mQueuedTracingResults.removeAt(i);
@@ -3886,49 +3929,49 @@ public class ProfilingService extends IProfilingService.Stub {
     }
 
     /**
-     * Cleanup is intended for when we're done with a queued trace session, whether successful or
+     * Cleanup will remove the session from the queue and attempt to delete any temporary files
+     * associated with the session.
+     *
+     * <p>Cleanup should be called when we are finished with a trace session, whether successful or
      * not.
      *
-     * <p>Cleanup will attempt to delete the temporary file(s) and then remove it from the queue.
+     * @param session The session to cleanup.
+     * @param persistToDisk Whether to persist the queue to disk after cleanup.
      */
     @VisibleForTesting
-    public void cleanupTracingSession(TracingSession session) {
-        List<TracingSession> queuedSessions = mQueuedTracingResults.get(session.getUid());
-        cleanupTracingSession(session, queuedSessions);
-    }
+    public void cleanupTracingSession(TracingSession session, boolean persistToDisk) {
+        removeSessionFromQueue(session);
 
-    /**
-     * Cleanup is intended for when we're done with a queued trace session, whether successful or
-     * not.
-     *
-     * <p>Cleanup will attempt to delete the temporary file(s) and then remove it from the queue.
-     */
-    private void cleanupTracingSession(
-            TracingSession session, @Nullable List<TracingSession> queuedSessions) {
         if (DEBUG) {
             Log.d(TAG, "cleanupTracingSession for fileName=" + session.getFileName());
         }
+
         synchronized (mLock) {
             mActiveRedactionFutures.remove(session);
-            if (mKeepResultInTempDir) {
-                // If {@link mKeepResultInTempDir} is enabled, don't cleanup anything. Continue
-                // progressing as if cleanup is complete.
-                advanceTracingSession(session, TracingState.CLEANED_UP);
-                return;
+            if (!mKeepResultInTempDir) {
+                deleteProfilingFiles(session, true, true);
             }
         }
 
-        // Delete all files
-        deleteProfilingFiles(session, true, true);
+        advanceTracingSession(session, TracingState.CLEANED_UP);
 
+        if (persistToDisk) {
+            maybePersistToDisk();
+        }
+    }
+
+    /** Helper method to remove a session from the queue */
+    private void removeSessionFromQueue(TracingSession session) {
+        List<TracingSession> queuedSessions = mQueuedTracingResults.get(session.getUid());
         if (queuedSessions != null) {
             queuedSessions.remove(session);
             if (queuedSessions.isEmpty()) {
                 mQueuedTracingResults.remove(session.getUid());
             }
+            if (DEBUG) {
+                Log.d(TAG, "Removed queued session filename: " + session.getFileName());
+            }
         }
-
-        advanceTracingSession(session, TracingState.CLEANED_UP);
     }
 
     /**
@@ -4203,7 +4246,6 @@ public class ProfilingService extends IProfilingService.Stub {
     @VisibleForTesting
     public void maybePersistToDisk() {
 
-
         synchronized (mLock) {
             if (mPersistScheduled) {
                 // We're already waiting on a scheduled persist job, do nothing.
@@ -4248,7 +4290,6 @@ public class ProfilingService extends IProfilingService.Stub {
     /** Persist the current queue to disk after cleaning it up. */
     @VisibleForTesting
     public void persistQueueToDisk() {
-
         // Check if file exists
         try {
             if (mPersistQueueFile == null) {
@@ -4270,9 +4311,6 @@ public class ProfilingService extends IProfilingService.Stub {
             if (DEBUG) Log.e(TAG, "Exception accessing persisted records store.", e);
             return;
         }
-
-        // Clean up queue to reduce extraneous writes
-        maybeCleanupQueue();
 
         // Generate proto for queue.
         QueuedResultsWrapper.Builder builder = QueuedResultsWrapper.newBuilder();

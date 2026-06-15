@@ -1759,7 +1759,7 @@ public final class ProfilingServiceTests {
         // Override cleanupTracingSession to do nothing or it will call through to
         // advanceTracingSession after cleanup and we need to confirm that advanceTracingSession is
         // not immediately called.
-        doNothing().when(mProfilingService).cleanupTracingSession(any());
+        doNothing().when(mProfilingService).cleanupTracingSession(any(), anyBoolean());
 
         // Create a session with some state.
         TracingSession session =
@@ -1779,7 +1779,7 @@ public final class ProfilingServiceTests {
 
         // Ensure service determines something is broken, does not try to advance, and triggers a
         // cleanup.
-        verify(mProfilingService, times(1)).cleanupTracingSession(any());
+        verify(mProfilingService, times(1)).cleanupTracingSession(any(), anyBoolean());
     }
 
     /**
@@ -1791,7 +1791,7 @@ public final class ProfilingServiceTests {
         // Override cleanupTracingSession to do nothing or it will call through to
         // advanceTracingSession after cleanup and we need to confirm that advanceTracingSession is
         // not immediately called.
-        doNothing().when(mProfilingService).cleanupTracingSession(any());
+        doNothing().when(mProfilingService).cleanupTracingSession(any(), anyBoolean());
 
         // Create a session with some state.
         TracingSession session =
@@ -1814,7 +1814,7 @@ public final class ProfilingServiceTests {
 
         // Ensure service determines something is broken, does not try to advance, and triggers a
         // cleanup.
-        verify(mProfilingService, times(1)).cleanupTracingSession(any());
+        verify(mProfilingService, times(1)).cleanupTracingSession(any(), anyBoolean());
     }
 
     /**
@@ -2757,7 +2757,7 @@ public final class ProfilingServiceTests {
         mProfilingService.handleQueuedResults(FAKE_UID);
 
         // Confirm that the correct path was called.
-        verify(mProfilingService, times(1)).cleanupTracingSession(any());
+        verify(mProfilingService, times(1)).cleanupTracingSession(any(), anyBoolean());
         expect.withMessage("mProfilingService.mQueuedTracingResults.contains(FAKE_UID)")
                 .that(mProfilingService.mQueuedTracingResults.contains(FAKE_UID))
                 .isFalse();
@@ -2804,6 +2804,41 @@ public final class ProfilingServiceTests {
 
         // Confirm the old result was cleaned up.
         assertEquals(0, mProfilingService.mQueuedTracingResults.size());
+    }
+
+    /**
+     * Test that a queued result with state of CLEANED_UP is successfully removed from the queue
+     * when handleQueuedResults is called.
+     */
+    @Test
+    public void testQueuedResult_CleanedUpStateRemoved() {
+        // Clear all existing queued results.
+        mProfilingService.mQueuedTracingResults.clear();
+
+        // Add a session in CLEANED_UP state.
+        List<TracingSession> queue = new ArrayList<TracingSession>();
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
+                        new Bundle(),
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_LEAST_SIG_BITS,
+                        KEY_MOST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        session.setState(TracingState.CLEANED_UP);
+        queue.add(session);
+        mProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+
+        // Verify it was put in queue.
+        assertEquals(1, mProfilingService.mQueuedTracingResults.size());
+
+        // Trigger handle queued results
+        mProfilingService.handleQueuedResults(FAKE_UID);
+
+        // Confirm that the CLEANED_UP result was removed.
+        assertFalse(mProfilingService.mQueuedTracingResults.contains(FAKE_UID));
     }
 
     /** Test that clearQueue works correctly, clearing queue and deleting files. */
