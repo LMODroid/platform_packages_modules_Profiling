@@ -158,7 +158,10 @@ public class ProfilingService extends IProfilingService.Stub {
     @VisibleForTesting
     public static final int QUEUED_RESULT_MAX_RETAINED_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 
-    private static final int PERSIST_TO_DISK_DEFAULT_FREQUENCY_MS = 30 * 60 * 1000;
+    // Determines the amount of time between writing queue and app triggers to storage. This
+    // value should be small enough to reduce the risk of data loss but higher than 0 to batch
+    // redundant disk writes in a short period of time.
+    private static final int PERSIST_TO_DISK_DEFAULT_FREQUENCY_MS = 10 * 1000;
 
     // Targeting a period of around 24 hours, so set max and min to 24 +/- 6 hours, respectively.
     private static final int DEFAULT_SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS = 18 * 60 * 60;
