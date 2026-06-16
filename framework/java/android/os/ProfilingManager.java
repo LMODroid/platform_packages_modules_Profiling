@@ -117,7 +117,10 @@ import java.util.function.Consumer;
  */
 public final class ProfilingManager {
     private static final String TAG = ProfilingManager.class.getSimpleName();
-    private static final boolean DEBUG = false;
+
+    private static boolean debugLogsEnabled() {
+        return SystemProperties.getBoolean("debug.profiling.enable_logs", false);
+    }
 
     /** Cleanup old files 5 days after delivery. */
     private static final long OLD_FILE_CLEANUP_AFTER_TIME_MS = 5 * 24 * 60 * 60 * 1_000;
@@ -362,7 +365,7 @@ public final class ProfilingManager {
                                                     tag,
                                                     "ProfilingService is not available",
                                                     ProfilingTrigger.TRIGGER_TYPE_NONE)));
-                    if (DEBUG) Log.d(TAG, "ProfilingService is not available");
+                    if (debugLogsEnabled()) Log.d(TAG, "ProfilingService is not available");
                     return;
                 }
 
@@ -377,7 +380,7 @@ public final class ProfilingManager {
                                                     tag,
                                                     "Failed to resolve package name",
                                                     ProfilingTrigger.TRIGGER_TYPE_NONE)));
-                    if (DEBUG) Log.d(TAG, "Failed to resolve package name.");
+                    if (debugLogsEnabled()) Log.d(TAG, "Failed to resolve package name.");
                     return;
                 }
 
@@ -405,7 +408,7 @@ public final class ProfilingManager {
                             });
                 }
             } catch (RemoteException e) {
-                if (DEBUG) Log.d(TAG, "Binder exception processing request", e);
+                if (debugLogsEnabled()) Log.d(TAG, "Binder exception processing request", e);
                 executor.execute(
                         () ->
                                 listener.accept(
@@ -542,7 +545,7 @@ public final class ProfilingManager {
         try {
             File dir = new File(getAppFileDir() + OUTPUT_FILE_RELATIVE_PATH);
             if (!dir.exists() || !dir.isDirectory()) {
-                if (DEBUG) Log.d(TAG, "Directory does not exist, nothing to cleanup.");
+                if (debugLogsEnabled()) Log.d(TAG, "Directory does not exist, nothing to cleanup.");
                 return;
             }
 
@@ -561,7 +564,7 @@ public final class ProfilingManager {
                             });
 
             if (oldFiles == null || oldFiles.length == 0) {
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             "No files returned, directory is either empty or all files are newer"
@@ -572,7 +575,7 @@ public final class ProfilingManager {
 
             for (int i = 0; i < oldFiles.length; i++) {
                 boolean success = oldFiles[i].delete();
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             String.format(
@@ -657,28 +660,30 @@ public final class ProfilingManager {
         synchronized (mLock) {
             if (triggers.isEmpty()) {
                 // No triggers are being added, nothing to do.
-                if (DEBUG) Log.d(TAG, "Trying to add an empty list of triggers.");
+                if (debugLogsEnabled()) Log.d(TAG, "Trying to add an empty list of triggers.");
                 return;
             }
 
             final IProfilingService service = getOrCreateIProfilingServiceLocked(false);
             if (service == null) {
                 // If we can't access service then we can't do anything. Return.
-                if (DEBUG) Log.d(TAG, "ProfilingService is not available, triggers will be lost.");
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "ProfilingService is not available, triggers will be lost.");
+                }
                 return;
             }
 
             String packageName = mContext.getPackageName();
             if (packageName == null) {
                 // This should never happen.
-                if (DEBUG) Log.d(TAG, "Failed to resolve package name.");
+                if (debugLogsEnabled()) Log.d(TAG, "Failed to resolve package name.");
                 return;
             }
 
             try {
                 service.addProfilingTriggers(toValueParcelList(triggers), packageName);
             } catch (RemoteException e) {
-                if (DEBUG) Log.d(TAG, "Binder exception processing request", e);
+                if (debugLogsEnabled()) Log.d(TAG, "Binder exception processing request", e);
                 e.rethrowAsRuntimeException();
             }
 
@@ -705,21 +710,21 @@ public final class ProfilingManager {
             final IProfilingService service = getOrCreateIProfilingServiceLocked(false);
             if (service == null) {
                 // If we can't access service then we can't do anything. Throw.
-                if (DEBUG) Log.d(TAG, "ProfilingService is not available.");
+                if (debugLogsEnabled()) Log.d(TAG, "ProfilingService is not available.");
                 throw new RuntimeException("ProfilingService is not available");
             }
 
             String packageName = mContext.getPackageName();
             if (packageName == null) {
                 // This should never happen.
-                if (DEBUG) Log.d(TAG, "Failed to resolve package name.");
+                if (debugLogsEnabled()) Log.d(TAG, "Failed to resolve package name.");
                 throw new RuntimeException("Failed to resolve package name");
             }
 
             try {
                 service.addAllProfilingTriggers(packageName);
             } catch (RemoteException e) {
-                if (DEBUG) Log.d(TAG, "Binder exception processing request", e);
+                if (debugLogsEnabled()) Log.d(TAG, "Binder exception processing request", e);
                 e.rethrowAsRuntimeException();
             }
             mRegisteredTriggerTypes.add(TRIGGER_ALL);
@@ -744,14 +749,14 @@ public final class ProfilingManager {
         synchronized (mLock) {
             if (triggers.length == 0) {
                 // No triggers are being removed, nothing to do.
-                if (DEBUG) Log.d(TAG, "Trying to remove an empty list of triggers.");
+                if (debugLogsEnabled()) Log.d(TAG, "Trying to remove an empty list of triggers.");
                 return;
             }
 
             final IProfilingService service = getOrCreateIProfilingServiceLocked(false);
             if (service == null) {
                 // If we can't access service then we can't do anything. Return.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(TAG, "ProfilingService is not available, triggers will not be removed.");
                 }
                 return;
@@ -759,14 +764,14 @@ public final class ProfilingManager {
 
             String packageName = mContext.getPackageName();
             if (packageName == null) {
-                if (DEBUG) Log.d(TAG, "Failed to resolve package name.");
+                if (debugLogsEnabled()) Log.d(TAG, "Failed to resolve package name.");
                 return;
             }
 
             try {
                 service.removeProfilingTriggers(triggers, packageName);
             } catch (RemoteException e) {
-                if (DEBUG) Log.d(TAG, "Binder exception processing request", e);
+                if (debugLogsEnabled()) Log.d(TAG, "Binder exception processing request", e);
                 throw new RuntimeException("Unable to remove profiling triggers.");
             }
 
@@ -798,7 +803,7 @@ public final class ProfilingManager {
             final IProfilingService service = getOrCreateIProfilingServiceLocked(false);
             if (service == null) {
                 // If we can't access service then we can't do anything. Return.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(TAG, "ProfilingService is not available, triggers will not be removed.");
                 }
                 return;
@@ -806,14 +811,14 @@ public final class ProfilingManager {
 
             String packageName = mContext.getPackageName();
             if (packageName == null) {
-                if (DEBUG) Log.d(TAG, "Failed to resolve package name.");
+                if (debugLogsEnabled()) Log.d(TAG, "Failed to resolve package name.");
                 return;
             }
 
             try {
                 service.clearProfilingTriggers(packageName);
             } catch (RemoteException e) {
-                if (DEBUG) Log.d(TAG, "Binder exception processing request", e);
+                if (debugLogsEnabled()) Log.d(TAG, "Binder exception processing request", e);
                 throw new RuntimeException("Unable to clear profiling triggers.");
             }
         }
@@ -831,7 +836,7 @@ public final class ProfilingManager {
             final IProfilingService service = getOrCreateIProfilingServiceLocked(false);
             if (service == null) {
                 // If we can't access service then we can't do anything. Return.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             "ProfilingService is not available, requestRunningSystemTrace "
@@ -842,7 +847,7 @@ public final class ProfilingManager {
 
             String packageName = mContext.getPackageName();
             if (packageName == null) {
-                if (DEBUG) Log.d(TAG, "Failed to resolve package name.");
+                if (debugLogsEnabled()) Log.d(TAG, "Failed to resolve package name.");
                 return;
             }
 
@@ -854,7 +859,7 @@ public final class ProfilingManager {
                         tag,
                         null);
             } catch (RemoteException e) {
-                if (DEBUG) Log.d(TAG, "Binder exception processing request", e);
+                if (debugLogsEnabled()) Log.d(TAG, "Binder exception processing request", e);
                 e.rethrowAsRuntimeException();
             }
         }
@@ -903,7 +908,7 @@ public final class ProfilingManager {
                                 if (mCallbacks.isEmpty()) {
                                     // This shouldn't happen - no callbacks, nowhere to report this
                                     // result.
-                                    if (DEBUG) Log.d(TAG, "No callbacks");
+                                    if (debugLogsEnabled()) Log.d(TAG, "No callbacks");
                                     mProfilingService = null;
                                     return;
                                 }
@@ -953,7 +958,7 @@ public final class ProfilingManager {
                                             removeListenerPos = i;
                                         } else {
                                             // This should never happen.
-                                            if (DEBUG) {
+                                            if (debugLogsEnabled()) {
                                                 Log.d(
                                                         TAG,
                                                         "More than 1 listener with the same key");
@@ -1000,7 +1005,7 @@ public final class ProfilingManager {
                                                     keyMostSigBits, keyLeastSigBits);
                                         }
                                     } catch (RemoteException e) {
-                                        if (DEBUG) {
+                                        if (debugLogsEnabled()) {
                                             Log.w(
                                                     TAG,
                                                     "Failed to notify service of result delivery"
@@ -1046,7 +1051,9 @@ public final class ProfilingManager {
                                     profilingFile.createNewFile();
                                     if (!profilingFile.exists()) {
                                         // Failed to create output file. Result may be lost.
-                                        if (DEBUG) Log.d(TAG, "Output file couldn't be created");
+                                        if (debugLogsEnabled()) {
+                                            Log.d(TAG, "Output file couldn't be created");
+                                        }
                                         return;
                                     }
 
@@ -1063,7 +1070,9 @@ public final class ProfilingManager {
                                         // Unable to send file descriptor because we have nowhere to
                                         // send it to. Result may be lost. Close descriptor and
                                         // delete file.
-                                        if (DEBUG) Log.d(TAG, "Unable to send file descriptor");
+                                        if (debugLogsEnabled()) {
+                                            Log.d(TAG, "Unable to send file descriptor");
+                                        }
                                         tryToCleanupGeneratedFile(pfd, profilingFile);
                                         return;
                                     }
@@ -1075,7 +1084,7 @@ public final class ProfilingManager {
                                     } catch (RemoteException e) {
                                         // If we failed to send it, try to clean it up as it won't
                                         // be used.
-                                        if (DEBUG) {
+                                        if (debugLogsEnabled()) {
                                             Log.d(
                                                     TAG,
                                                     "Failed sending file descriptor to service",
@@ -1085,7 +1094,9 @@ public final class ProfilingManager {
                                     }
                                 } catch (Exception e) {
                                     // Failure prepping output file. Result may be lost.
-                                    if (DEBUG) Log.d(TAG, "Exception preparing file", e);
+                                    if (debugLogsEnabled()) {
+                                        Log.d(TAG, "Exception preparing file", e);
+                                    }
                                     return;
                                 }
                             }
@@ -1104,7 +1115,9 @@ public final class ProfilingManager {
                                     fileDescriptor.close();
                                 } catch (IOException e) {
                                     // Nothing else we can do, ignore.
-                                    if (DEBUG) Log.d(TAG, "Failed to cleanup file descriptor", e);
+                                    if (debugLogsEnabled()) {
+                                        Log.d(TAG, "Failed to cleanup file descriptor", e);
+                                    }
                                 }
                             }
 
@@ -1113,7 +1126,7 @@ public final class ProfilingManager {
                                     file.delete();
                                 } catch (SecurityException e) {
                                     // Nothing else we can do, ignore.
-                                    if (DEBUG) Log.d(TAG, "Failed to cleanup file", e);
+                                    if (debugLogsEnabled()) Log.d(TAG, "Failed to cleanup file", e);
                                 }
                             }
                         }
@@ -1126,12 +1139,14 @@ public final class ProfilingManager {
                             try {
                                 Files.delete(Path.of(getAppFileDir() + relativeFilePathAndName));
                             } catch (Exception exception) {
-                                if (DEBUG) Log.e(TAG, "Failed to delete file.", exception);
+                                if (debugLogsEnabled()) {
+                                    Log.e(TAG, "Failed to delete file.", exception);
+                                }
                             }
                         }
                     });
         } catch (RemoteException e) {
-            if (DEBUG) Log.d(TAG, "Exception registering service callback", e);
+            if (debugLogsEnabled()) Log.d(TAG, "Exception registering service callback", e);
             throw new RuntimeException(
                     "Unable to register profiling result callback."
                             + " All Profiling requests will fail.");
