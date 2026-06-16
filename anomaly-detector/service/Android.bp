@@ -34,7 +34,7 @@ java_defaults {
     ],
     srcs: [
         ":service-anomaly-detector-sources",
-        ":anomaly-statslog-java-gen-src",
+        ":anomaly-statslog-java-gen",
     ],
     sdk_version: "system_server_current",
     libs: [
@@ -85,10 +85,13 @@ java_sdk_library {
     installable: true,
 }
 
-genrule {
-    name: "anomaly-statslog-java-gen-src",
-    visibility: ["//packages/modules/Profiling/anomaly-detector/tests:__subpackages__"],
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module anomalystats --javaPackage com.android.os.profiling.anomaly.core --javaClass AnomalyStatsAtomsLog",
-    out: ["com/android/os/profiling/anomaly/core/AnomalyStatsAtomsLog.java"],
+java_stats_log_library {
+    name: "anomaly-statslog",
+    module_name: "anomalystats",
+    package_name: "com.android.os.profiling.anomaly.core",
+    class_name: "AnomalyStatsAtomsLog",
+    sdk_version: "module_current",
+    libs: ["framework-statsd.stubs.module_lib"],
+    min_sdk_version: "36",
+    apex_available: ["com.android.profiling"],
 }

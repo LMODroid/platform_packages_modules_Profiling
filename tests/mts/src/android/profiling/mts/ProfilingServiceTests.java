@@ -640,7 +640,6 @@ public final class ProfilingServiceTests {
      * associated with the calling uid fails.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PROFILING_25Q4)
     public void testProcessAppRequestTrigger_PackageNameNotAssociatedWithCaller_Fails() {
         Throwable throwable =
                 assertThrows(
@@ -1759,7 +1758,7 @@ public final class ProfilingServiceTests {
         // Override cleanupTracingSession to do nothing or it will call through to
         // advanceTracingSession after cleanup and we need to confirm that advanceTracingSession is
         // not immediately called.
-        doNothing().when(mProfilingService).cleanupTracingSession(any());
+        doNothing().when(mProfilingService).cleanupTracingSession(any(), anyBoolean());
 
         // Create a session with some state.
         TracingSession session =
@@ -1779,7 +1778,7 @@ public final class ProfilingServiceTests {
 
         // Ensure service determines something is broken, does not try to advance, and triggers a
         // cleanup.
-        verify(mProfilingService, times(1)).cleanupTracingSession(any());
+        verify(mProfilingService, times(1)).cleanupTracingSession(any(), anyBoolean());
     }
 
     /**
@@ -1791,7 +1790,7 @@ public final class ProfilingServiceTests {
         // Override cleanupTracingSession to do nothing or it will call through to
         // advanceTracingSession after cleanup and we need to confirm that advanceTracingSession is
         // not immediately called.
-        doNothing().when(mProfilingService).cleanupTracingSession(any());
+        doNothing().when(mProfilingService).cleanupTracingSession(any(), anyBoolean());
 
         // Create a session with some state.
         TracingSession session =
@@ -1814,7 +1813,7 @@ public final class ProfilingServiceTests {
 
         // Ensure service determines something is broken, does not try to advance, and triggers a
         // cleanup.
-        verify(mProfilingService, times(1)).cleanupTracingSession(any());
+        verify(mProfilingService, times(1)).cleanupTracingSession(any(), anyBoolean());
     }
 
     /**
@@ -2124,7 +2123,6 @@ public final class ProfilingServiceTests {
      * all previous triggers.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testAppTriggersPersist_PersistAndRestore() {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -2199,7 +2197,6 @@ public final class ProfilingServiceTests {
      * loaded set to true, and correct methods called.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testAppTriggersPersist_NoPersistFile() {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -2757,7 +2754,7 @@ public final class ProfilingServiceTests {
         mProfilingService.handleQueuedResults(FAKE_UID);
 
         // Confirm that the correct path was called.
-        verify(mProfilingService, times(1)).cleanupTracingSession(any());
+        verify(mProfilingService, times(1)).cleanupTracingSession(any(), anyBoolean());
         expect.withMessage("mProfilingService.mQueuedTracingResults.contains(FAKE_UID)")
                 .that(mProfilingService.mQueuedTracingResults.contains(FAKE_UID))
                 .isFalse();
@@ -2804,6 +2801,41 @@ public final class ProfilingServiceTests {
 
         // Confirm the old result was cleaned up.
         assertEquals(0, mProfilingService.mQueuedTracingResults.size());
+    }
+
+    /**
+     * Test that a queued result with state of CLEANED_UP is successfully removed from the queue
+     * when handleQueuedResults is called.
+     */
+    @Test
+    public void testQueuedResult_CleanedUpStateRemoved() {
+        // Clear all existing queued results.
+        mProfilingService.mQueuedTracingResults.clear();
+
+        // Add a session in CLEANED_UP state.
+        List<TracingSession> queue = new ArrayList<TracingSession>();
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
+                        new Bundle(),
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_LEAST_SIG_BITS,
+                        KEY_MOST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        session.setState(TracingState.CLEANED_UP);
+        queue.add(session);
+        mProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+
+        // Verify it was put in queue.
+        assertEquals(1, mProfilingService.mQueuedTracingResults.size());
+
+        // Trigger handle queued results
+        mProfilingService.handleQueuedResults(FAKE_UID);
+
+        // Confirm that the CLEANED_UP result was removed.
+        assertFalse(mProfilingService.mQueuedTracingResults.contains(FAKE_UID));
     }
 
     /** Test that clearQueue works correctly, clearing queue and deleting files. */
@@ -2999,7 +3031,6 @@ public final class ProfilingServiceTests {
      * the same trigger, uid, and process name are used.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testAddTriggers() throws Exception {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3067,7 +3098,6 @@ public final class ProfilingServiceTests {
 
     /** Test that app level rate limiting works correctly in the allow case. */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testProcessTrigger_appLevelRateLimit_allow() throws Exception {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3118,7 +3148,6 @@ public final class ProfilingServiceTests {
 
     /** Test that app level rate limiting works correctly in the deny case. */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testProcessTrigger_appLevelRateLimit_deny() throws Exception {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3170,7 +3199,6 @@ public final class ProfilingServiceTests {
 
     /** Test that system level rate limiting works correctly in the allow case. */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testProcessTrigger_systemLevelRateLimit_allow() throws Exception {
         overrideRateLimiterDefaults();
 
@@ -3210,7 +3238,6 @@ public final class ProfilingServiceTests {
 
     /** Test that system level rate limiting works correctly in the deny case. */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testProcessTrigger_systemLevelRateLimit_deny() throws Exception {
         overrideRateLimiterDefaults();
 
@@ -3259,7 +3286,6 @@ public final class ProfilingServiceTests {
      * run delay for correct amount of time.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testSystemTriggeredProfiling_Scheduling() throws Exception {
         // Override system triggered trace start values so that the trace will be attempted to be
         // started within the test duration. If these values are changed, make sure to update the
@@ -3308,10 +3334,6 @@ public final class ProfilingServiceTests {
      * individual triggers.
      */
     @Test
-    @RequiresFlagsEnabled({
-        android.os.profiling.Flags.FLAG_PROFILING_25Q4,
-        android.os.profiling.Flags.FLAG_PROFILING_TRIGGER_KILL_RECENTS
-    })
     public void testSystemTriggeredProfiling_AddTriggerAll() throws Exception {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3387,10 +3409,6 @@ public final class ProfilingServiceTests {
      * javadoc for more details.
      */
     @Test
-    @RequiresFlagsEnabled({
-        android.os.profiling.Flags.FLAG_PROFILING_25Q4,
-        android.os.profiling.Flags.FLAG_PROFILING_TRIGGER_KILL_RECENTS
-    })
     public void testSystemTriggeredProfiling_GetTriggerDataObject() throws Exception {
         // First, clear the data structure.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3472,7 +3490,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testStartSystemTriggeredTrace_OnlyNonTraceTriggers_NotStarted() {
         // First, clear any existing triggers.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3505,7 +3522,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testStartSystemTriggeredTrace_MixedTriggers_Started() {
         // First, clear any existing triggers.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3538,7 +3554,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testStartSystemTriggeredTrace_AppHasQuota_Started() {
         // First, clear any existing triggers.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3569,7 +3584,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testStartSystemTriggeredTrace_NoAppHasQuota_NotStarted() {
         // First, clear any existing triggers.
         mProfilingService.mAppTriggers.getMap().clear();
@@ -3610,7 +3624,6 @@ public final class ProfilingServiceTests {
 
     @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingService lock.
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
     public void testCheckAndEndSystemTriggeredTraceIfNoEligibleApps_NoQuota_Stopped()
             throws Exception {
         // Setup: Start a system triggered trace (mocking the process)

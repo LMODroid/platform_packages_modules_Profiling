@@ -35,7 +35,6 @@ import java.util.concurrent.Executor;
 /**
  * Class for system to interact with {@link ProfilingService} to notify of trigger occurrences.
  */
-@FlaggedApi(Flags.FLAG_SYSTEM_TRIGGERED_PROFILING_NEW)
 @SystemApi(client = Client.MODULE_LIBRARIES)
 public class ProfilingServiceHelper {
     private static final String TAG = ProfilingServiceHelper.class.getSimpleName();

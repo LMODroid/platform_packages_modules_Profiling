@@ -15,19 +15,16 @@
  */
 package android.os;
 
-import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.annotation.SystemApi.Client;
 import android.app.SystemServiceRegistry;
 import android.content.Context;
-import android.os.profiling.Flags;
 
 /**
  * Class for performing registration for profiling service.
  */
-@FlaggedApi(Flags.FLAG_TELEMETRY_APIS)
 @SystemApi(client = Client.MODULE_LIBRARIES)
 public class ProfilingFrameworkInitializer {
 
