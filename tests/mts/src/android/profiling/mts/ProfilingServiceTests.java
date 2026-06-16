@@ -785,7 +785,6 @@ public final class ProfilingServiceTests {
      * matching the criteria is found.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PROFILING_TRIGGER_COLD_START)
     public void testStopActiveProfiling_Success() {
         doNothing().when(mProfilingService).enforceSystemCaller();
         mProfilingService.mActiveTracingSessions.clear();
@@ -825,7 +824,6 @@ public final class ProfilingServiceTests {
      * found.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PROFILING_TRIGGER_COLD_START)
     public void testStopActiveProfiling_NoMatchingSession() {
         doNothing().when(mProfilingService).enforceSystemCaller();
         mProfilingService.mActiveTracingSessions.clear();
@@ -875,7 +873,6 @@ public final class ProfilingServiceTests {
      * Test that calling cancelActiveProfiling from a non-system caller throws SecurityException.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.Flags.FLAG_PROFILING_TRIGGER_COLD_START)
     public void testStopActiveProfiling_CallerNotSystem_Fails() {
         // Do NOT mock enforceSystemCaller to allow it to throw an exception
 
