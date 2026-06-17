@@ -21,7 +21,6 @@ import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
-import android.os.profiling.Flags;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -95,7 +94,6 @@ public final class ProfilingTrigger {
      * obtain a Java heap dump in this case, but will have to request the profiling itself using
      * {@link ProfilingManager#requestProfiling}.
      */
-    @FlaggedApi(Flags.FLAG_PROFILING_TRIGGER_OOM)
     public static final int TRIGGER_TYPE_OOM = 7;
 
     /**
@@ -119,7 +117,6 @@ public final class ProfilingTrigger {
      *
      * <p>System will provide a snapshot of a running system trace in response to this trigger.
      */
-    @FlaggedApi(Flags.FLAG_PROFILING_TRIGGER_KILL_EXCESSIVE_CPU_USAGE)
     public static final int TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE = 9;
 
     /**
@@ -140,7 +137,6 @@ public final class ProfilingTrigger {
      * <p>Note: There might be a delay before profiling begins, similar to when {@link
      * ProfilingManager#requestProfiling} is used.
      */
-    @FlaggedApi(Flags.FLAG_PROFILING_TRIGGER_COLD_START)
     public static final int TRIGGER_TYPE_COLD_START = 10;
 
     /**
@@ -288,12 +284,11 @@ public final class ProfilingTrigger {
                 || triggerType == TRIGGER_TYPE_KILL_FORCE_STOP
                 || triggerType == TRIGGER_TYPE_KILL_RECENTS
                 || triggerType == TRIGGER_TYPE_KILL_TASK_MANAGER
-                || (Flags.profilingTriggerOom() && triggerType == TRIGGER_TYPE_OOM)
+                || triggerType == TRIGGER_TYPE_OOM
                 || (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()
                         && triggerType == TRIGGER_TYPE_ANOMALY)
-                || (Flags.profilingTriggerKillExcessiveCpuUsage()
-                        && triggerType == TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE)
-                || (Flags.profilingTriggerColdStart() && triggerType == TRIGGER_TYPE_COLD_START)
+                || triggerType == TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE
+                || triggerType == TRIGGER_TYPE_COLD_START
                 || (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()
                         && triggerType == TRIGGER_TYPE_APP_COMPAT);
     }

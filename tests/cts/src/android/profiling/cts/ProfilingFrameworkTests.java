@@ -1178,7 +1178,6 @@ public final class ProfilingFrameworkTests {
      */
     @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingManager lock.
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_PROFILING_TRIGGER_KILL_EXCESSIVE_CPU_USAGE)
     public void testSystemTriggeredProfilingKillExcessiveCpuUsage() {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 
@@ -1221,7 +1220,6 @@ public final class ProfilingFrameworkTests {
      */
     @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingManager lock.
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_PROFILING_TRIGGER_COLD_START)
     public void testSystemTriggeredProfilingColdStart() throws Exception {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 
@@ -1261,7 +1259,6 @@ public final class ProfilingFrameworkTests {
 
     /** Test that Stopping an active triggered profiling session works correctly. */
     @Test
-    @RequiresFlagsEnabled({android.os.profiling.Flags.FLAG_PROFILING_TRIGGER_COLD_START})
     public void testStopActiveProfiling() {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 
@@ -1494,7 +1491,6 @@ public final class ProfilingFrameworkTests {
      * counted down allowing callers to block on the latch.
      */
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_PROFILING_TRIGGER_OOM)
     public void testSystemTriggeredApplicationCrashSuccess() throws Exception {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 
@@ -1553,7 +1549,6 @@ public final class ProfilingFrameworkTests {
      * allowing callers to block on the latch.
      */
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_PROFILING_TRIGGER_OOM)
     public void testSystemTriggeredApplicationCrashNotRegistered() throws Exception {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 
@@ -1604,7 +1599,6 @@ public final class ProfilingFrameworkTests {
      * allowing callers to block on the latch.
      */
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_PROFILING_TRIGGER_OOM)
     public void testSystemTriggeredApplicationCrashNotProfilingEligible() throws Exception {
         if (mProfilingManager == null) throw new TestException("mProfilingManager can not be null");
 
