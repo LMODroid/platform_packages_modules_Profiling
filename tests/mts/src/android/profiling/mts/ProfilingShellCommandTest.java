@@ -26,7 +26,9 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -79,6 +81,13 @@ public final class ProfilingShellCommandTest {
         doReturn(Process.FIRST_APPLICATION_UID).when(mShellCommand).getCallingUid();
 
         assertThat(executeCommand(new String[] {"help"})).isEqualTo(-1);
+
+        verify(mShellCommand).onCommand(eq("help"));
+        verify(mShellCommand).getCallingUid();
+        verify(mShellCommand, never()).runAddTrigger(any());
+        verify(mShellCommand, never()).runTrigger(any());
+        verify(mShellCommand, never()).requestProfiling(any());
+        verify(mShellCommand, never()).clearQueue(any());
     }
 
     @Test
@@ -86,10 +95,16 @@ public final class ProfilingShellCommandTest {
         doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
         assertThat(executeCommand(new String[] {"add-trigger", "1", "com.example.app"}))
                 .isEqualTo(0);
+        verify(mShellCommand).onCommand(eq("add-trigger"));
+        verify(mShellCommand).getCallingUid();
+        verify(mShellCommand).runAddTrigger(any());
 
         doReturn(Process.SHELL_UID).when(mShellCommand).getCallingUid();
         assertThat(executeCommand(new String[] {"add-trigger", "1", "com.example.app"}))
                 .isEqualTo(0);
+        verify(mShellCommand, times(2)).onCommand(eq("add-trigger"));
+        verify(mShellCommand, times(2)).getCallingUid();
+        verify(mShellCommand, times(2)).runAddTrigger(any());
     }
 
     @Test
@@ -100,6 +115,8 @@ public final class ProfilingShellCommandTest {
         assertThat(executeCommand(new String[] {"add-trigger", "1", "com.example.app"}))
                 .isEqualTo(0);
 
+        verify(mShellCommand).onCommand(eq("add-trigger"));
+        verify(mShellCommand).runAddTrigger(any());
         verify(mService).addTrigger(eq(12345), eq("com.example.app"), eq(1), eq(0));
     }
 
@@ -110,6 +127,8 @@ public final class ProfilingShellCommandTest {
 
         assertThat(executeCommand(new String[] {"trigger", "2", "com.example.app"})).isEqualTo(0);
 
+        verify(mShellCommand).onCommand(eq("trigger"));
+        verify(mShellCommand).runTrigger(any());
         verify(mService)
                 .processTriggerInternal(
                         eq(12345), eq("com.example.app"), eq(2), eq("shell"), isNull());
@@ -128,6 +147,8 @@ public final class ProfilingShellCommandTest {
         assertThat(executeCommand(new String[] {"trigger", "2", "com.example.app", "--user", "10"}))
                 .isEqualTo(0);
 
+        verify(mShellCommand).onCommand(eq("trigger"));
+        verify(mShellCommand).runTrigger(any());
         verify(mContext).createContextAsUser(eq(UserHandle.of(10)), anyInt());
         verify(mService)
                 .processTriggerInternal(
@@ -142,6 +163,9 @@ public final class ProfilingShellCommandTest {
 
         assertThat(executeCommand(new String[] {"trigger", "1", "invalid.package", "-u", "0"}))
                 .isEqualTo(-1);
+
+        verify(mShellCommand).onCommand(eq("trigger"));
+        verify(mShellCommand).runTrigger(any());
     }
 
     @Test
@@ -160,6 +184,9 @@ public final class ProfilingShellCommandTest {
                                     "5000"
                                 }))
                 .isEqualTo(0);
+
+        verify(mShellCommand).onCommand(eq("request-profiling"));
+        verify(mShellCommand).requestProfiling(any());
 
         ArgumentCaptor<Bundle> bundleCaptor = ArgumentCaptor.forClass(Bundle.class);
         verify(mService)
@@ -191,6 +218,9 @@ public final class ProfilingShellCommandTest {
                 .that(executeCommand(new String[] {"request-profiling", "3", "com.example.app"}))
                 .isEqualTo(0);
 
+        verify(mShellCommand).onCommand(eq("request-profiling"));
+        verify(mShellCommand).requestProfiling(any());
+
         ArgumentCaptor<Bundle> bundleCaptor = ArgumentCaptor.forClass(Bundle.class);
         verify(mService)
                 .requestProfilingInternal(
@@ -221,6 +251,9 @@ public final class ProfilingShellCommandTest {
                 .that(executeCommand(new String[] {"request-profiling", "1", "com.example.app"}))
                 .isEqualTo(0);
 
+        verify(mShellCommand).onCommand(eq("request-profiling"));
+        verify(mShellCommand).requestProfiling(any());
+
         ArgumentCaptor<Bundle> bundleCaptor = ArgumentCaptor.forClass(Bundle.class);
         verify(mService)
                 .requestProfilingInternal(
@@ -245,6 +278,8 @@ public final class ProfilingShellCommandTest {
 
         assertThat(executeCommand(new String[] {"clear-queue"})).isEqualTo(0);
 
+        verify(mShellCommand).onCommand(eq("clear-queue"));
+        verify(mShellCommand).clearQueue(any());
         verify(mService).clearQueue();
     }
 

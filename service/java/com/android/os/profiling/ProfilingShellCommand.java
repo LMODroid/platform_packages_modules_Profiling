@@ -109,7 +109,9 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         return new TargetPackage(packageName, uid);
     }
 
-    private int runAddTrigger(PrintWriter pw) {
+    /** Adds a profiling trigger for a package. */
+    @VisibleForTesting
+    public int runAddTrigger(PrintWriter pw) {
         String triggerStr = getNextArgRequired();
         int triggerType = Integer.parseInt(triggerStr);
 
@@ -134,7 +136,9 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         return 0;
     }
 
-    private int runTrigger(PrintWriter pw) {
+    /** Triggers a profiling session. */
+    @VisibleForTesting
+    public int runTrigger(PrintWriter pw) {
         String triggerStr = getNextArgRequired();
         int triggerType = Integer.parseInt(triggerStr);
 
@@ -160,7 +164,9 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         return 0;
     }
 
-    private int requestProfiling(PrintWriter pw) {
+    /** Requests a profiling session. */
+    @VisibleForTesting
+    public int requestProfiling(PrintWriter pw) {
         String profilingStr = getNextArgRequired();
         int profilingType = Integer.parseInt(profilingStr);
 
@@ -243,7 +249,9 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         return args;
     }
 
-    private int clearQueue(PrintWriter pw) {
+    /** Clears the queue of completed profiling results. */
+    @VisibleForTesting
+    public int clearQueue(PrintWriter pw) {
         pw.println("Clearing the queue...");
         mService.clearQueue();
         pw.println("Queue cleared.");
