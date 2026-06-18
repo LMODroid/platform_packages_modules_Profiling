@@ -9,7 +9,23 @@
       ]
     },
     {
+      "name": "CtsAnomalyDetectorTests",
+      "options": [
+        {
+          "exclude-annotation": "androidx.test.filters.LargeTest"
+        }
+      ]
+    },
+    {
       "name": "MtsProfilingModuleTests",
+      "options": [
+        {
+          "exclude-annotation": "androidx.test.filters.LargeTest"
+        }
+      ]
+    },
+    {
+      "name": "MtsAnomalyDetectorTests",
       "options": [
         {
           "exclude-annotation": "androidx.test.filters.LargeTest"
@@ -30,7 +46,23 @@
       ]
     },
     {
+      "name": "CtsAnomalyDetectorTests",
+      "options": [
+        {
+          "exclude-annotation": "androidx.test.filters.LargeTest"
+        }
+      ]
+    },
+    {
       "name": "MtsProfilingModuleTests",
+      "options": [
+        {
+          "exclude-annotation": "androidx.test.filters.LargeTest"
+        }
+      ]
+    },
+    {
+      "name": "MtsAnomalyDetectorTests",
       "options": [
         {
           "exclude-annotation": "androidx.test.filters.LargeTest"
@@ -44,6 +76,9 @@
   "postsubmit": [
     {
       "name": "CtsProfilingModuleTests"
+    },
+    {
+      "name": "CtsAnomalyDetectorTests"
     },
     {
       "name": "MtsProfilingModuleTests"
