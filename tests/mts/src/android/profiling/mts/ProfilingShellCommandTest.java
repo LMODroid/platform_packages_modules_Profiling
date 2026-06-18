@@ -20,11 +20,13 @@ import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -281,6 +283,24 @@ public final class ProfilingShellCommandTest {
         verify(mShellCommand).onCommand(eq("clear-queue"));
         verify(mShellCommand).clearQueue(any());
         verify(mService).clearQueue();
+    }
+
+    @Test
+    public void testEnableLogs() throws Exception {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+        doNothing().when(mShellCommand).setLogsEnabled(anyBoolean());
+
+        // Test enable true
+        assertThat(executeCommand(new String[] {"enable-logs", "true"})).isEqualTo(0);
+        verify(mShellCommand).setLogsEnabled(true);
+
+        // Test enable false
+        assertThat(executeCommand(new String[] {"enable-logs", "false"})).isEqualTo(0);
+        verify(mShellCommand).setLogsEnabled(false);
+
+        // Test invalid argument
+        assertThat(executeCommand(new String[] {"enable-logs", "invalid_value"})).isEqualTo(-1);
+        verify(mShellCommand, times(2)).setLogsEnabled(anyBoolean());
     }
 
     private int executeCommand(String[] args) {
