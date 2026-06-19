@@ -66,6 +66,7 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
                 case "trigger" -> runTrigger(pw);
                 case "request-profiling" -> requestProfiling(pw);
                 case "clear-queue" -> clearQueue(pw);
+                case "enable-logs" -> runEnableLogs(pw);
                 default -> handleDefaultCommands(cmd);
             };
         } catch (Exception e) {
@@ -109,7 +110,9 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         return new TargetPackage(packageName, uid);
     }
 
-    private int runAddTrigger(PrintWriter pw) {
+    /** Adds a profiling trigger for a package. */
+    @VisibleForTesting
+    public int runAddTrigger(PrintWriter pw) {
         String triggerStr = getNextArgRequired();
         int triggerType = Integer.parseInt(triggerStr);
 
@@ -134,7 +137,9 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         return 0;
     }
 
-    private int runTrigger(PrintWriter pw) {
+    /** Triggers a profiling session. */
+    @VisibleForTesting
+    public int runTrigger(PrintWriter pw) {
         String triggerStr = getNextArgRequired();
         int triggerType = Integer.parseInt(triggerStr);
 
@@ -160,7 +165,9 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         return 0;
     }
 
-    private int requestProfiling(PrintWriter pw) {
+    /** Requests a profiling session. */
+    @VisibleForTesting
+    public int requestProfiling(PrintWriter pw) {
         String profilingStr = getNextArgRequired();
         int profilingType = Integer.parseInt(profilingStr);
 
@@ -243,11 +250,49 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         return args;
     }
 
-    private int clearQueue(PrintWriter pw) {
+    /** Clears the queue of completed profiling results. */
+    @VisibleForTesting
+    public int clearQueue(PrintWriter pw) {
         pw.println("Clearing the queue...");
         mService.clearQueue();
         pw.println("Queue cleared.");
         return 0;
+    }
+
+    private int runEnableLogs(PrintWriter pw) {
+        String arg = getNextArgRequired();
+        boolean enable;
+        if ("true".equalsIgnoreCase(arg)) {
+            enable = true;
+        } else if ("false".equalsIgnoreCase(arg)) {
+            enable = false;
+        } else {
+            pw.println("Invalid argument: " + arg + ". Expected 'true' or 'false'.");
+            return -1;
+        }
+
+        try {
+            setLogsEnabled(enable);
+        } catch (Exception e) {
+            pw.println("Failed to set profiling logging: " + e.getMessage());
+            return -1;
+        }
+        return 0;
+    }
+
+    /**
+     * Sets whether profiling debug logging is enabled.
+     *
+     * @param enable {@code true} to enable logs, {@code false} to disable.
+     * @throws Exception if system property cannot be set.
+     */
+    @VisibleForTesting
+    public void setLogsEnabled(boolean enable) throws Exception {
+        mService.setDebugLogsEnabled(enable);
+        ProcessBuilder pb =
+                new ProcessBuilder(
+                        "setprop", "debug.profiling.enable_logs", String.valueOf(enable));
+        pb.start();
     }
 
     @Override
@@ -275,6 +320,8 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         pw.println("          the session manually when using this flow.");
         pw.println("  clear-queue");
         pw.println("    Clear the queue of completed profiling results.");
+        pw.println("  enable-logs <true|false>");
+        pw.println("    Enable or disable debug logging.");
         pw.println(
                 "Note: Argument order is strict for required arguments, but not for optional"
                         + " arguments.");

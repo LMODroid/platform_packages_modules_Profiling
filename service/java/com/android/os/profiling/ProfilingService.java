@@ -94,7 +94,17 @@ import java.util.function.Function;
 
 public class ProfilingService extends IProfilingService.Stub {
     private static final String TAG = ProfilingService.class.getSimpleName();
-    private static final boolean DEBUG = false;
+
+    private volatile boolean mDebugLogsEnabled = false;
+
+    private boolean debugLogsEnabled() {
+        return mDebugLogsEnabled;
+    }
+
+    /** Sets whether profiling debug logging is enabled for the service. */
+    public void setDebugLogsEnabled(boolean enabled) {
+        mDebugLogsEnabled = enabled;
+    }
 
     private static final String OUTPUT_FILE_SECTION_SEPARATOR = "_";
     private static final String OUTPUT_FILE_FIELD_SEPARATOR = "-";
@@ -158,7 +168,10 @@ public class ProfilingService extends IProfilingService.Stub {
     @VisibleForTesting
     public static final int QUEUED_RESULT_MAX_RETAINED_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 
-    private static final int PERSIST_TO_DISK_DEFAULT_FREQUENCY_MS = 30 * 60 * 1000;
+    // Determines the amount of time between writing queue and app triggers to storage. This
+    // value should be small enough to reduce the risk of data loss but higher than 0 to batch
+    // redundant disk writes in a short period of time.
+    private static final int PERSIST_TO_DISK_DEFAULT_FREQUENCY_MS = 10 * 1000;
 
     // Targeting a period of around 24 hours, so set max and min to 24 +/- 6 hours, respectively.
     private static final int DEFAULT_SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS = 18 * 60 * 60;
@@ -616,12 +629,16 @@ public class ProfilingService extends IProfilingService.Stub {
             if (!setupPersistQueueFiles()) {
                 // If setting up the directory and file was unsuccessful then just return. Past and
                 // future queued results will be lost, but the feature as a whole still works.
-                if (DEBUG) Log.d(TAG, "Failed to setup queue persistence directory/files.");
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Failed to setup queue persistence directory/files.");
+                }
                 return;
             }
         } catch (SecurityException e) {
             // Can't access files.
-            if (DEBUG) Log.e(TAG, "Failed to setup queue persistence directory/files.", e);
+            if (debugLogsEnabled()) {
+                Log.e(TAG, "Failed to setup queue persistence directory/files.", e);
+            }
             return;
         }
 
@@ -630,14 +647,16 @@ public class ProfilingService extends IProfilingService.Stub {
             if (!mPersistQueueFile.exists()) {
                 // No file, nothing to load. This is an expected state for before the feature has
                 // ever been used or if the queue was emptied.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(TAG, "Queue persistence file does not exist, skipping load from disk.");
                 }
                 return;
             }
         } catch (SecurityException e) {
             // Can't access file.
-            if (DEBUG) Log.e(TAG, "Exception accessing queue persistence file", e);
+            if (debugLogsEnabled()) {
+                Log.e(TAG, "Exception accessing queue persistence file", e);
+            }
             return;
         }
 
@@ -647,14 +666,18 @@ public class ProfilingService extends IProfilingService.Stub {
         try {
             bytes = persistFile.readFully();
         } catch (IOException e) {
-            if (DEBUG) Log.e(TAG, "Exception reading queue persistence file", e);
+            if (debugLogsEnabled()) {
+                Log.e(TAG, "Exception reading queue persistence file", e);
+            }
             // Failed to read the file. No reason to believe we'll have better luck next time,
             // delete the file and return. Results in the queue will be lost.
             deletePersistQueueFile();
             return;
         }
         if (bytes.length == 0) {
-            if (DEBUG) Log.d(TAG, "Queue persistence file is empty, skipping load from disk.");
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Queue persistence file is empty, skipping load from disk.");
+            }
             // Empty queue persist file. Delete the file and return.
             deletePersistQueueFile();
             return;
@@ -665,7 +688,9 @@ public class ProfilingService extends IProfilingService.Stub {
         try {
             wrapper = QueuedResultsWrapper.parseFrom(bytes);
         } catch (Exception e) {
-            if (DEBUG) Log.e(TAG, "Error parsing proto from persisted bytes", e);
+            if (debugLogsEnabled()) {
+                Log.e(TAG, "Error parsing proto from persisted bytes", e);
+            }
             // Failed to parse the file contents. No reason to believe we'll have better luck next
             // time, delete the file and return. Results in the queue will be lost.
             deletePersistQueueFile();
@@ -699,7 +724,9 @@ public class ProfilingService extends IProfilingService.Stub {
             if (!setupPersistAppTriggerFiles()) {
                 // If setting up the directory and file was unsuccessful then just return without
                 // marking loaded so it can be tried again.
-                if (DEBUG) Log.d(TAG, "Failed to setup app trigger persistence directory/files.");
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Failed to setup app trigger persistence directory/files.");
+                }
                 return;
             }
         } catch (SecurityException e) {
@@ -713,7 +740,7 @@ public class ProfilingService extends IProfilingService.Stub {
             if (!mPersistAppTriggersFile.exists()) {
                 // No file, nothing to load. This is an expected state for before the feature has
                 // ever been used or if the triggers were empty.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             "App trigger persistence file does not exist, skipping load from "
@@ -724,7 +751,9 @@ public class ProfilingService extends IProfilingService.Stub {
             }
         } catch (SecurityException e) {
             // Can't access file.
-            if (DEBUG) Log.e(TAG, "Exception accessing app triggers persistence file", e);
+            if (debugLogsEnabled()) {
+                Log.e(TAG, "Exception accessing app triggers persistence file", e);
+            }
             return;
         }
 
@@ -743,7 +772,9 @@ public class ProfilingService extends IProfilingService.Stub {
             return;
         }
         if (bytes.length == 0) {
-            if (DEBUG) Log.d(TAG, "App triggers persistence file empty, skipping load from disk.");
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "App triggers persistence file empty, skipping load from disk.");
+            }
             // Empty app triggers persist file. Delete the file, mark loaded, and return.
             deletePersistAppTriggersFile();
             mAppTriggersLoaded = true;
@@ -772,7 +803,9 @@ public class ProfilingService extends IProfilingService.Stub {
             } catch (IllegalArgumentException e) {
                 // If this exception is thrown, then a trigger was added with an unsupported type.
                 // Ignore and continue.
-                if (DEBUG) Log.w(TAG, "Trigger loaded from storage with invalid type", e);
+                if (debugLogsEnabled()) {
+                    Log.w(TAG, "Trigger loaded from storage with invalid type", e);
+                }
             }
         }
 
@@ -889,10 +922,14 @@ public class ProfilingService extends IProfilingService.Stub {
     public void deletePersistQueueFile() {
         try {
             mPersistQueueFile.delete();
-            if (DEBUG) Log.d(TAG, "Deleted queue persist file.");
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Deleted queue persist file.");
+            }
         } catch (SecurityException e) {
             // Can't delete file.
-            if (DEBUG) Log.d(TAG, "Failed to delete queue persist file", e);
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Failed to delete queue persist file", e);
+            }
         }
     }
 
@@ -901,10 +938,14 @@ public class ProfilingService extends IProfilingService.Stub {
     public void deletePersistAppTriggersFile() {
         try {
             mPersistAppTriggersFile.delete();
-            if (DEBUG) Log.d(TAG, "Deleted app triggers persist file.");
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Deleted app triggers persist file.");
+            }
         } catch (SecurityException e) {
             // Can't delete file.
-            if (DEBUG) Log.d(TAG, "Failed to delete app triggers persist file", e);
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Failed to delete app triggers persist file", e);
+            }
         }
     }
 
@@ -954,7 +995,7 @@ public class ProfilingService extends IProfilingService.Stub {
                                             mSystemTriggeredTraceMaxPeriodSeconds.get()
                                                     - mSystemTriggeredTraceMinPeriodSeconds.get());
 
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
                         String.format(
@@ -1000,7 +1041,7 @@ public class ProfilingService extends IProfilingService.Stub {
      */
     @VisibleForTesting
     public void advanceTracingSession(TracingSession session, @Nullable TracingState newState) {
-        if (DEBUG) {
+        if (debugLogsEnabled()) {
             Log.d(
                     TAG,
                     "Advance Tracing State to "
@@ -1011,7 +1052,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 // The new state should only be null if this is triggered from the queue in which
                 // case the retry count should be greater than 0. If retry count is 0 here then
                 // we're in an unexpected state. Cleanup and discard. Result will be lost.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(TAG, "advanceTracingSession error: unexpected null state");
                 }
                 cleanupTracingSession(session, /* persistToDisk= */ true);
@@ -1023,7 +1064,7 @@ public class ProfilingService extends IProfilingService.Stub {
             // loop. Terminate this attempt and increment the retry count to ensure there's a
             // path to breaking out of a potential infinite queue retries.
             session.incrementRetryCount();
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(TAG, "advanceTracingSession error: trying to set same state as before");
             }
             return;
@@ -1032,7 +1073,7 @@ public class ProfilingService extends IProfilingService.Stub {
             // States should always move forward. If the state is trying to move backwards then
             // we don't actually know what to do next. Clean up the session and delete
             // everything. Results will be lost.
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(TAG, "advanceTracingSession error: moving backwards");
             }
             cleanupTracingSession(session, /* persistToDisk= */ true);
@@ -1046,7 +1087,7 @@ public class ProfilingService extends IProfilingService.Stub {
             case REQUESTED:
                 // This should never happen as requested state is expected to handled by the request
                 // method, the first actionable state is approved. Ignore it.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.e(TAG, "Session attempting to advance with REQUESTED state unsupported.");
                 }
                 break;
@@ -1074,7 +1115,7 @@ public class ProfilingService extends IProfilingService.Stub {
                     session.setError(ProfilingResult.ERROR_FAILED_EXECUTING);
                     long profilingTime =
                             System.currentTimeMillis() - session.getProfilingStartTimeMs();
-                    if (DEBUG) {
+                    if (debugLogsEnabled()) {
                         Log.d(
                                 TAG,
                                 "No profile data was produced by perfetto during "
@@ -1223,7 +1264,7 @@ public class ProfilingService extends IProfilingService.Stub {
             files = directory.listFiles(filenameFilter);
         } catch (SecurityException e) {
             // Couldn't get a list of files, can't cleanup anything.
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(TAG, "Failed to get file list from temporary directory. Cleanup aborted.", e);
             }
             return;
@@ -1231,7 +1272,7 @@ public class ProfilingService extends IProfilingService.Stub {
 
         if (files == null) {
             // The path doesn't exist or an I/O error occurred.
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
                         "Temporary directory doesn't exist or i/o error occurred. "
@@ -1246,7 +1287,9 @@ public class ProfilingService extends IProfilingService.Stub {
 
         if (files.length == 0) {
             // No files, nothing to cleanup.
-            if (DEBUG) Log.d(TAG, "No files in temporary directory to cleanup.");
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "No files in temporary directory to cleanup.");
+            }
             return;
         }
 
@@ -1256,7 +1299,9 @@ public class ProfilingService extends IProfilingService.Stub {
                 files[i].delete();
             } catch (SecurityException e) {
                 // Exception deleting file, keep trying for the others.
-                if (DEBUG) Log.d(TAG, "Exception deleting file from temp directory.", e);
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Exception deleting file from temp directory.", e);
+                }
             }
         }
     }
@@ -1343,7 +1388,9 @@ public class ProfilingService extends IProfilingService.Stub {
     @VisibleForTesting
     public void enforceSystemCaller() {
         if (mSkipEnforceSystemCaller.get()) {
-            if (DEBUG) Log.d(TAG, "System caller enforcement disabled.", new Throwable());
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "System caller enforcement disabled.", new Throwable());
+            }
             return;
         }
         if (Binder.getCallingUid() != SYSTEM_UID) {
@@ -1393,7 +1440,9 @@ public class ProfilingService extends IProfilingService.Stub {
                 && profilingType != ProfilingManager.PROFILING_TYPE_HEAP_PROFILE
                 && profilingType != ProfilingManager.PROFILING_TYPE_STACK_SAMPLING
                 && profilingType != ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE) {
-            if (DEBUG) Log.d(TAG, "Invalid request profiling type: " + profilingType);
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Invalid request profiling type: " + profilingType);
+            }
             processResultCallback(
                     uid,
                     keyMostSigBits,
@@ -1439,7 +1488,9 @@ public class ProfilingService extends IProfilingService.Stub {
                 return;
             }
         } catch (RuntimeException e) {
-            if (DEBUG) Log.d(TAG, "Error communicating with perfetto", e);
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Error communicating with perfetto", e);
+            }
             processResultCallback(
                     uid,
                     keyMostSigBits,
@@ -1463,7 +1514,9 @@ public class ProfilingService extends IProfilingService.Stub {
         // Check with rate limiter if this request is allowed.
         final int status =
                 getRateLimiter().isProfilingRequestAllowed(uid, profilingType, false, params);
-        if (DEBUG) Log.d(TAG, "Rate limiter status: " + status);
+        if (debugLogsEnabled()) {
+            Log.d(TAG, "Rate limiter status: " + status);
+        }
         if (status == RateLimiter.RATE_LIMIT_RESULT_ALLOWED) {
             // Rate limiter approved, try to start the request.
             try {
@@ -1486,7 +1539,7 @@ public class ProfilingService extends IProfilingService.Stub {
             } catch (IllegalArgumentException e) {
                 // This should not happen, it should have been caught when checking rate limiter.
                 // Issue with the request. Apps fault.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             "Invalid request at config generation. This should not have happened.",
@@ -1512,7 +1565,9 @@ public class ProfilingService extends IProfilingService.Stub {
                 return;
             } catch (RuntimeException e) {
                 // Perfetto error. Systems fault.
-                if (DEBUG) Log.d(TAG, "Perfetto error", e);
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Perfetto error", e);
+                }
                 processResultCallback(
                         uid,
                         keyMostSigBits,
@@ -1534,7 +1589,9 @@ public class ProfilingService extends IProfilingService.Stub {
             }
         } else {
             // Rate limiter denied, notify caller.
-            if (DEBUG) Log.d(TAG, "Request denied with status: " + status);
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Request denied with status: " + status);
+            }
             processResultCallback(
                     uid,
                     keyMostSigBits,
@@ -1585,7 +1642,9 @@ public class ProfilingService extends IProfilingService.Stub {
             callback.asBinder().linkToDeath(deathRecipient, 0);
         } catch (RemoteException e) {
             // Failed to link death recipient. Ignore.
-            if (DEBUG) Log.d(TAG, "Exception linking death recipient", e);
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Exception linking death recipient", e);
+            }
         }
 
         // When a new general listener has been added, call through to {@link generalListenerAdded}.
@@ -1649,7 +1708,7 @@ public class ProfilingService extends IProfilingService.Stub {
         String key = (new UUID(keyMostSigBits, keyLeastSigBits)).toString();
         if (!isTraceRunning(key)) {
             // No trace running, nothing to cancel.
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
                         "Exited requestCancel without stopping trace key:"
@@ -1677,7 +1736,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 if (state == TracingState.COPIED_FILE || state == TracingState.ERROR_OCCURRED) {
                     advanceTracingSession(session, TracingState.NOTIFIED_REQUESTER);
                 } else {
-                    if (DEBUG) {
+                    if (debugLogsEnabled()) {
                         Log.w(
                                 TAG,
                                 "Received delivery notify for session "
@@ -1818,7 +1877,7 @@ public class ProfilingService extends IProfilingService.Stub {
         try {
             if (!tempResultFile.exists() || tempResultFile.length() == 0L) {
                 // The profiling process output file does not exist or is empty, nothing to copy.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             "Temporary profiling output file is missing or empty, nothing to"
@@ -1836,7 +1895,7 @@ public class ProfilingService extends IProfilingService.Stub {
         } catch (SecurityException e) {
             // If we hit a security exception checking file exists or size then we won't be able to
             // copy it, attempt to cleanup and return.
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(TAG, "Exception checking if temporary file exists and is non-empty", e);
             }
             finishReceiveFileDescriptor(
@@ -1854,7 +1913,9 @@ public class ProfilingService extends IProfilingService.Stub {
             tempPerfettoFileInStream = new FileInputStream(tempResultFile);
         } catch (IOException e) {
             // IO Exception opening temp perfetto file. No result.
-            if (DEBUG) Log.d(TAG, "Exception opening temp perfetto file.", e);
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Exception opening temp perfetto file.", e);
+            }
             finishReceiveFileDescriptor(
                     session,
                     fileDescriptor,
@@ -1888,7 +1949,9 @@ public class ProfilingService extends IProfilingService.Stub {
         } catch (IOException e) {
             // Exception writing to local app file. Attempt to delete the bad copy.
             deleteBadCopiedFile(session);
-            if (DEBUG) Log.d(TAG, "Exception writing to local app file.", e);
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Exception writing to local app file.", e);
+            }
             finishReceiveFileDescriptor(
                     session,
                     fileDescriptor,
@@ -1915,21 +1978,27 @@ public class ProfilingService extends IProfilingService.Stub {
             try {
                 tempPerfettoFileInStream.close();
             } catch (IOException e) {
-                if (DEBUG) Log.d(TAG, "Failed to close temp perfetto input stream.", e);
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Failed to close temp perfetto input stream.", e);
+                }
             }
         }
         if (fileDescriptor != null) {
             try {
                 fileDescriptor.close();
             } catch (IOException e) {
-                if (DEBUG) Log.d(TAG, "Failed to close app file output file FileDescriptor.", e);
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Failed to close app file output file FileDescriptor.", e);
+                }
             }
         }
         if (appFileOutStream != null) {
             try {
                 appFileOutStream.close();
             } catch (IOException e) {
-                if (DEBUG) Log.d(TAG, "Failed to close app file output file stream.", e);
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Failed to close app file output file stream.", e);
+                }
             }
         }
 
@@ -1940,7 +2009,9 @@ public class ProfilingService extends IProfilingService.Stub {
                 // Couldn't move file. File is still in temp directory and will be tried later.
                 // Leave state unchanged so it can get triggered again from the queue, but update
                 // the error and trigger a callback.
-                if (DEBUG) Log.d(TAG, "Couldn't move file to app storage.");
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Couldn't move file to app storage.");
+                }
                 session.setError(ProfilingResult.ERROR_FAILED_POST_PROCESSING, errorMessage);
                 processTracingSessionResultCallback(session, false /* Do not continue */);
             }
@@ -2008,7 +2079,9 @@ public class ProfilingService extends IProfilingService.Stub {
         List<IProfilingResultCallback> perUidCallbacks = mResultCallbacks.get(uid);
         if (perUidCallbacks == null || perUidCallbacks.isEmpty()) {
             // No callbacks, nowhere to notify with result or failure.
-            if (DEBUG) Log.d(TAG, "No callback to ProfilingManager, callback dropped.");
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "No callback to ProfilingManager, callback dropped.");
+            }
             return false;
         }
 
@@ -2048,7 +2121,9 @@ public class ProfilingService extends IProfilingService.Stub {
                         keyMostSigBits, keyLeastSigBits, uid, null, status, tag, triggerType);
             } catch (RemoteException e) {
                 // Failed to send result. Ignore.
-                if (DEBUG) Log.d(TAG, "Exception processing result callback", e);
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Exception processing result callback", e);
+                }
             }
         }
 
@@ -2070,7 +2145,9 @@ public class ProfilingService extends IProfilingService.Stub {
             suffix = getFileSuffixForRequest(session.getProfilingType());
         } catch (IllegalArgumentException e) {
             // Request couldn't be processed. This shouldn't happen.
-            if (DEBUG) Log.d(TAG, "Request couldn't be processed", e);
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Request couldn't be processed", e);
+            }
 
             performTriggerCallback(session, LoggingHelper.TRIGGER_CALLBACK_STATUS_INVALID_REQUEST);
 
@@ -2117,7 +2194,7 @@ public class ProfilingService extends IProfilingService.Stub {
                     LoggingHelper.REQUEST_RESULT_PROFILING_STARTED,
                     getRateLimiter().isRateLimiterDisabled());
         } else {
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(TAG, "Failed to start profiling.");
             }
 
@@ -2165,7 +2242,7 @@ public class ProfilingService extends IProfilingService.Stub {
 
         if (!mAppTriggersLoaded) {
             // Until the triggers are loaded we can't create a proper config so just return.
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(TAG, "System triggered trace not started due to app triggers not loaded.");
             }
             LoggingHelper.logProfilingBackgroundTraceState(
@@ -2181,7 +2258,7 @@ public class ProfilingService extends IProfilingService.Stub {
             if (mSystemTriggeredTraceProcess != null && mSystemTriggeredTraceProcess.isAlive()) {
                 // Only 1 system triggered trace should be running at a time. If one is already
                 // running then this should not be called, return.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             "System triggered trace not started due to a system triggered trace "
@@ -2198,7 +2275,7 @@ public class ProfilingService extends IProfilingService.Stub {
             if (backgroundTraceEligibility.mPackageNames.length == 0) {
                 // No apps have registered interest in system triggered profiling and no debug
                 // package is set, so don't bother to start a trace for it.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             "System triggered trace not started due to no apps registering "
@@ -2210,7 +2287,7 @@ public class ProfilingService extends IProfilingService.Stub {
             }
 
             if (!backgroundTraceEligibility.mAnyAppHasQuota) {
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(TAG, "System triggered trace not started due to no apps having quota.");
                 }
                 LoggingHelper.logProfilingBackgroundTraceState(
@@ -2253,7 +2330,7 @@ public class ProfilingService extends IProfilingService.Stub {
     @VisibleForTesting
     public Process startProfilingProcess(byte[] config, String outputFile) {
         try {
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(TAG, "Starting perfetto process profile output file=" + outputFile);
             }
             ProcessBuilder processBuilder =
@@ -2264,7 +2341,9 @@ public class ProfilingService extends IProfilingService.Stub {
             return activeProfiling;
         } catch (Exception e) {
             // Catch all exceptions related to starting process as they'll all be handled similarly.
-            if (DEBUG) Log.e(TAG, "Profiling couldn't be started", e);
+            if (debugLogsEnabled()) {
+                Log.e(TAG, "Profiling couldn't be started", e);
+            }
             return null;
         }
     }
@@ -2534,7 +2613,7 @@ public class ProfilingService extends IProfilingService.Stub {
                         LoggingHelper.TRIGGER_CALLBACK_STATUS_INVALID_REQUEST,
                         callback);
 
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             "Invalid request at config generation. This should not have happened.",
@@ -2562,7 +2641,9 @@ public class ProfilingService extends IProfilingService.Stub {
                         LoggingHelper.TRIGGER_CALLBACK_STATUS_PERFETTO_ERROR,
                         callback);
 
-                if (DEBUG) Log.d(TAG, "Perfetto error", e);
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Perfetto error", e);
+                }
 
                 LoggingHelper.logProfilingTriggerSent(
                         uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
@@ -2607,7 +2688,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 stopSystemTriggeredTraceLocked();
 
                 // There is no active system triggered trace so there's nothing to clone. Return.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             "Requested clone system triggered trace but we don't have the "
@@ -2640,7 +2721,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 mSystemTriggeredTraceUniqueSessionName = null;
 
                 // There is no active system triggered trace so there's nothing to clone. Return.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(TAG, "Requested clone system triggered trace but no trace active.");
                 }
 
@@ -2702,7 +2783,7 @@ public class ProfilingService extends IProfilingService.Stub {
             // Wait for cloned process to stop.
             if (!clone.waitFor(mPerfettoDestroyTimeoutMs, TimeUnit.MILLISECONDS)) {
                 // Cloned process did not stop, try to stop it forcibly.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             "Cloned system triggered trace didn't stop on its own, trying to "
@@ -2719,7 +2800,9 @@ public class ProfilingService extends IProfilingService.Stub {
                             callback);
 
                     // Nothing more to do, result won't be ready so return.
-                    if (DEBUG) Log.d(TAG, "Cloned system triggered trace timed out.");
+                    if (debugLogsEnabled()) {
+                        Log.d(TAG, "Cloned system triggered trace timed out.");
+                    }
                     LoggingHelper.logProfilingTriggerSent(
                             uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
 
@@ -2747,7 +2830,9 @@ public class ProfilingService extends IProfilingService.Stub {
 
             // Failed. There's nothing to clean up as we haven't created a session for this clone
             // yet so just fail quietly. The result for this trigger instance combo will be lost.
-            if (DEBUG) Log.d(TAG, "Failed to clone running system triggered trace.", e);
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Failed to clone running system triggered trace.", e);
+            }
             LoggingHelper.logProfilingTriggerSent(
                     uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
 
@@ -2824,7 +2909,7 @@ public class ProfilingService extends IProfilingService.Stub {
         SparseArray<ProfilingTriggerData> perProcessTriggers = mAppTriggers.get(packageName, uid);
         if (perProcessTriggers == null) {
             // This uid/package hasn't registered any triggers.
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
                         String.format(
@@ -2843,7 +2928,7 @@ public class ProfilingService extends IProfilingService.Stub {
 
             if (trigger == null) {
                 // This uid hasn't registered a trigger for this type or for all types.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             String.format(
@@ -2915,7 +3000,7 @@ public class ProfilingService extends IProfilingService.Stub {
                     triggerType,
                     LoggingHelper.TRIGGER_CALLBACK_STATUS_RATE_LIMIT_APP,
                     callback);
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
                         String.format(
@@ -2947,7 +3032,7 @@ public class ProfilingService extends IProfilingService.Stub {
                         LoggingHelper.TRIGGER_CALLBACK_STATUS_RATE_LIMIT_SYSTEM,
                         callback);
 
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             String.format(
@@ -3060,7 +3145,9 @@ public class ProfilingService extends IProfilingService.Stub {
 
         enforceAnomalyTriggerType(triggerType);
 
-        if (DEBUG) Log.d(TAG, "sendAnomalyProfile passed validation.");
+        if (debugLogsEnabled()) {
+            Log.d(TAG, "sendAnomalyProfile passed validation.");
+        }
 
         // Move off the calling thread.
         getHandler()
@@ -3121,7 +3208,9 @@ public class ProfilingService extends IProfilingService.Stub {
 
         enforceAnomalyTriggerType(triggerType);
 
-        if (DEBUG) Log.d(TAG, "collectAnomalyProfile passed validation.");
+        if (debugLogsEnabled()) {
+            Log.d(TAG, "collectAnomalyProfile passed validation.");
+        }
 
         // Move off the calling thread.
         getHandler()
@@ -3172,7 +3261,7 @@ public class ProfilingService extends IProfilingService.Stub {
         enforceSystemCaller();
 
         if (mAnomalyCallback != null) {
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.e(
                         TAG,
                         "Registering a new instance of AnomalyProfilingManager but there is an"
@@ -3277,7 +3366,7 @@ public class ProfilingService extends IProfilingService.Stub {
     private void checkAndEndSystemTriggeredTraceIfNoEligibleApps() {
         synchronized (mLock) {
             if (mSystemTriggeredTraceProcess == null || !mSystemTriggeredTraceProcess.isAlive()) {
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             "checkAndEndSystemTriggeredTraceIfNoEligibleApps: Trace process is not"
@@ -3287,7 +3376,7 @@ public class ProfilingService extends IProfilingService.Stub {
             }
 
             if (mDebugPackageName != null) {
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             "checkAndEndSystemTriggeredTraceIfNoEligibleApps: Debug package is set,"
@@ -3300,7 +3389,7 @@ public class ProfilingService extends IProfilingService.Stub {
                     getBackgroundTraceEligibility(false);
 
             if (backgroundTraceEligibility.mAnyAppHasQuota) {
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             "checkAndEndSystemTriggeredTraceIfNoEligibleApps: Some app has quota,"
@@ -3309,7 +3398,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 return;
             }
 
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
                         "checkAndEndSystemTriggeredTraceIfNoEligibleApps: No eligible apps remain"
@@ -3366,7 +3455,7 @@ public class ProfilingService extends IProfilingService.Stub {
         }
 
         if (mAnomalyCallback == null) {
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
                         "Attempting to send a status to anomaly detector but no callback has been"
@@ -3396,7 +3485,7 @@ public class ProfilingService extends IProfilingService.Stub {
                         - (System.currentTimeMillis() - session.getProfilingStartTimeMs());
 
         if (session.getActiveTrace().isAlive() && processingTimeRemaining >= 0) {
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
                         "Profiling not yet finished. processingTimeRemaining="
@@ -3448,7 +3537,7 @@ public class ProfilingService extends IProfilingService.Stub {
     /** Stop active profiling for the given session key. */
     private void stopProfiling(String key, int loggingReason) {
         TracingSession session = mActiveTracingSessions.get(key);
-        if (DEBUG) {
+        if (debugLogsEnabled()) {
             Log.d(
                     TAG,
                     "stopProfiling for session="
@@ -3463,12 +3552,14 @@ public class ProfilingService extends IProfilingService.Stub {
     @VisibleForTesting
     public void stopProfiling(TracingSession session, int loggingReason) {
         if (session == null || session.getActiveTrace() == null) {
-            if (DEBUG) Log.d(TAG, "No active trace, nothing to stop.");
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "No active trace, nothing to stop.");
+            }
             return;
         }
 
         if (session.getProcessResultRunnable() == null) {
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
                         "No runnable, it either stopped already or is in the process of stopping.");
@@ -3485,14 +3576,18 @@ public class ProfilingService extends IProfilingService.Stub {
         try {
             if (!session.getActiveTrace()
                     .waitFor(mPerfettoDestroyTimeoutMs, TimeUnit.MILLISECONDS)) {
-                if (DEBUG) Log.d(TAG, "Stopping of running trace process timed out.");
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Stopping of running trace process timed out.");
+                }
                 return;
             }
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(TAG, "Stopped running trace process.");
             }
         } catch (InterruptedException e) {
-            if (DEBUG) Log.d(TAG, "Stopping of running trace error occurred.", e);
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Stopping of running trace error occurred.", e);
+            }
             return;
         }
 
@@ -3557,15 +3652,21 @@ public class ProfilingService extends IProfilingService.Stub {
         TracingSession session = mActiveTracingSessions.get(key);
         if (session == null || session.getActiveTrace() == null) {
             // No subprocess, nothing running.
-            if (DEBUG) Log.d(TAG, "No subprocess, nothing running.");
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "No subprocess, nothing running.");
+            }
             return false;
         } else if (session.getActiveTrace().isAlive()) {
             // Subprocess exists and is alive.
-            if (DEBUG) Log.d(TAG, "Subprocess exists and is alive, trace is running.");
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Subprocess exists and is alive, trace is running.");
+            }
             return true;
         } else {
             // Subprocess exists but is not alive, nothing running.
-            if (DEBUG) Log.d(TAG, "Subprocess exists but is not alive, nothing running.");
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Subprocess exists but is not alive, nothing running.");
+            }
             return false;
         }
     }
@@ -3580,7 +3681,7 @@ public class ProfilingService extends IProfilingService.Stub {
         if (session.getState().getValue() >= TracingState.ERROR_OCCURRED.getValue()) {
             // This should not have happened, if the session has a state of error or later then why
             // are we trying to continue processing it? Remove from all data stores just in case.
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
                         "Attempted beginMoveFileToAppStorage on a session with status error"
@@ -3594,7 +3695,9 @@ public class ProfilingService extends IProfilingService.Stub {
         List<IProfilingResultCallback> perUidCallbacks = mResultCallbacks.get(session.getUid());
         if (perUidCallbacks == null || perUidCallbacks.isEmpty()) {
             // No callback so no way to obtain a file to populate with result.
-            if (DEBUG) Log.d(TAG, "No callback to ProfilingManager, callback dropped.");
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "No callback to ProfilingManager, callback dropped.");
+            }
             return;
         }
 
@@ -3614,7 +3717,9 @@ public class ProfilingService extends IProfilingService.Stub {
                 }
             } catch (RemoteException e) {
                 // Binder exception deleting file. Continue trying other callbacks for this process.
-                if (DEBUG) Log.d(TAG, "Binder exception deleting file. Trying next callback", e);
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Binder exception deleting file. Trying next callback", e);
+                }
             }
         }
     }
@@ -3647,10 +3752,14 @@ public class ProfilingService extends IProfilingService.Stub {
                 }
             } catch (RemoteException e) {
                 // Binder exception getting file. Continue trying other callbacks for this process.
-                if (DEBUG) Log.d(TAG, "Binder exception getting file. Trying next callback", e);
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Binder exception getting file. Trying next callback", e);
+                }
             }
         }
-        if (DEBUG) Log.d(TAG, "Failed to obtain file descriptor from callbacks.");
+        if (debugLogsEnabled()) {
+            Log.d(TAG, "Failed to obtain file descriptor from callbacks.");
+        }
     }
 
     /**
@@ -3779,7 +3888,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 (packagesArray != null) ? Arrays.asList(packagesArray) : new ArrayList<>();
         for (int i = 0; i < unmodifiableQueuedSessions.size(); i++) {
             TracingSession session = unmodifiableQueuedSessions.get(i);
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
                         "handle queued session file="
@@ -3794,7 +3903,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 // This should not occur, sessions are usually removed from the queue during
                 // NOTIFIED_REQUESTER state, but in case we do find a CLEANED_UP session,
                 // remove it from the queue.
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
                             "Found already cleaned up session in the queued for file="
@@ -3855,7 +3964,7 @@ public class ProfilingService extends IProfilingService.Stub {
                     }
                     if (!sessionsToCleanup.isEmpty()) {
                         for (int k = 0; k < sessionsToCleanup.size(); k++) {
-                            if (DEBUG) {
+                            if (debugLogsEnabled()) {
                                 Log.d(
                                         TAG,
                                         "Cleaning up old queued session filename: "
@@ -3914,7 +4023,7 @@ public class ProfilingService extends IProfilingService.Stub {
     public void cleanupTracingSession(TracingSession session, boolean persistToDisk) {
         removeSessionFromQueue(session);
 
-        if (DEBUG) {
+        if (debugLogsEnabled()) {
             Log.d(TAG, "cleanupTracingSession for fileName=" + session.getFileName());
         }
 
@@ -3940,7 +4049,7 @@ public class ProfilingService extends IProfilingService.Stub {
             if (queuedSessions.isEmpty()) {
                 mQueuedTracingResults.remove(session.getUid());
             }
-            if (DEBUG) {
+            if (debugLogsEnabled()) {
                 Log.d(TAG, "Removed queued session filename: " + session.getFileName());
             }
         }
@@ -3958,23 +4067,27 @@ public class ProfilingService extends IProfilingService.Stub {
             TracingSession session, boolean deleteRedacted, boolean deleteUnredacted) {
         if (deleteRedacted) {
             try {
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(TAG, "delete redacted file=" + session.getRedactedFileName());
                 }
                 Files.deleteIfExists(Path.of(sTempTracePath + session.getRedactedFileName()));
             } catch (Exception exception) {
-                if (DEBUG) Log.e(TAG, "Failed to delete file.", exception);
+                if (debugLogsEnabled()) {
+                    Log.e(TAG, "Failed to delete file.", exception);
+                }
             }
         }
 
         if (deleteUnredacted) {
             try {
-                if (DEBUG) {
+                if (debugLogsEnabled()) {
                     Log.d(TAG, "delete unredacted file session=" + session.getFileName());
                 }
                 Files.deleteIfExists(Path.of(sTempTracePath + session.getFileName()));
             } catch (Exception exception) {
-                if (DEBUG) Log.e(TAG, "Failed to delete file.", exception);
+                if (debugLogsEnabled()) {
+                    Log.e(TAG, "Failed to delete file.", exception);
+                }
             }
         }
     }
@@ -3995,14 +4108,14 @@ public class ProfilingService extends IProfilingService.Stub {
      *     persisted
      */
     private void moveSessionToQueue(TracingSession session, boolean maybePersist) {
-        if (DEBUG && session.getProfilingStartTimeMs() == 0) {
+        if (debugLogsEnabled() && session.getProfilingStartTimeMs() == 0) {
             Log.e(
                     TAG,
                     "Attempting to move session to queue without a start time set.",
                     new Throwable());
         }
 
-        if (DEBUG) {
+        if (debugLogsEnabled()) {
             Log.d(TAG, "Add to queue session with file=" + session.getFileName());
         }
 
@@ -4010,7 +4123,9 @@ public class ProfilingService extends IProfilingService.Stub {
             // Sessions that are returned directly to anomaly detector are not queued as we expect
             // the service to be up. If the service is not up and able to receive the result, it
             // will be lost.
-            if (DEBUG) Log.d(TAG, "Pulse specific session not added to queue");
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Pulse specific session not added to queue");
+            }
             return;
         }
 
@@ -4221,6 +4336,9 @@ public class ProfilingService extends IProfilingService.Stub {
         synchronized (mLock) {
             if (mPersistScheduled) {
                 // We're already waiting on a scheduled persist job, do nothing.
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Skip disk persisting, already scheduled");
+                }
                 return;
             }
 
@@ -4244,6 +4362,9 @@ public class ProfilingService extends IProfilingService.Stub {
                         mLastPersistedTimestampMs
                                 + mPersistFrequencyMs.get()
                                 - System.currentTimeMillis();
+                if (debugLogsEnabled()) {
+                    Log.d(TAG, "Schedule disk persisting in " + persistDelay + " ms");
+                }
                 getHandler().postDelayed(mPersistRunnable, persistDelay);
                 return;
             }
@@ -4258,13 +4379,17 @@ public class ProfilingService extends IProfilingService.Stub {
     /** Persist the current queue to disk after cleaning it up. */
     @VisibleForTesting
     public void persistQueueToDisk() {
+        if (debugLogsEnabled()) {
+            Log.d(TAG, "Persisting queue to disk.");
+        }
+
         // Check if file exists
         try {
             if (mPersistQueueFile == null) {
                 // Try again to create the necessary files.
                 if (!setupPersistQueueFiles()) {
                     // No file, nowhere to save.
-                    if (DEBUG) {
+                    if (debugLogsEnabled()) {
                         Log.d(TAG, "Failed setting up queue persist files so nowhere to save to.");
                     }
                     return;
@@ -4276,7 +4401,9 @@ public class ProfilingService extends IProfilingService.Stub {
                 mPersistQueueFile.createNewFile();
             }
         } catch (Exception e) {
-            if (DEBUG) Log.e(TAG, "Exception accessing persisted records store.", e);
+            if (debugLogsEnabled()) {
+                Log.e(TAG, "Exception accessing persisted records store.", e);
+            }
             return;
         }
 
@@ -4302,6 +4429,9 @@ public class ProfilingService extends IProfilingService.Stub {
             // No results, nothing to persist, delete the file as it may contain results that are no
             // longer meaningful and will just increase future work and then return.
             deletePersistQueueFile();
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "No results to persist, deleting persisted queue file.");
+            }
             return;
         }
 
@@ -4318,8 +4448,13 @@ public class ProfilingService extends IProfilingService.Stub {
             synchronized (mLock) {
                 mLastPersistedTimestampMs = System.currentTimeMillis();
             }
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Successfully persisted queue to disk.");
+            }
         } catch (IOException e) {
-            if (DEBUG) Log.e(TAG, "Exception writing queued results", e);
+            if (debugLogsEnabled()) {
+                Log.e(TAG, "Exception writing queued results", e);
+            }
             persistFile.failWrite(out);
         }
     }
@@ -4333,7 +4468,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 // Try again to create the necessary files.
                 if (!setupPersistAppTriggerFiles()) {
                     // No file, nowhere to save.
-                    if (DEBUG) {
+                    if (debugLogsEnabled()) {
                         Log.d(
                                 TAG,
                                 "Failed setting up app triggers persist files so nowhere to save"
@@ -4348,7 +4483,9 @@ public class ProfilingService extends IProfilingService.Stub {
                 mPersistAppTriggersFile.createNewFile();
             }
         } catch (Exception e) {
-            if (DEBUG) Log.e(TAG, "Exception accessing persisted app triggers store.", e);
+            if (debugLogsEnabled()) {
+                Log.e(TAG, "Exception accessing persisted app triggers store.", e);
+            }
             return;
         }
 
@@ -4371,7 +4508,9 @@ public class ProfilingService extends IProfilingService.Stub {
                 mLastPersistedTimestampMs = System.currentTimeMillis();
             }
         } catch (IOException e) {
-            if (DEBUG) Log.e(TAG, "Exception writing app triggers", e);
+            if (debugLogsEnabled()) {
+                Log.e(TAG, "Exception writing app triggers", e);
+            }
             persistFile.failWrite(out);
         }
     }
@@ -4514,7 +4653,9 @@ public class ProfilingService extends IProfilingService.Stub {
 
         @Override
         public void binderDied() {
-            if (DEBUG) Log.d(TAG, "binderDied without who should not have been called");
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "binderDied without who should not have been called");
+            }
         }
 
         @Override
@@ -4596,7 +4737,9 @@ public class ProfilingService extends IProfilingService.Stub {
             try {
                 publishBinderService("profiling_service", mService);
             } catch (Exception e) {
-                if (DEBUG) Log.d(TAG, "Failed to publish service", e);
+                if (mService.debugLogsEnabled()) {
+                    Log.d(TAG, "Failed to publish service", e);
+                }
             }
         }
 
