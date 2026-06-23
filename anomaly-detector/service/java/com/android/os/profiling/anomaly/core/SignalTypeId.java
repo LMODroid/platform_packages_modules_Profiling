@@ -17,7 +17,11 @@
 package com.android.os.profiling.anomaly.core;
 
 import android.annotation.Hide;
+import android.annotation.NonNull;
+import android.annotation.Nullable;
 
+import com.android.os.profiling.anomaly.collector.FlexibleConfig;
+import com.android.os.profiling.anomaly.collector.FlexibleData;
 import com.android.os.profiling.anomaly.collector.SignalCollectorConfig;
 import com.android.os.profiling.anomaly.collector.SignalCollectorData;
 
@@ -25,12 +29,26 @@ import java.util.Objects;
 
 /**
  * Represents a unique type of signal, defined by a pair of {@link SignalCollectorConfig} and {@link
- * SignalCollectorData} classes.
+ * SignalCollectorData} classes, and an optional name for flexible collectors.
  */
 @Hide
 public record SignalTypeId(
         Class<? extends SignalCollectorConfig> configClass,
-        Class<? extends SignalCollectorData> dataClass) {
+        Class<? extends SignalCollectorData> dataClass,
+        @Nullable String name) {
+
+    /** Constructor for legacy/unnamed collectors. */
+    public SignalTypeId(
+            Class<? extends SignalCollectorConfig> configClass,
+            Class<? extends SignalCollectorData> dataClass) {
+        this(configClass, dataClass, /* name= */ null);
+    }
+
+    /** Convenience constructor for named flexible collectors. */
+    public SignalTypeId(@NonNull String name) {
+        this(FlexibleConfig.class, FlexibleData.class, Objects.requireNonNull(name));
+    }
+
     public SignalTypeId {
         Objects.requireNonNull(configClass);
         Objects.requireNonNull(dataClass);
@@ -43,6 +61,7 @@ public record SignalTypeId(
                 + configClass.getSimpleName()
                 + ", dataClass="
                 + dataClass.getSimpleName()
+                + (name != null ? ", name=" + name : "")
                 + '}';
     }
 }

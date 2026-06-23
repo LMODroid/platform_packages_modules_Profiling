@@ -4,16 +4,31 @@ package com.android.os.profiling.anomaly {
 
   @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public interface AnomalyDetectorManagerLocal {
     method public <T extends com.android.os.profiling.anomaly.collector.SignalCollectorConfig, U extends com.android.os.profiling.anomaly.collector.SignalCollectorData> void registerSignalCollector(@NonNull Class<T>, @NonNull Class<U>, @NonNull com.android.os.profiling.anomaly.collector.SignalCollector<T, U>);
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public void registerSignalCollector(@NonNull String, @NonNull com.android.os.profiling.anomaly.collector.SignalCollector<com.android.os.profiling.anomaly.collector.FlexibleConfig, com.android.os.profiling.anomaly.collector.FlexibleData>);
     method public <T extends com.android.os.profiling.anomaly.collector.SignalCollectorConfig, U extends com.android.os.profiling.anomaly.collector.SignalCollectorData> void unregisterSignalCollector(@NonNull Class<T>, @NonNull Class<U>);
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public void unregisterSignalCollector(@NonNull String);
   }
 
 }
 
 package com.android.os.profiling.anomaly.collector {
 
+  @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public final class FlexibleConfig implements com.android.os.profiling.anomaly.collector.SignalCollectorConfig {
+    method @NonNull public android.os.Bundle getParams();
+  }
+
+  @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public final class FlexibleData implements com.android.os.profiling.anomaly.collector.SignalCollectorData {
+    ctor public FlexibleData(long, int, @NonNull android.os.Bundle);
+    method @NonNull public android.os.Bundle getPayload();
+    method public long getTimestampMillis();
+    method public int getUid();
+  }
+
   @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public interface SignalCollector<T extends com.android.os.profiling.anomaly.collector.SignalCollectorConfig, U extends com.android.os.profiling.anomaly.collector.SignalCollectorData> {
     method @Nullable public U getData(@NonNull com.android.os.profiling.anomaly.collector.SubscriptionId);
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @Nullable public default U getData(@NonNull com.android.os.profiling.anomaly.collector.SubscriptionId, @Nullable android.os.Bundle);
     method public void requestUpdate(@NonNull com.android.os.profiling.anomaly.collector.SubscriptionId);
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public default com.android.os.profiling.anomaly.collector.SubscriptionId subscribe(@NonNull T);
     method @NonNull public com.android.os.profiling.anomaly.collector.SubscriptionId subscribe(@NonNull T, @NonNull android.os.OutcomeReceiver<U, Throwable>);
     method public void unsubscribe(@NonNull com.android.os.profiling.anomaly.collector.SubscriptionId);
   }

@@ -46,6 +46,8 @@ android_test {
     test_suites: [
         "cts",
         "general-tests",
+        "mts-profiling",
+        "mcts-profiling",
     ],
     min_sdk_version: "36",
     sdk_version: "test_current",

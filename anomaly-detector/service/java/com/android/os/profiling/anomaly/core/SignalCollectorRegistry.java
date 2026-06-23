@@ -17,8 +17,11 @@
 package com.android.os.profiling.anomaly.core;
 
 import android.annotation.Hide;
+import android.annotation.NonNull;
 import android.annotation.Nullable;
 
+import com.android.os.profiling.anomaly.collector.FlexibleConfig;
+import com.android.os.profiling.anomaly.collector.FlexibleData;
 import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SignalCollectorConfig;
 import com.android.os.profiling.anomaly.collector.SignalCollectorData;
@@ -48,6 +51,15 @@ public interface SignalCollectorRegistry {
             Class<T> configType, Class<U> dataType, SignalCollector<T, U> collector);
 
     /**
+     * Registers a new {@link SignalCollector} with a String name.
+     *
+     * @param name The unique name of the collector.
+     * @param collector The collector instance.
+     */
+    void registerSignalCollector(
+            @NonNull String name, @NonNull SignalCollector<FlexibleConfig, FlexibleData> collector);
+
+    /**
      * Unregisters a {@link SignalCollector} from the anomaly detector.
      *
      * @param <T> The specific type of {@link SignalCollectorConfig} that the collector handles.
@@ -59,6 +71,13 @@ public interface SignalCollectorRegistry {
      */
     <T extends SignalCollectorConfig, U extends SignalCollectorData> void unregisterSignalCollector(
             Class<T> configType, Class<U> dataType);
+
+    /**
+     * Unregisters a {@link SignalCollector} by its String name.
+     *
+     * @param name The unique name of the collector.
+     */
+    void unregisterSignalCollector(@NonNull String name);
 
     /**
      * Adds a callback to be invoked when a new {@link SignalCollector} is registered.
@@ -106,4 +125,13 @@ public interface SignalCollectorRegistry {
     @Nullable
     <T extends SignalCollectorConfig, U extends SignalCollectorData>
             SignalCollector<T, U> getSignalCollector(Class<T> configType, Class<U> dataType);
+
+    /**
+     * Retrieves a registered SignalCollector by its String name.
+     *
+     * @param name The unique name of the collector.
+     * @return The SignalCollector instance, or null if not found.
+     */
+    @Nullable
+    SignalCollector<FlexibleConfig, FlexibleData> getSignalCollector(@NonNull String name);
 }

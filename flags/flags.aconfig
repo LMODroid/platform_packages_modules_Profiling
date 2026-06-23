@@ -105,3 +105,10 @@ flag {
         purpose: PURPOSE_BUGFIX
      }
 }
+
+flag {
+     name: "profiling_26q4"
+     namespace: "system_performance"
+     description: "Enables new non-api functionality for 26q4."
+     bug: "522363036"
+}

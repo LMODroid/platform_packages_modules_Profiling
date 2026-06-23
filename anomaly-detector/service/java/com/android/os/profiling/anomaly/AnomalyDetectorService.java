@@ -41,6 +41,8 @@ import android.util.ArraySet;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.modules.utils.build.SdkLevel;
+import com.android.os.profiling.anomaly.collector.FlexibleConfig;
+import com.android.os.profiling.anomaly.collector.FlexibleData;
 import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SignalCollectorConfig;
 import com.android.os.profiling.anomaly.collector.SignalCollectorData;
@@ -383,6 +385,18 @@ public final class AnomalyDetectorService extends SystemService {
         public <T extends SignalCollectorConfig, U extends SignalCollectorData>
                 void unregisterSignalCollector(Class<T> configType, Class<U> dataType) {
             mSignalCollectorRegistry.unregisterSignalCollector(configType, dataType);
+        }
+
+        @Override
+        public void registerSignalCollector(
+                @NonNull String name,
+                @NonNull SignalCollector<FlexibleConfig, FlexibleData> collector) {
+            mSignalCollectorRegistry.registerSignalCollector(name, collector);
+        }
+
+        @Override
+        public void unregisterSignalCollector(@NonNull String name) {
+            mSignalCollectorRegistry.unregisterSignalCollector(name);
         }
     }
 }
