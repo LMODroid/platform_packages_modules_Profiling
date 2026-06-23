@@ -67,6 +67,7 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
                 case "request-profiling" -> requestProfiling(pw);
                 case "clear-queue" -> clearQueue(pw);
                 case "enable-logs" -> runEnableLogs(pw);
+                case "enable-long-dumpsys" -> runEnableLongDumpsys(pw);
                 default -> handleDefaultCommands(cmd);
             };
         } catch (Exception e) {
@@ -259,6 +260,28 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         return 0;
     }
 
+    private int runEnableLongDumpsys(PrintWriter pw) {
+        String arg = getNextArgRequired();
+        boolean enable;
+        if ("true".equalsIgnoreCase(arg)) {
+            enable = true;
+        } else if ("false".equalsIgnoreCase(arg)) {
+            enable = false;
+        } else {
+            pw.println("Invalid argument: " + arg + ". Expected 'true' or 'false'.");
+            return -1;
+        }
+
+        try {
+            mService.setLongDumpsysEnabled(enable);
+            pw.println("Long dumpsys " + (enable ? "enabled" : "disabled") + ".");
+        } catch (Exception e) {
+            pw.println("Failed to set long dumpsys: " + e.getMessage());
+            return -1;
+        }
+        return 0;
+    }
+
     private int runEnableLogs(PrintWriter pw) {
         String arg = getNextArgRequired();
         boolean enable;
@@ -322,6 +345,10 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         pw.println("    Clear the queue of completed profiling results.");
         pw.println("  enable-logs <true|false>");
         pw.println("    Enable or disable debug logging.");
+        pw.println("  enable-long-dumpsys <true|false>");
+        pw.println(
+                "    Enable or disable long-term dumpsys collection (increases buffer size and"
+                        + " retention age).");
         pw.println(
                 "Note: Argument order is strict for required arguments, but not for optional"
                         + " arguments.");

@@ -66,15 +66,21 @@ import android.util.SparseArray;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.profiling.utils.DeviceConfigHelper;
+import com.android.profiling.utils.EventRingBuffer;
 import com.android.server.SystemService;
 
 import java.io.File;
+import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FilenameFilter;
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -106,9 +112,62 @@ public class ProfilingService extends IProfilingService.Stub {
         mDebugLogsEnabled = enabled;
     }
 
+    /**
+     * Set whether long-term dumpsys collection is enabled. This increases buffer sizes and
+     * retention age for dumpsys buffers.
+     */
+    public void setLongDumpsysEnabled(boolean enabled) {
+        if (!Flags.profiling26q4()) {
+            Log.d(TAG, "setLongDumpsysEnabled() called but dumpsys flag not enabled");
+            return;
+        }
+
+        int triggerCap =
+                enabled
+                        ? DUMPSYS_BUFFER_CAPACITY_LONG
+                        : DeviceConfigHelper.getInt(
+                                DeviceConfigHelper.PROFILING_DUMPSYS_TRIGGER_BUFFER_SIZE,
+                                DUMPSYS_BUFFER_CAPACITY_DEFAULT);
+        int deliveryCap =
+                enabled
+                        ? DUMPSYS_BUFFER_CAPACITY_LONG
+                        : DeviceConfigHelper.getInt(
+                                DeviceConfigHelper.PROFILING_DUMPSYS_DELIVERY_BUFFER_SIZE,
+                                DUMPSYS_BUFFER_CAPACITY_DEFAULT);
+        int backgroundCap =
+                enabled
+                        ? DUMPSYS_BUFFER_CAPACITY_LONG
+                        : DeviceConfigHelper.getInt(
+                                DeviceConfigHelper.PROFILING_DUMPSYS_BACKGROUND_BUFFER_SIZE,
+                                DUMPSYS_BUFFER_CAPACITY_DEFAULT);
+        int requestCap =
+                enabled
+                        ? DUMPSYS_BUFFER_CAPACITY_LONG
+                        : DeviceConfigHelper.getInt(
+                                DeviceConfigHelper.PROFILING_DUMPSYS_REQUEST_BUFFER_SIZE,
+                                DUMPSYS_BUFFER_CAPACITY_DEFAULT);
+
+        long maxAge = enabled ? DUMPSYS_BUFFER_MAX_AGE_LONG_MS : DUMPSYS_BUFFER_MAX_AGE_MS;
+
+        mTriggersReceivedBuffer.setCapacity(triggerCap);
+        mTriggersReceivedBuffer.setMaxAgeMs(maxAge);
+
+        mFileDeliveriesBuffer.setCapacity(deliveryCap);
+        mFileDeliveriesBuffer.setMaxAgeMs(maxAge);
+
+        mBackgroundTraceEventsBuffer.setCapacity(backgroundCap);
+        mBackgroundTraceEventsBuffer.setMaxAgeMs(maxAge);
+
+        mProfilingRequestsBuffer.setCapacity(requestCap);
+        mProfilingRequestsBuffer.setMaxAgeMs(maxAge);
+    }
+
     private static final String OUTPUT_FILE_SECTION_SEPARATOR = "_";
     private static final String OUTPUT_FILE_FIELD_SEPARATOR = "-";
     private static final String OUTPUT_FILE_PREFIX = "profile";
+
+    private static final DateTimeFormatter DATE_TIME_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS", Locale.US);
 
     // LINT.IfChange(output_file_suffix)
     private static final String OUTPUT_FILE_JAVA_HEAP_DUMP_SUFFIX = ".perfetto-java-heap-dump";
@@ -307,6 +366,33 @@ public class ProfilingService extends IProfilingService.Stub {
 
     private AtomicBoolean mSkipEnforceSystemCaller = new AtomicBoolean(false);
 
+    /** The default maximum age for events retained in the dumpsys buffers. */
+    private static final long DUMPSYS_BUFFER_MAX_AGE_MS = 24 * 60 * 60 * 1000L; // 24 hours
+
+    /**
+     * The extended maximum age for events retained in the dumpsys buffers when long dumpsys is
+     * enabled.
+     */
+    private static final long DUMPSYS_BUFFER_MAX_AGE_LONG_MS = 7 * 24 * 60 * 60 * 1000L; // 7 days
+
+    /** The default capacity for the dumpsys event ring buffers. */
+    private static final int DUMPSYS_BUFFER_CAPACITY_DEFAULT = 10;
+
+    /** The extended capacity for the dumpsys event ring buffers when long dumpsys is enabled. */
+    private static final int DUMPSYS_BUFFER_CAPACITY_LONG = 1000;
+
+    @VisibleForTesting
+    public final EventRingBuffer<DumpsysEvents.RequestEvent> mProfilingRequestsBuffer;
+
+    @VisibleForTesting
+    public final EventRingBuffer<DumpsysEvents.TriggerEvent> mTriggersReceivedBuffer;
+
+    @VisibleForTesting
+    public final EventRingBuffer<DumpsysEvents.DeliveryEvent> mFileDeliveriesBuffer;
+
+    @VisibleForTesting
+    public final EventRingBuffer<DumpsysEvents.BackgroundTraceEvent> mBackgroundTraceEventsBuffer;
+
     /**
      * State the {@link TracingSession} is in.
      *
@@ -410,6 +496,41 @@ public class ProfilingService extends IProfilingService.Stub {
                 DeviceConfigHelper.getInt(
                         DeviceConfigHelper.REDACTION_MAX_RUNTIME_ALLOTTED_MS,
                         REDACTION_DEFAULT_MAX_RUNTIME_ALLOTTED_MS);
+
+        // Initialize dumpsys ring buffers with DeviceConfig-backed capacities (defaulting to 10)
+        // If the flag is disabled, set all capacities to 0.
+        boolean isDumpsysFlagEnabled = Flags.profiling26q4();
+        int triggerCap =
+                isDumpsysFlagEnabled
+                        ? DeviceConfigHelper.getInt(
+                                DeviceConfigHelper.PROFILING_DUMPSYS_TRIGGER_BUFFER_SIZE,
+                                DUMPSYS_BUFFER_CAPACITY_DEFAULT)
+                        : 0;
+        int deliveryCap =
+                isDumpsysFlagEnabled
+                        ? DeviceConfigHelper.getInt(
+                                DeviceConfigHelper.PROFILING_DUMPSYS_DELIVERY_BUFFER_SIZE,
+                                DUMPSYS_BUFFER_CAPACITY_DEFAULT)
+                        : 0;
+
+        int backgroundCap =
+                isDumpsysFlagEnabled
+                        ? DeviceConfigHelper.getInt(
+                                DeviceConfigHelper.PROFILING_DUMPSYS_BACKGROUND_BUFFER_SIZE,
+                                DUMPSYS_BUFFER_CAPACITY_DEFAULT)
+                        : 0;
+        int requestCap =
+                isDumpsysFlagEnabled
+                        ? DeviceConfigHelper.getInt(
+                                DeviceConfigHelper.PROFILING_DUMPSYS_REQUEST_BUFFER_SIZE,
+                                DUMPSYS_BUFFER_CAPACITY_DEFAULT)
+                        : 0;
+
+        mTriggersReceivedBuffer = new EventRingBuffer<>(triggerCap, DUMPSYS_BUFFER_MAX_AGE_MS);
+        mFileDeliveriesBuffer = new EventRingBuffer<>(deliveryCap, DUMPSYS_BUFFER_MAX_AGE_MS);
+        mBackgroundTraceEventsBuffer =
+                new EventRingBuffer<>(backgroundCap, DUMPSYS_BUFFER_MAX_AGE_MS);
+        mProfilingRequestsBuffer = new EventRingBuffer<>(requestCap, DUMPSYS_BUFFER_MAX_AGE_MS);
 
         mHandlerThread.start();
 
@@ -572,6 +693,37 @@ public class ProfilingService extends IProfilingService.Stub {
                                                     .SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS,
                                             mSystemTriggeredTraceMaxPeriodSeconds.get(),
                                             DEFAULT_SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS));
+
+                            if (Flags.profiling26q4()) {
+                                mTriggersReceivedBuffer.setCapacity(
+                                        updateInt(
+                                                properties,
+                                                DeviceConfigHelper
+                                                        .PROFILING_DUMPSYS_TRIGGER_BUFFER_SIZE,
+                                                mTriggersReceivedBuffer.getCapacity(),
+                                                DUMPSYS_BUFFER_CAPACITY_DEFAULT));
+                                mFileDeliveriesBuffer.setCapacity(
+                                        updateInt(
+                                                properties,
+                                                DeviceConfigHelper
+                                                        .PROFILING_DUMPSYS_DELIVERY_BUFFER_SIZE,
+                                                mFileDeliveriesBuffer.getCapacity(),
+                                                DUMPSYS_BUFFER_CAPACITY_DEFAULT));
+                                mBackgroundTraceEventsBuffer.setCapacity(
+                                        updateInt(
+                                                properties,
+                                                DeviceConfigHelper
+                                                        .PROFILING_DUMPSYS_BACKGROUND_BUFFER_SIZE,
+                                                mBackgroundTraceEventsBuffer.getCapacity(),
+                                                DUMPSYS_BUFFER_CAPACITY_DEFAULT));
+                                mProfilingRequestsBuffer.setCapacity(
+                                        updateInt(
+                                                properties,
+                                                DeviceConfigHelper
+                                                        .PROFILING_DUMPSYS_REQUEST_BUFFER_SIZE,
+                                                mProfilingRequestsBuffer.getCapacity(),
+                                                DUMPSYS_BUFFER_CAPACITY_DEFAULT));
+                            }
                         }
                     }
                 });
@@ -1454,12 +1606,14 @@ public class ProfilingService extends IProfilingService.Stub {
                     getTriggerTypeNone(),
                     profilingType,
                     profilingRequestTimeMs);
-            LoggingHelper.logProfilingRequest(
+            logProfilingRequest(
                     uid,
+                    packageName,
                     profilingType,
                     params,
                     LoggingHelper.REQUEST_RESULT_INVALID,
-                    getRateLimiter().isRateLimiterDisabled());
+                    "FAILED_INVALID_REQUEST",
+                    "Invalid request profiling type: " + profilingType);
             return;
         }
 
@@ -1479,12 +1633,14 @@ public class ProfilingService extends IProfilingService.Stub {
                         getTriggerTypeNone(),
                         profilingType,
                         profilingRequestTimeMs);
-                LoggingHelper.logProfilingRequest(
+                logProfilingRequest(
                         uid,
+                        packageName,
                         profilingType,
                         params,
                         LoggingHelper.REQUEST_RESULT_PROFILING_IN_PROGRESS,
-                        getRateLimiter().isRateLimiterDisabled());
+                        "FAILED_PROFILING_IN_PROGRESS",
+                        "Another profiling session is already in progress.");
                 return;
             }
         } catch (RuntimeException e) {
@@ -1502,12 +1658,14 @@ public class ProfilingService extends IProfilingService.Stub {
                     getTriggerTypeNone(),
                     profilingType,
                     profilingRequestTimeMs);
-            LoggingHelper.logProfilingRequest(
+            logProfilingRequest(
                     uid,
+                    packageName,
                     profilingType,
                     params,
                     LoggingHelper.REQUEST_RESULT_ERROR,
-                    getRateLimiter().isRateLimiterDisabled());
+                    "FAILED_ERROR",
+                    "Error communicating with perfetto.");
             return;
         }
 
@@ -1556,12 +1714,14 @@ public class ProfilingService extends IProfilingService.Stub {
                         getTriggerTypeNone(),
                         profilingType,
                         profilingRequestTimeMs);
-                LoggingHelper.logProfilingRequest(
+                logProfilingRequest(
                         uid,
+                        packageName,
                         profilingType,
                         params,
                         LoggingHelper.REQUEST_RESULT_INVALID,
-                        getRateLimiter().isRateLimiterDisabled());
+                        "FAILED_INVALID_REQUEST",
+                        "Invalid request at config generation: " + e.getMessage());
                 return;
             } catch (RuntimeException e) {
                 // Perfetto error. Systems fault.
@@ -1579,12 +1739,14 @@ public class ProfilingService extends IProfilingService.Stub {
                         getTriggerTypeNone(),
                         profilingType,
                         profilingRequestTimeMs);
-                LoggingHelper.logProfilingRequest(
+                logProfilingRequest(
                         uid,
+                        packageName,
                         profilingType,
                         params,
                         LoggingHelper.REQUEST_RESULT_ERROR,
-                        getRateLimiter().isRateLimiterDisabled());
+                        "FAILED_ERROR",
+                        "Perfetto error.");
                 return;
             }
         } else {
@@ -1607,12 +1769,16 @@ public class ProfilingService extends IProfilingService.Stub {
                     status == RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS
                             ? LoggingHelper.REQUEST_RESULT_RATE_LIMIT_PROCESS
                             : LoggingHelper.REQUEST_RESULT_RATE_LIMIT_SYSTEM;
-            LoggingHelper.logProfilingRequest(
-                    uid,
-                    profilingType,
-                    params,
-                    rateLimitType,
-                    getRateLimiter().isRateLimiterDisabled());
+            String reason =
+                    status == RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS
+                            ? "Blocked by process-level rate limit."
+                            : "Blocked by system-level rate limit.";
+            String statusStr =
+                    status == RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS
+                            ? "FAILED_RATE_LIMIT_PROCESS"
+                            : "FAILED_RATE_LIMIT_SYSTEM";
+            logProfilingRequest(
+                    uid, packageName, profilingType, params, rateLimitType, statusStr, reason);
         }
     }
 
@@ -1973,6 +2139,31 @@ public class ProfilingService extends IProfilingService.Stub {
             FileOutputStream appFileOutStream,
             boolean succeeded,
             @Nullable String errorMessage) {
+        if (Flags.profiling26q4() && session != null) {
+            int uid = session.getUid();
+            String packageName = session.getPackageName();
+            String fileType = ProfilingManager.getProfilingTypeString(session.getProfilingType());
+            long fileSize = 0;
+            String status = succeeded ? "DELIVERED" : "FAILED_DELIVERY";
+            String details = errorMessage;
+
+            if (succeeded) {
+                try {
+                    File tempResultFile = new File(sTempTracePath + getResultFileName(session));
+                    if (tempResultFile.exists()) {
+                        fileSize = tempResultFile.length();
+                    }
+                } catch (Exception e) {
+                    // Ignore
+                }
+                details = "Successfully written to app file descriptor.";
+            }
+
+            mFileDeliveriesBuffer.add(
+                    new DumpsysEvents.DeliveryEvent(
+                            uid, packageName, fileType, fileSize, status, details));
+        }
+
         // Cleanup.
         if (tempPerfettoFileInStream != null) {
             try {
@@ -2048,6 +2239,29 @@ public class ProfilingService extends IProfilingService.Stub {
                         session.getTriggerType(),
                         session.getProfilingType(),
                         session.getProfilingRequestTimeMs());
+
+        // Log the result/completion of the profiling request to the dumpsys buffer.
+        // This is only called for deferred tracing sessions that successfully started and ran.
+        // We log here rather than in processResultCallback to avoid duplicate logging for
+        // immediate failures (which never create a TracingSession and are logged directly
+        // by logProfilingRequest).
+        if (Flags.profiling26q4() && session.getTriggerType() == getTriggerTypeNone()) {
+            String statusStr =
+                    (session.getErrorStatus() == ProfilingResult.ERROR_NONE)
+                            ? "SUCCESS"
+                            : ProfilingResult.getProfilingResultErrorName(session.getErrorStatus());
+            String detailsStr = "Status: " + session.getErrorStatus();
+            if (session.getErrorMessage() != null && !session.getErrorMessage().isEmpty()) {
+                detailsStr += " | Error: " + session.getErrorMessage();
+            }
+            mProfilingRequestsBuffer.add(
+                    new DumpsysEvents.RequestEvent(
+                            session.getUid(),
+                            session.getPackageName(),
+                            session.getProfilingType(),
+                            statusStr,
+                            detailsStr));
+        }
 
         if (continueAdvancing && succeeded) {
             advanceTracingSession(session, TracingState.NOTIFIED_REQUESTER);
@@ -2153,12 +2367,14 @@ public class ProfilingService extends IProfilingService.Stub {
 
             session.setError(ProfilingResult.ERROR_FAILED_INVALID_REQUEST, e.getMessage());
 
-            LoggingHelper.logProfilingRequest(
+            logProfilingRequest(
                     session.getUid(),
+                    session.getPackageName(),
                     session.getProfilingType(),
                     session.getParams(),
                     LoggingHelper.REQUEST_RESULT_INVALID,
-                    getRateLimiter().isRateLimiterDisabled());
+                    "FAILED_ERROR",
+                    "Failed to generate config bytes: " + e.getMessage());
             // Don't bother adding the session to the queue as there is no real value in trying to
             // deliver this error callback again later in the case that the app no longer has a
             // registered listener.
@@ -2187,12 +2403,14 @@ public class ProfilingService extends IProfilingService.Stub {
             session.setProfilingStartTimeMs(System.currentTimeMillis());
             mActiveTracingSessions.put(session.getKey(), session);
 
-            LoggingHelper.logProfilingRequest(
+            logProfilingRequest(
                     session.getUid(),
+                    session.getPackageName(),
                     session.getProfilingType(),
                     session.getParams(),
                     LoggingHelper.REQUEST_RESULT_PROFILING_STARTED,
-                    getRateLimiter().isRateLimiterDisabled());
+                    "SUCCESS",
+                    "Profiling session started successfully.");
         } else {
             if (debugLogsEnabled()) {
                 Log.d(TAG, "Failed to start profiling.");
@@ -2202,12 +2420,14 @@ public class ProfilingService extends IProfilingService.Stub {
 
             session.setError(ProfilingResult.ERROR_FAILED_EXECUTING, "Trace couldn't be started");
 
-            LoggingHelper.logProfilingRequest(
+            logProfilingRequest(
                     session.getUid(),
+                    session.getPackageName(),
                     session.getProfilingType(),
                     session.getParams(),
                     LoggingHelper.REQUEST_RESULT_ERROR,
-                    getRateLimiter().isRateLimiterDisabled());
+                    "FAILED_ERROR_EXECUTING",
+                    "Trace couldn't be started.");
 
             // Don't bother adding the session to the queue as there is no real value in trying to
             // deliver this error callback again later in the case that the app no longer has a
@@ -2317,6 +2537,17 @@ public class ProfilingService extends IProfilingService.Stub {
                 mLastStartedSystemTriggeredTraceMs = System.currentTimeMillis();
                 LoggingHelper.logProfilingBackgroundTraceState(
                         LoggingHelper.BACKGROUND_TRACE_STATE_STARTED);
+
+                if (Flags.profiling26q4()) {
+                    mBackgroundTraceEventsBuffer.add(
+                            new DumpsysEvents.BackgroundTraceEvent(
+                                    uniqueSessionName,
+                                    "START",
+                                    "Eligible apps: "
+                                            + String.join(
+                                                    ", ",
+                                                    backgroundTraceEligibility.mPackageNames)));
+                }
             }
         }
     }
@@ -2485,9 +2716,14 @@ public class ProfilingService extends IProfilingService.Stub {
                                         + " %s.",
                                 triggerType, packageName));
 
-                LoggingHelper.logProfilingTriggerSent(
-                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
-
+                logProfilingTriggerSent(
+                        uid,
+                        packageName,
+                        triggerType,
+                        LoggingHelper.TRIGGER_STATUS_ERROR,
+                        tag,
+                        "DENIED_INVALID_REQUEST",
+                        "Attempting to process an unsupported trigger type: " + triggerType);
                 return;
             }
 
@@ -2600,8 +2836,14 @@ public class ProfilingService extends IProfilingService.Stub {
                     session.setErrorMessage(RATE_LIMITER_DISABLED_ERROR_MESSAGE);
                 }
                 advanceTracingSession(session, TracingState.APPROVED);
-                LoggingHelper.logProfilingTriggerSent(
-                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_FULFILLED, tag);
+                logProfilingTriggerSent(
+                        uid,
+                        packageName,
+                        triggerType,
+                        LoggingHelper.TRIGGER_STATUS_FULFILLED,
+                        tag,
+                        "FULFILLED",
+                        "Profiling session started successfully via trigger.");
                 return;
             } catch (IllegalArgumentException e) {
                 // This should not happen, it should have been caught when
@@ -2620,8 +2862,14 @@ public class ProfilingService extends IProfilingService.Stub {
                             e);
                 }
 
-                LoggingHelper.logProfilingTriggerSent(
-                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
+                logProfilingTriggerSent(
+                        uid,
+                        packageName,
+                        triggerType,
+                        LoggingHelper.TRIGGER_STATUS_ERROR,
+                        tag,
+                        "DENIED_INVALID_REQUEST",
+                        "Invalid request at config generation: " + e.getMessage());
 
                 sendToAnomalyDetectorIfAnomalyTrigger(
                         keyMostSigBits,
@@ -2645,8 +2893,14 @@ public class ProfilingService extends IProfilingService.Stub {
                     Log.d(TAG, "Perfetto error", e);
                 }
 
-                LoggingHelper.logProfilingTriggerSent(
-                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
+                logProfilingTriggerSent(
+                        uid,
+                        packageName,
+                        triggerType,
+                        LoggingHelper.TRIGGER_STATUS_ERROR,
+                        tag,
+                        "DENIED_PERFETTO_ERROR",
+                        "Perfetto error: " + e.getMessage());
 
                 sendToAnomalyDetectorIfAnomalyTrigger(
                         keyMostSigBits,
@@ -2695,8 +2949,14 @@ public class ProfilingService extends IProfilingService.Stub {
                                     + "session name.");
                 }
 
-                LoggingHelper.logProfilingTriggerSent(
-                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_MISSING_NAME, tag);
+                logProfilingTriggerSent(
+                        uid,
+                        packageName,
+                        triggerType,
+                        LoggingHelper.TRIGGER_STATUS_MISSING_NAME,
+                        tag,
+                        "DENIED_MISSING_NAME",
+                        "Background trace unique session name is missing.");
 
                 sendToAnomalyDetectorIfAnomalyTrigger(
                         keyMostSigBits,
@@ -2725,8 +2985,14 @@ public class ProfilingService extends IProfilingService.Stub {
                     Log.d(TAG, "Requested clone system triggered trace but no trace active.");
                 }
 
-                LoggingHelper.logProfilingTriggerSent(
-                        uid, triggerType, LoggingHelper.TRIGGER_STATUS_NOT_RUNNING, tag);
+                logProfilingTriggerSent(
+                        uid,
+                        packageName,
+                        triggerType,
+                        LoggingHelper.TRIGGER_STATUS_NOT_RUNNING,
+                        tag,
+                        "DENIED_NOT_RUNNING",
+                        "Background trace is not running.");
 
                 sendToAnomalyDetectorIfAnomalyTrigger(
                         keyMostSigBits,
@@ -2803,8 +3069,16 @@ public class ProfilingService extends IProfilingService.Stub {
                     if (debugLogsEnabled()) {
                         Log.d(TAG, "Cloned system triggered trace timed out.");
                     }
-                    LoggingHelper.logProfilingTriggerSent(
-                            uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
+                    logProfilingTriggerSent(
+                            uid,
+                            packageName,
+                            triggerType,
+                            LoggingHelper.TRIGGER_STATUS_ERROR,
+                            tag,
+                            "FAILED_ERROR_TIMEOUT",
+                            "Cloned perfetto process timed out after "
+                                    + mPerfettoDestroyTimeoutMs
+                                    + "ms.");
 
                     sendToAnomalyDetectorIfAnomalyTrigger(
                             keyMostSigBits,
@@ -2833,8 +3107,14 @@ public class ProfilingService extends IProfilingService.Stub {
             if (debugLogsEnabled()) {
                 Log.d(TAG, "Failed to clone running system triggered trace.", e);
             }
-            LoggingHelper.logProfilingTriggerSent(
-                    uid, triggerType, LoggingHelper.TRIGGER_STATUS_ERROR, tag);
+            logProfilingTriggerSent(
+                    uid,
+                    packageName,
+                    triggerType,
+                    LoggingHelper.TRIGGER_STATUS_ERROR,
+                    tag,
+                    "FAILED_ERROR",
+                    "Failed to clone running system triggered trace: " + e.getMessage());
 
             sendToAnomalyDetectorIfAnomalyTrigger(
                     keyMostSigBits,
@@ -2853,8 +3133,14 @@ public class ProfilingService extends IProfilingService.Stub {
         performTriggerCallback(
                 uid, triggerType, LoggingHelper.TRIGGER_CALLBACK_STATUS_SUCCESS, callback);
 
-        LoggingHelper.logProfilingTriggerSent(
-                uid, triggerType, LoggingHelper.TRIGGER_STATUS_FULFILLED, tag);
+        logProfilingTriggerSent(
+                uid,
+                packageName,
+                triggerType,
+                LoggingHelper.TRIGGER_STATUS_FULFILLED,
+                tag,
+                "FULFILLED",
+                "Successfully cloned background trace for app " + packageName);
 
         // If we get here the clone was successful. Create a new TracingSession to track this and
         // continue moving it along the processing process.
@@ -2962,8 +3248,14 @@ public class ProfilingService extends IProfilingService.Stub {
                     triggerType,
                     LoggingHelper.TRIGGER_CALLBACK_STATUS_NOT_REGISTERED,
                     callback);
-            LoggingHelper.logProfilingTriggerSent(
-                    uid, triggerType, LoggingHelper.TRIGGER_STATUS_NOT_REGISTERED, tag);
+            logProfilingTriggerSent(
+                    uid,
+                    packageName,
+                    triggerType,
+                    LoggingHelper.TRIGGER_STATUS_NOT_REGISTERED,
+                    tag,
+                    "DENIED_NOT_REGISTERED",
+                    "Process is not registered for this trigger.");
             return false;
         }
 
@@ -2979,6 +3271,14 @@ public class ProfilingService extends IProfilingService.Stub {
                 if (!getRateLimiter().isRateLimiterDisabled()
                         && getMemoryAnomalyRateLimiter().isProfilingRequestAllowed(uid)
                                 != RateLimiterBase.RATE_LIMIT_RESULT_ALLOWED) {
+                    logProfilingTriggerSent(
+                            uid,
+                            packageName,
+                            triggerType,
+                            LoggingHelper.TRIGGER_STATUS_RATE_LIMIT_SYSTEM,
+                            tag,
+                            "DENIED_ANOMALY_RATE_LIMIT",
+                            "Blocked by memory anomaly rate limiter.");
                     performTriggerCallback(
                             uid,
                             triggerType,
@@ -3008,11 +3308,16 @@ public class ProfilingService extends IProfilingService.Stub {
                                         + " by app provided rate limiting ",
                                 trigger.getUid(), trigger.getTriggerType()));
             }
-            LoggingHelper.logProfilingTriggerSent(
-                    trigger.getUid(),
-                    trigger.getTriggerType(),
+            logProfilingTriggerSent(
+                    uid,
+                    packageName,
+                    triggerType,
                     LoggingHelper.TRIGGER_STATUS_RATE_LIMIT_APP,
-                    tag);
+                    tag,
+                    "DENIED_APP_RATE_LIMIT",
+                    "Blocked by app rate limiting of "
+                            + trigger.getRateLimitingPeriodHours()
+                            + "h");
             return false;
         }
 
@@ -3040,13 +3345,20 @@ public class ProfilingService extends IProfilingService.Stub {
                                             + "blocked by system rate limiting ",
                                     trigger.getUid(), trigger.getTriggerType()));
                 }
-
+                String decision =
+                        systemRateLimiterResult == RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS
+                                ? "DENIED_PROCESS_RATE_LIMIT"
+                                : "DENIED_SYSTEM_RATE_LIMIT";
+                String details =
+                        systemRateLimiterResult == RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS
+                                ? "Blocked by per-process rate limiting."
+                                : "Blocked by system-wide rate limiting.";
                 int rateLimitType =
                         systemRateLimiterResult == RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS
                                 ? LoggingHelper.TRIGGER_STATUS_RATE_LIMIT_PROCESS
                                 : LoggingHelper.TRIGGER_STATUS_RATE_LIMIT_SYSTEM;
-                LoggingHelper.logProfilingTriggerSent(
-                        trigger.getUid(), trigger.getTriggerType(), rateLimitType, tag);
+                logProfilingTriggerSent(
+                        uid, packageName, triggerType, rateLimitType, tag, decision, details);
                 return false;
             }
         }
@@ -3794,6 +4106,7 @@ public class ProfilingService extends IProfilingService.Stub {
                         synchronized (mLock) {
                             mActiveRedactionFutures.remove(session);
                         }
+
                         return success;
                     };
             redactionChainedFuture =
@@ -4587,6 +4900,13 @@ public class ProfilingService extends IProfilingService.Stub {
                 LoggingHelper.logProfilingBackgroundTraceState(
                         LoggingHelper.BACKGROUND_TRACE_STATE_STOPPED);
             }
+            if (Flags.profiling26q4()) {
+                mBackgroundTraceEventsBuffer.add(
+                        new DumpsysEvents.BackgroundTraceEvent(
+                                mSystemTriggeredTraceUniqueSessionName,
+                                "STOP",
+                                "Stopped system triggered trace forcibly."));
+            }
             mSystemTriggeredTraceProcess = null;
         }
 
@@ -4717,6 +5037,438 @@ public class ProfilingService extends IProfilingService.Stub {
         } catch (Exception e) {
             Log.e(TAG, "Failed to attach metadata to profiling result", e);
         }
+    }
+
+    private String formatTime(long timestamp) {
+        if (timestamp <= 0) {
+            return "never";
+        }
+        return DATE_TIME_FORMATTER
+                .withZone(ZoneId.systemDefault())
+                .format(Instant.ofEpochMilli(timestamp));
+    }
+
+    private void logProfilingRequest(
+            int uid,
+            String packageName,
+            int profilingType,
+            @Nullable Bundle params,
+            @LoggingHelper.RequestResult int requestResult,
+            String status,
+            String details) {
+        LoggingHelper.logProfilingRequest(
+                uid,
+                profilingType,
+                params,
+                requestResult,
+                getRateLimiter().isRateLimiterDisabled());
+        if (Flags.profiling26q4()) {
+            mProfilingRequestsBuffer.add(
+                    new DumpsysEvents.RequestEvent(
+                            uid, packageName, profilingType, status, details));
+        }
+    }
+
+    private void logProfilingTriggerSent(
+            int uid,
+            String packageName,
+            int triggerType,
+            @LoggingHelper.TriggerStatus int triggerStatus,
+            @Nullable String tag,
+            String decision,
+            String details) {
+        LoggingHelper.logProfilingTriggerSent(uid, triggerType, triggerStatus, tag);
+        if (Flags.profiling26q4()) {
+            mTriggersReceivedBuffer.add(
+                    new DumpsysEvents.TriggerEvent(
+                            uid, packageName, triggerType, decision, details));
+        }
+    }
+
+    @Override
+    public void dump(FileDescriptor fd, PrintWriter pw, String[] args) {
+        if (mContext.checkCallingOrSelfPermission(android.Manifest.permission.DUMP)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pw.println(
+                    "Permission Denial: can't dump profiling_service from pid="
+                            + Binder.getCallingPid()
+                            + ", uid="
+                            + Binder.getCallingUid()
+                            + " without permission "
+                            + android.Manifest.permission.DUMP);
+            return;
+        }
+        if (!Flags.profiling26q4()) {
+            pw.println("Profiling service diagnostics are disabled (flag: profiling_26q4 is off).");
+            return;
+        }
+        dumpInternal(pw);
+    }
+
+    private void dumpInternal(PrintWriter pw) {
+        pw.println(
+                "================================================================================");
+        pw.println("PROFILING SERVICE (dumpsys profiling_service)");
+        pw.println(
+                "================================================================================");
+        pw.println();
+
+        // 1. SERVICE CONFIGURATION & STATUS
+        pw.println("SERVICE CONFIGURATION & STATUS:");
+        pw.println("  Service Status: Loaded");
+        pw.println(
+                "  Debug Package Name: "
+                        + (mDebugPackageName != null ? mDebugPackageName : "none"));
+        synchronized (mLock) {
+            pw.println("  Keep Temporary Results (Testing): " + mKeepResultInTempDir);
+        }
+        pw.println("  Skip System Caller Enforcement: " + mSkipEnforceSystemCaller.get());
+        pw.println();
+        pw.println("  Operational Cadences:");
+        pw.println(
+                "    Clear Temp Directory Frequency: "
+                        + (mClearTemporaryDirectoryFrequencyMs / 1000)
+                        + "s ("
+                        + mClearTemporaryDirectoryFrequencyMs
+                        + " ms)");
+        synchronized (mLock) {
+            pw.println(
+                    "    Persist to Disk Frequency: "
+                            + (mPersistFrequencyMs.get() / 1000)
+                            + "s ("
+                            + mPersistFrequencyMs.get()
+                            + " ms)");
+        }
+        pw.println(
+                "    Perfetto Stop Timeout: "
+                        + (mPerfettoDestroyTimeoutMs / 1000)
+                        + "s ("
+                        + mPerfettoDestroyTimeoutMs
+                        + " ms)");
+        pw.println("    Max Result Redelivery Count: " + mMaxResultRedeliveryCount);
+        pw.println();
+        pw.println("  Feature Killswitches:");
+        pw.println(
+                "    SYSTEM_TRACE:   "
+                        + (Configs.isSystemTraceKillswitchActive() ? "DISABLED" : "ENABLED")
+                        + " (killswitch="
+                        + Configs.isSystemTraceKillswitchActive()
+                        + ")");
+        pw.println(
+                "    HEAP_PROFILE:   "
+                        + (Configs.isHeapProfileKillswitchActive() ? "DISABLED" : "ENABLED")
+                        + " (killswitch="
+                        + Configs.isHeapProfileKillswitchActive()
+                        + ")");
+        pw.println(
+                "    JAVA_HEAP_DUMP: "
+                        + (Configs.isJavaHeapDumpKillswitchActive() ? "DISABLED" : "ENABLED")
+                        + " (killswitch="
+                        + Configs.isJavaHeapDumpKillswitchActive()
+                        + ")");
+        pw.println(
+                "    STACK_SAMPLING: "
+                        + (Configs.isStackSamplingKillswitchActive() ? "DISABLED" : "ENABLED")
+                        + " (killswitch="
+                        + Configs.isStackSamplingKillswitchActive()
+                        + ")");
+
+        synchronized (mLock) {
+            pw.println("  Active Redaction Futures Count: " + mActiveRedactionFutures.size());
+            pw.println(
+                    "  Last Persisted Queue Timestamp: " + formatTime(mLastPersistedTimestampMs));
+        }
+        pw.println();
+        pw.println(
+                "--------------------------------------------------------------------------------");
+        pw.println();
+
+        // 2. RATE LIMITER STATE & BUCKETS
+        pw.println("RATE LIMITER STATE & BUCKETS:");
+        RateLimiter rateLimiter = getRateLimiter();
+        if (rateLimiter == null) {
+            pw.println("  Rate Limiter: null");
+        } else {
+            rateLimiter.dump(pw);
+        }
+        pw.println();
+        pw.println(
+                "--------------------------------------------------------------------------------");
+        pw.println();
+
+        // 3. REGISTERED APP TRIGGERS
+        pw.println("REGISTERED APP TRIGGERS:");
+        synchronized (mLock) {
+            pw.println("  Registered Apps Count: " + mAppTriggers.size());
+            if (mAppTriggers.size() == 0) {
+                pw.println("    None");
+            } else {
+                ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>> map =
+                        mAppTriggers.getMap();
+                for (int i = 0; i < map.size(); i++) {
+                    String packageName = map.keyAt(i);
+                    SparseArray<SparseArray<ProfilingTriggerData>> uids = map.valueAt(i);
+                    for (int j = 0; j < uids.size(); j++) {
+                        int uid = uids.keyAt(j);
+                        SparseArray<ProfilingTriggerData> triggers = uids.valueAt(j);
+                        pw.println("  Package: " + packageName + " (UID " + uid + ")");
+                        pw.println("    Triggers:");
+                        if (triggers == null || triggers.size() == 0) {
+                            pw.println("      None");
+                        } else {
+                            for (int k = 0; k < triggers.size(); k++) {
+                                int triggerId = triggers.keyAt(k);
+                                ProfilingTriggerData trigger = triggers.valueAt(k);
+                                pw.println(
+                                        "      * Trigger ID: "
+                                                + triggerId
+                                                + " (Type: "
+                                                + ProfilingTrigger.getTriggerTypeString(
+                                                        trigger.getTriggerType())
+                                                + ")");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        pw.println();
+        pw.println(
+                "--------------------------------------------------------------------------------");
+        pw.println();
+
+        // 4. ACTIVE TRACING SESSIONS
+        pw.println("ACTIVE TRACING SESSIONS:");
+        synchronized (mLock) {
+            pw.println("  Active Sessions (" + mActiveTracingSessions.size() + "):");
+            if (mActiveTracingSessions.isEmpty()) {
+                pw.println("    None");
+            } else {
+                for (int i = 0; i < mActiveTracingSessions.size(); i++) {
+                    TracingSession session = mActiveTracingSessions.valueAt(i);
+                    pw.println("    * Session: " + session.getKey());
+                    pw.println(
+                            "        UID: "
+                                    + session.getUid()
+                                    + " | Package: "
+                                    + session.getPackageName());
+                    pw.println(
+                            "        Type: "
+                                    + ProfilingManager.getProfilingTypeString(
+                                            session.getProfilingType())
+                                    + " | State: "
+                                    + session.getState());
+                    pw.println("        Tag: " + session.getTag());
+                    pw.println(
+                            "        Request Time: "
+                                    + formatTime(session.getProfilingRequestTimeMs()));
+                    pw.println(
+                            "        Start Time:   "
+                                    + formatTime(session.getProfilingStartTimeMs()));
+                    pw.println("        Unredacted File: " + session.getFileName());
+                }
+            }
+        }
+        pw.println();
+        pw.println(
+                "--------------------------------------------------------------------------------");
+        pw.println();
+
+        // 5. QUEUED TRACING SESSIONS
+        pw.println("QUEUED TRACING SESSIONS:");
+        synchronized (mLock) {
+            int queuedCount = 0;
+            for (int i = 0; i < mQueuedTracingResults.size(); i++) {
+                queuedCount += mQueuedTracingResults.valueAt(i).size();
+            }
+            pw.println("  Queued Results (Waiting for Delivery) (" + queuedCount + "):");
+            if (queuedCount == 0) {
+                pw.println("    None");
+            } else {
+                for (int i = 0; i < mQueuedTracingResults.size(); i++) {
+                    List<TracingSession> sessions = mQueuedTracingResults.valueAt(i);
+                    for (TracingSession session : sessions) {
+                        pw.println("    * Session: " + session.getKey());
+                        pw.println(
+                                "        UID: "
+                                        + session.getUid()
+                                        + " | Package: "
+                                        + session.getPackageName());
+                        pw.println(
+                                "        Type: "
+                                        + ProfilingManager.getProfilingTypeString(
+                                                session.getProfilingType())
+                                        + " | State: "
+                                        + session.getState());
+                        pw.println("        Tag: " + session.getTag());
+                        pw.println(
+                                "        Request Time: "
+                                        + formatTime(session.getProfilingRequestTimeMs()));
+                        pw.println(
+                                "        Start Time:   "
+                                        + formatTime(session.getProfilingStartTimeMs()));
+                        pw.println("        Redacted File: " + session.getRedactedFileName());
+                        pw.println(
+                                "        Delivery Retries: "
+                                        + session.getRetryCount()
+                                        + " / "
+                                        + mMaxResultRedeliveryCount);
+                        if (session.getErrorMessage() != null) {
+                            pw.println(
+                                    "        Last Error: "
+                                            + session.getErrorMessage()
+                                            + " (Status: "
+                                            + session.getErrorStatus()
+                                            + ")");
+                        }
+                    }
+                }
+            }
+        }
+        pw.println();
+        pw.println(
+                "--------------------------------------------------------------------------------");
+        pw.println();
+
+        // 6. SYSTEM-TRIGGERED BACKGROUND TRACING
+        pw.println("SYSTEM-TRIGGERED BACKGROUND TRACING:");
+        synchronized (mLock) {
+            boolean isBackgroundRunning = mSystemTriggeredTraceProcess != null;
+            pw.println(
+                    "  Continuous Trace Status: " + (isBackgroundRunning ? "RUNNING" : "STOPPED"));
+            if (isBackgroundRunning) {
+                pw.println("  Unique Session Name: " + mSystemTriggeredTraceUniqueSessionName);
+            }
+            pw.println("  Last Started Time: " + formatTime(mLastStartedSystemTriggeredTraceMs));
+            pw.println();
+            pw.println("  Schedule Configurations:");
+            pw.println(
+                    "    Min Period: " + mSystemTriggeredTraceMinPeriodSeconds.get() + " seconds");
+            pw.println(
+                    "    Max Period: " + mSystemTriggeredTraceMaxPeriodSeconds.get() + " seconds");
+        }
+        pw.println();
+        pw.println(
+                "--------------------------------------------------------------------------------");
+        pw.println();
+
+        // 7. RECENT PROFILING REQUESTS & RESULTS
+        pw.println("RECENT PROFILING REQUESTS & RESULTS (Last 24 Hours):");
+        List<EventRingBuffer.Entry<DumpsysEvents.RequestEvent>> requestEvents =
+                mProfilingRequestsBuffer.getEvents();
+        if (requestEvents.isEmpty()) {
+            pw.println("  None");
+        } else {
+            for (EventRingBuffer.Entry<DumpsysEvents.RequestEvent> entry : requestEvents) {
+                DumpsysEvents.RequestEvent e = entry.event;
+                pw.println(
+                        "  ["
+                                + formatTime(entry.timestamp)
+                                + "] Package: "
+                                + e.packageName
+                                + " (UID: "
+                                + e.uid
+                                + ")");
+                pw.println(
+                        "                        Type: "
+                                + ProfilingManager.getProfilingTypeString(e.profilingType)
+                                + " | Status: "
+                                + e.status);
+                if (e.details != null && !e.details.isEmpty()) {
+                    pw.println("                        Details: " + e.details);
+                }
+                pw.println();
+            }
+        }
+        pw.println();
+        pw.println(
+                "--------------------------------------------------------------------------------");
+        pw.println();
+
+        // 8. RECENT BACKGROUND TRACING EVENTS
+        pw.println("RECENT BACKGROUND TRACING EVENTS (Last 24 Hours):");
+        List<EventRingBuffer.Entry<DumpsysEvents.BackgroundTraceEvent>> bgEvents =
+                mBackgroundTraceEventsBuffer.getEvents();
+        if (bgEvents.isEmpty()) {
+            pw.println("  None");
+        } else {
+            for (EventRingBuffer.Entry<DumpsysEvents.BackgroundTraceEvent> entry : bgEvents) {
+                DumpsysEvents.BackgroundTraceEvent e = entry.event;
+                pw.println("  [" + formatTime(entry.timestamp) + "] Session: " + e.sessionName);
+                pw.println("                        Event: " + e.eventType);
+                if (e.details != null && !e.details.isEmpty()) {
+                    pw.println("                        Details: " + e.details);
+                }
+                pw.println();
+            }
+        }
+        pw.println();
+        pw.println(
+                "--------------------------------------------------------------------------------");
+        pw.println();
+
+        // 9. RECENT TRIGGER EVENTS & DECISIONS
+        pw.println("RECENT TRIGGER EVENTS & DECISIONS (Last 24 Hours):");
+        List<EventRingBuffer.Entry<DumpsysEvents.TriggerEvent>> triggerEvents =
+                mTriggersReceivedBuffer.getEvents();
+        if (triggerEvents.isEmpty()) {
+            pw.println("  None");
+        } else {
+            for (EventRingBuffer.Entry<DumpsysEvents.TriggerEvent> entry : triggerEvents) {
+                DumpsysEvents.TriggerEvent e = entry.event;
+                pw.println(
+                        "  ["
+                                + formatTime(entry.timestamp)
+                                + "] App: "
+                                + e.packageName
+                                + " (UID "
+                                + e.uid
+                                + ") | Trigger: "
+                                + ProfilingTrigger.getTriggerTypeString(e.triggerType));
+                pw.println("                        Decision: " + e.decision);
+                if (e.details != null && !e.details.isEmpty()) {
+                    pw.println("                        Details: " + e.details);
+                }
+                pw.println();
+            }
+        }
+        pw.println();
+        pw.println(
+                "--------------------------------------------------------------------------------");
+        pw.println();
+
+        // 10. RECENT FILE DELIVERY EVENTS
+        pw.println("RECENT FILE DELIVERY EVENTS (Last 24 Hours):");
+        List<EventRingBuffer.Entry<DumpsysEvents.DeliveryEvent>> deliveryEvents =
+                mFileDeliveriesBuffer.getEvents();
+        if (deliveryEvents.isEmpty()) {
+            pw.println("  None");
+        } else {
+            for (EventRingBuffer.Entry<DumpsysEvents.DeliveryEvent> entry : deliveryEvents) {
+                DumpsysEvents.DeliveryEvent e = entry.event;
+                pw.println(
+                        "  ["
+                                + formatTime(entry.timestamp)
+                                + "] App: "
+                                + e.packageName
+                                + " (UID "
+                                + e.uid
+                                + ")");
+                pw.println(
+                        "                        Type: "
+                                + e.fileType
+                                + " | Size: "
+                                + e.fileSize
+                                + " bytes");
+                pw.println("                        Status: " + e.status);
+                if (e.details != null && !e.details.isEmpty()) {
+                    pw.println("                        Details: " + e.details);
+                }
+                pw.println();
+            }
+        }
+        pw.println(
+                "================================================================================");
     }
 
     public static final class Lifecycle extends SystemService {

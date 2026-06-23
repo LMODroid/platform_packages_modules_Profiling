@@ -336,4 +336,26 @@ public final class ProfilingTrigger {
                 || triggerType == TRIGGER_ALL;
         // LINT.ThenChange(/service/java/com/android/os/profiling/LoggingHelper.java:trigger_types)
     }
+
+    /** Return a string representation of the given trigger type. */
+    @Hide
+    @NonNull
+    public static String getTriggerTypeString(int type) {
+        return switch (type) {
+            case TRIGGER_TYPE_NONE -> "NONE";
+            case TRIGGER_TYPE_APP_FULLY_DRAWN -> "APP_FULLY_DRAWN";
+            case TRIGGER_TYPE_ANR -> "ANR";
+            case TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE -> "APP_REQUEST_RUNNING_TRACE";
+            case TRIGGER_TYPE_KILL_FORCE_STOP -> "KILL_FORCE_STOP";
+            case TRIGGER_TYPE_KILL_RECENTS -> "KILL_RECENTS";
+            case TRIGGER_TYPE_KILL_TASK_MANAGER -> "KILL_TASK_MANAGER";
+            case TRIGGER_TYPE_OOM -> "OOM";
+            case TRIGGER_TYPE_ANOMALY -> "ANOMALY";
+            case TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE -> "KILL_EXCESSIVE_CPU_USAGE";
+            case TRIGGER_TYPE_COLD_START -> "COLD_START";
+            case TRIGGER_TYPE_APP_COMPAT -> "APP_COMPAT";
+            case TRIGGER_ALL -> "ALL";
+            default -> "UNKNOWN (" + type + ")";
+        };
+    }
 }
