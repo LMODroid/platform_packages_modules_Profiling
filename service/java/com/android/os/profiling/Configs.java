@@ -332,8 +332,6 @@ public final class Configs {
      * before use and the changed values will be available under the normal access path.
      */
     public static void maybeUpdateConfigs(DeviceConfig.Properties properties) {
-        // TODO(b/330940387): Revisit defaults before release
-
         if (sSystemTraceConfigsInitialized) {
             sKillswitchSystemTrace =
                     updateBoolean(
