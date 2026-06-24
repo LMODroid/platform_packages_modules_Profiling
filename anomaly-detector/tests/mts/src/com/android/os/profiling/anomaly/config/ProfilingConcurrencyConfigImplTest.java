@@ -119,4 +119,30 @@ public class ProfilingConcurrencyConfigImplTest {
         assertThat(mConcurrencyConfig.getDeviceMaxConcurrentSessions())
                 .isEqualTo(ProfilingConcurrencyConfigImpl.DEFAULT_DEVICE_MAX_CONCURRENT_SESSIONS);
     }
+
+    @Test
+    public void onPropertiesChanged_unrelatedProperty_doesNotChangeValue() {
+        // Start with a non-default value to ensure we can detect if it accidentally changes
+        DeviceConfig.Properties initialProperties =
+                new DeviceConfig.Properties.Builder(AnomalyDetectorProperties.NAMESPACE)
+                        .setInt(
+                                ProfilingConcurrencyConfigImpl.KEY_DEVICE_MAX_CONCURRENT_SESSIONS,
+                                TEST_DEVICE_MAX_CONCURRENT_SESSIONS)
+                        .build();
+        mListenerCaptor.getValue().onPropertiesChanged(initialProperties);
+        assertThat(mConcurrencyConfig.getDeviceMaxConcurrentSessions())
+                .isEqualTo(TEST_DEVICE_MAX_CONCURRENT_SESSIONS);
+
+        // Trigger update with an unrelated key
+        DeviceConfig.Properties unrelatedProperties =
+                new DeviceConfig.Properties.Builder(AnomalyDetectorProperties.NAMESPACE)
+                        .setInt("some_unrelated_key", 999)
+                        .build();
+
+        mListenerCaptor.getValue().onPropertiesChanged(unrelatedProperties);
+
+        // Verify the config value remains unchanged
+        assertThat(mConcurrencyConfig.getDeviceMaxConcurrentSessions())
+                .isEqualTo(TEST_DEVICE_MAX_CONCURRENT_SESSIONS);
+    }
 }

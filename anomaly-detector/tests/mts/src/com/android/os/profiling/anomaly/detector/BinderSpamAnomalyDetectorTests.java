@@ -22,6 +22,7 @@ import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -671,5 +672,70 @@ public final class BinderSpamAnomalyDetectorTests {
                 .writeInt(callCount)
                 .writeLong(timespanMs)
                 .build();
+    }
+
+    @Test
+    public void factory_create_returnsDetector() {
+        AnomalyDetector detector = BinderSpamAnomalyDetector.FACTORY.create(mMockRegistry);
+        assertThat(detector).isInstanceOf(BinderSpamAnomalyDetector.class);
+    }
+
+    @Test
+    public void factory_getRequiredSignalCollectorTypes_returnsCorrectSet() {
+        Set<SignalTypeId> types =
+                BinderSpamAnomalyDetector.FACTORY.getRequiredSignalCollectorTypes();
+        assertThat(types).containsExactly(
+                new SignalTypeId(BinderSpamConfigList.class, BinderSpamData.class));
+    }
+
+    @Test
+    public void factory_getConditionType_returnsCorrectType() {
+        assertThat(BinderSpamAnomalyDetector.FACTORY.getConditionType())
+                .isEqualTo(RuleInternal.CONDITION_TYPE_BINDER_SPAM);
+    }
+
+    @Test
+    public void publicConstructor_initializesCorrectly() {
+        // Verify it can be constructed with the public constructor
+        BinderSpamAnomalyDetector detector = new BinderSpamAnomalyDetector(mMockRegistry);
+        assertThat(detector).isNotNull();
+    }
+
+    @Test
+    public void setRules_nullRules_clearsEvaluatorsAndUnsubscribes() {
+        SubscriptionId id = SubscriptionId.generateNew();
+        when(mMockCollector.subscribe(any(), any())).thenReturn(id);
+
+        // First set some rules to subscribe
+        RuleInternal rule = createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT);
+        mDetector.setRules(Set.of(rule));
+        verify(mMockCollector).subscribe(any(), any());
+
+        // Now set null rules
+        mDetector.setRules(null);
+        verify(mMockCollector).unsubscribe(id);
+    }
+
+    @Test
+    public void setRules_collectorNotAvailable_doesNotThrow() {
+        // Make registry return null for collector
+        when(mMockRegistry.getSignalCollector(BinderSpamConfigList.class, BinderSpamData.class))
+                .thenReturn(null);
+
+        RuleInternal rule = createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT);
+
+        // Should not crash, just return early
+        mDetector.setRules(Set.of(rule));
+
+        verify(mMockCollector, never()).subscribe(any(), any());
+    }
+
+    @Test
+    public void subscriptionOnError_doesNotCrash() {
+        setupRule(createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT));
+
+        // Trigger onError on the captured receiver
+        // Should log and not crash
+        mReceiver.onError(new RuntimeException("Test subscription error"));
     }
 }

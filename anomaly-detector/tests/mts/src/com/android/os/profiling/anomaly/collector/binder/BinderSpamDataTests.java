@@ -212,6 +212,13 @@ public final class BinderSpamDataTests {
     }
 
     @Test
+    public void builder_withNullInterfaceNameInSetter_throwException() {
+        assertThrows(
+                NullPointerException.class,
+                () -> new BinderSpamData.Builder().setInterfaceName(null));
+    }
+
+    @Test
     public void builder_withEmptyMethodName_noException() {
         new BinderSpamData.Builder()
                 .setCallingUid(CALLING_UID)
@@ -235,6 +242,13 @@ public final class BinderSpamDataTests {
                                 .setInterfaceName(INTERFACE_NAME)
                                 .setTimespan(TIMESPAN)
                                 .build());
+    }
+
+    @Test
+    public void builder_withNullMethodNameInSetter_throwException() {
+        assertThrows(
+                NullPointerException.class,
+                () -> new BinderSpamData.Builder().setMethodName(null));
     }
 
     @Test
@@ -267,6 +281,13 @@ public final class BinderSpamDataTests {
                                         .setTimespan(Duration.ofSeconds(-1))
                                         .build());
         assertThat(exception).hasMessageThat().contains("Timespan must be positive!");
+    }
+
+    @Test
+    public void builder_withNullTimespan_throwException() {
+        assertThrows(
+                NullPointerException.class,
+                () -> new BinderSpamData.Builder().setTimespan(null));
     }
 
     @Test
@@ -326,6 +347,12 @@ public final class BinderSpamDataTests {
     @Test
     public void testEquals_nullObject_returnsFalse() {
         assertThat(BINDER_SPAM_SIGNAL.equals(null)).isFalse();
+    }
+
+    @Test
+    @SuppressWarnings("EqualsIncompatibleType")
+    public void testEquals_differentClassObject_returnsFalse() {
+        assertThat(BINDER_SPAM_SIGNAL.equals("not_a_binder_spam_data")).isFalse();
     }
 
     @Test
