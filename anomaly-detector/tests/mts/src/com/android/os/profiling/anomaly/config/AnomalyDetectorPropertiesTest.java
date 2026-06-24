@@ -126,4 +126,31 @@ public class AnomalyDetectorPropertiesTest {
         verify(mMockListener1, never()).onPropertiesChanged(any());
         verify(mMockListener2, times(1)).onPropertiesChanged(newProperties);
     }
+
+    @Test
+    public void listenerNotification_noListeners_noCrash() {
+        // No listeners added
+        DeviceConfig.Properties newProperties =
+                new DeviceConfig.Properties.Builder(AnomalyDetectorProperties.NAMESPACE)
+                        .setInt("key", 4)
+                        .build();
+
+        // This should not throw any exception
+        mSystemListenerCaptor.getValue().onPropertiesChanged(newProperties);
+    }
+
+    @Test
+    public void removeListener_notAdded_noCrash() {
+        // mMockListener1 is not added
+        mProperties.removeOnPropertiesChangedListener(mMockListener1);
+
+        // Should not crash and should behave normally if we then add and trigger
+        mProperties.addOnPropertiesChangedListener(mMockListener2);
+        DeviceConfig.Properties newProperties =
+                new DeviceConfig.Properties.Builder(AnomalyDetectorProperties.NAMESPACE)
+                        .setInt("key", 5)
+                        .build();
+        mSystemListenerCaptor.getValue().onPropertiesChanged(newProperties);
+        verify(mMockListener2).onPropertiesChanged(newProperties);
+    }
 }

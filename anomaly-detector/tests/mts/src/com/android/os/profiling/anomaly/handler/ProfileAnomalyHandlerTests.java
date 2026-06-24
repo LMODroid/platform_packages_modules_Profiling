@@ -20,6 +20,8 @@ import static android.os.ProfilingManager.KEY_SAMPLE_BINDER_ONLY;
 import static android.os.ProfilingManager.PROFILING_TYPE_STACK_SAMPLING;
 import static android.os.ProfilingTrigger.TRIGGER_TYPE_ANOMALY;
 
+import static com.google.common.truth.Truth.assertThat;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -317,6 +319,69 @@ public class ProfileAnomalyHandlerTests {
                         any(),
                         anyInt(),
                         eq(RuleInternal.CONDITION_TYPE_BINDER_SPAM),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        anyLong());
+    }
+
+    @Test
+    public void publicConstructor_initializesCorrectly() {
+        ProfileAnomalyHandler handler =
+                new ProfileAnomalyHandler(
+                        mSystemServiceFetcher,
+                        mProfilingRateLimiter,
+                        mProfilingConcurrencyConfig);
+        assertThat(handler).isNotNull();
+    }
+
+    @Test
+    public void execute_noProfilingParamsAttribute_shouldNotStartProfiling() {
+        when(mMockReport.get(UidAttribute.class)).thenReturn(new UidAttribute(UID));
+        when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(mAnomalyDetailsAttribute);
+        // Explicitly return null for ProfilingParamsAttribute
+        when(mMockReport.get(ProfilingParamsAttribute.class)).thenReturn(null);
+        when(mMockRule.getConditionType()).thenReturn(RuleInternal.CONDITION_TYPE_BINDER_SPAM);
+        when(mMockReport.getRule()).thenReturn(mMockRule);
+        when(mPackageManager.getPackagesForUid(UID)).thenReturn(SINGLE_PACKAGE_NAME_ARRAY);
+
+        mHandler.execute(mMockReport);
+
+        verify(mProfilingSessionHelper, never())
+                .requestProfiling(
+                        anyInt(),
+                        anyString(),
+                        anyLong(),
+                        any(),
+                        anyInt(),
+                        anyString(),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        anyLong());
+    }
+
+    @Test
+    public void execute_nullPackageNameArray_shouldNotStartProfiling() {
+        when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(mAnomalyDetailsAttribute);
+        when(mMockReport.get(UidAttribute.class)).thenReturn(new UidAttribute(UID));
+        when(mMockRule.getConditionType()).thenReturn(RuleInternal.CONDITION_TYPE_BINDER_SPAM);
+        when(mMockReport.getRule()).thenReturn(mMockRule);
+        // PackageManager returns null instead of empty array
+        when(mPackageManager.getPackagesForUid(UID)).thenReturn(null);
+
+        mHandler.execute(mMockReport);
+
+        verify(mProfilingSessionHelper, never())
+                .requestProfiling(
+                        anyInt(),
+                        anyString(),
+                        anyLong(),
+                        any(),
+                        anyInt(),
+                        anyString(),
                         any(),
                         any(),
                         any(),
