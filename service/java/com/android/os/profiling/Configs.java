@@ -1295,4 +1295,20 @@ public final class Configs {
                     getAndRemove(ProfilingManager.KEY_SAMPLE_BINDER_ONLY, false, params);
         }
     }
+
+    static boolean isSystemTraceKillswitchActive() {
+        return sKillswitchSystemTrace;
+    }
+
+    static boolean isHeapProfileKillswitchActive() {
+        return sKillswitchHeapProfile;
+    }
+
+    static boolean isJavaHeapDumpKillswitchActive() {
+        return sKillswitchJavaHeapDump;
+    }
+
+    static boolean isStackSamplingKillswitchActive() {
+        return sKillswitchStackSampling;
+    }
 }

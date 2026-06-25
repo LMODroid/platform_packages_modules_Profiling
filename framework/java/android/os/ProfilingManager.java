@@ -1158,6 +1158,19 @@ public final class ProfilingManager {
         return mContext.getFilesDir().getPath();
     }
 
+    /** Return a string representation of the given profiling type. */
+    @Hide
+    @NonNull
+    public static String getProfilingTypeString(int type) {
+        return switch (type) {
+            case PROFILING_TYPE_JAVA_HEAP_DUMP -> "JAVA_HEAP_DUMP";
+            case PROFILING_TYPE_HEAP_PROFILE -> "HEAP_PROFILE";
+            case PROFILING_TYPE_STACK_SAMPLING -> "STACK_SAMPLING";
+            case PROFILING_TYPE_SYSTEM_TRACE -> "SYSTEM_TRACE";
+            default -> "UNKNOWN (" + type + ")";
+        };
+    }
+
     private static final class ProfilingRequestCallbackWrapper {
         /** executor provided with callback request */
         final @NonNull Executor mExecutor;

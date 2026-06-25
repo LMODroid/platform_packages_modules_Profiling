@@ -209,4 +209,22 @@ public final class ProfilingResult implements Parcelable {
         return Objects.hash(mErrorCode, mResultFilePath, mTag, mErrorMessage, mTriggerType);
     }
     // LINT.ThenChange(:params)
+
+    /** Return a string representation of the given error code. */
+    @Hide
+    @NonNull
+    public static String getProfilingResultErrorName(@ErrorCode int errorCode) {
+        return switch (errorCode) {
+            case ERROR_NONE -> "NONE";
+            case ERROR_FAILED_RATE_LIMIT_SYSTEM -> "FAILED_RATE_LIMIT_SYSTEM";
+            case ERROR_FAILED_RATE_LIMIT_PROCESS -> "FAILED_RATE_LIMIT_PROCESS";
+            case ERROR_FAILED_PROFILING_IN_PROGRESS -> "FAILED_IN_PROGRESS";
+            case ERROR_FAILED_EXECUTING -> "FAILED_EXECUTING";
+            case ERROR_FAILED_POST_PROCESSING -> "FAILED_POST_PROCESSING";
+            case ERROR_FAILED_NO_DISK_SPACE -> "FAILED_NO_DISK_SPACE";
+            case ERROR_FAILED_INVALID_REQUEST -> "FAILED_INVALID_REQUEST";
+            case ERROR_UNKNOWN -> "ERROR_UNKNOWN";
+            default -> "FAILED_UNKNOWN (" + errorCode + ")";
+        };
+    }
 }

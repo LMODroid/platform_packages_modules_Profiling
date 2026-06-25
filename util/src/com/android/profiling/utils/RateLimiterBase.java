@@ -50,7 +50,7 @@ public abstract class RateLimiterBase {
     public static final int RATE_LIMIT_RESULT_BLOCKED_SYSTEM = 2;
 
     /** List of collections of run costs and entries from different time ranges. */
-    @VisibleForTesting public volatile List<EntryGroupWrapper> mPastRuns;
+    public volatile List<EntryGroupWrapper> mPastRuns;
 
     private final HandlerCallback mHandlerCallback;
 
@@ -640,6 +640,29 @@ public abstract class RateLimiterBase {
                 if (maxPerUidCost >= 0) {
                     mMaxCostPerUid = maxPerUidCost;
                 }
+            }
+        }
+
+        public long getTimeRangeMs() {
+            return mTimeRangeMs;
+        }
+
+        public int getMaxCost() {
+            return mMaxCost;
+        }
+
+        public int getMaxCostPerUid() {
+            return mMaxCostPerUid;
+        }
+
+        public int getTotalCost() {
+            return mTotalCost;
+        }
+
+        /** Returns a copy of the per-uid cost data. */
+        public SparseIntArray getPerUidCost() {
+            synchronized (mLock) {
+                return mPerUidCost.clone();
             }
         }
 
