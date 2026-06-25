@@ -220,6 +220,50 @@ public final class SignalCollectorRegistryImplTests {
     }
 
     @Test
+    public void addCollectorRegisteredCallback_nullArgs_throwsException() {
+        assertThrows(
+                NullPointerException.class,
+                () -> mRegistry.addCollectorRegisteredCallback(null, mCallback));
+        assertThrows(
+                NullPointerException.class,
+                () -> mRegistry.addCollectorRegisteredCallback(mExecutor, null));
+    }
+
+    @Test
+    public void removeCollectorRegisteredCallback_nullArgs_throwsException() {
+        assertThrows(
+                NullPointerException.class,
+                () -> mRegistry.removeCollectorRegisteredCallback(null));
+    }
+
+    @Test
+    public void addCollectorUnregisteredCallback_nullArgs_throwsException() {
+        assertThrows(
+                NullPointerException.class,
+                () -> mRegistry.addCollectorUnregisteredCallback(null, mCallback));
+        assertThrows(
+                NullPointerException.class,
+                () -> mRegistry.addCollectorUnregisteredCallback(mExecutor, null));
+    }
+
+    @Test
+    public void removeCollectorUnregisteredCallback_nullArgs_throwsException() {
+        assertThrows(
+                NullPointerException.class,
+                () -> mRegistry.removeCollectorUnregisteredCallback(null));
+    }
+
+    @Test
+    public void getSignalCollector_nullArgs_throwsException() {
+        assertThrows(
+                NullPointerException.class,
+                () -> mRegistry.getSignalCollector(null, TestData.class));
+        assertThrows(
+                NullPointerException.class,
+                () -> mRegistry.getSignalCollector(TestConfig.class, null));
+    }
+
+    @Test
     public void registerSignalCollector_flexible_success() {
         mRegistry.registerSignalCollector("test_collector", mMockCollector);
         SignalCollector<FlexibleConfig, FlexibleData> retrieved =

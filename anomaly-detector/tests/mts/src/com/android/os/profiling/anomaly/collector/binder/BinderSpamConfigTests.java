@@ -66,6 +66,15 @@ public class BinderSpamConfigTests {
     }
 
     @Test
+    public void builder_withNullMethodName_throwException() {
+        IllegalArgumentException exception =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> new BinderSpamConfig.Builder().setMethodName(null));
+        assertThat(exception).hasMessageThat().contains("Method name must not be empty!");
+    }
+
+    @Test
     public void builder_withNullUids_throwException() {
         assertThrows(
                 NullPointerException.class, () -> new BinderSpamConfig.Builder().setUids(null));

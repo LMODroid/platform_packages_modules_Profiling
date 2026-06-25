@@ -275,4 +275,45 @@ public final class RuleStorageImplTests {
         assertThat(loadedRules).hasSize(1);
         assertThat(loadedRules.iterator().next().getConditionType()).isEqualTo("VALID_TYPE");
     }
+
+    @Test
+    public void load_emptyFile_returnsEmptySet() throws IOException {
+        // Create an empty file
+        mTestFile.createNewFile();
+        assertThat(mTestFile.exists()).isTrue();
+        assertThat(mTestFile.length()).isEqualTo(0);
+
+        mRuleStorage.load(mDirectExecutor, mLoadCallback);
+
+        verify(mLoadCallback).onResult(mRuleSetCaptor.capture());
+        assertThat(mRuleSetCaptor.getValue()).isNotNull();
+        assertThat(mRuleSetCaptor.getValue()).isEmpty();
+    }
+
+    @Test
+    public void save_ioError_callsOnError() throws IOException {
+        // Create the .new file as a directory to force startWrite() to fail with IOException
+        File newFile = new File(mTestFile.getPath() + ".new");
+        newFile.delete();
+        boolean created = newFile.mkdir();
+        assertThat(created).isTrue();
+        assertThat(newFile.isDirectory()).isTrue();
+
+        try {
+            RuleInternal rule =
+                    new RuleInternal.Builder()
+                            .addAnomalyAction(1)
+                            .setName("rule")
+                            .setConditionType("TYPE")
+                            .setRuleCondition(new Bundle())
+                            .build();
+
+            mRuleStorage.save(Set.of(rule), mDirectExecutor, mSaveCallback);
+
+            verify(mSaveCallback).onError(any(IOException.class));
+        } finally {
+            // Clean up the directory we created
+            newFile.delete();
+        }
+    }
 }

@@ -302,4 +302,38 @@ public final class BinderSpamRuleEvaluatorTests {
         mCurrentTimeSeconds = 0;
         when(mMockElapsedRealtime.getAsLong()).thenReturn(0L);
     }
+
+    @Test
+    public void evaluate_withoutCustomProfilingSessionDuration_usesDefaultDuration() {
+        // BUNDLE_KEY_PROFILING_SESSION_DURATION_MILLIS is not set in mMockRule
+        RuleEvaluator evaluator =
+                new RuleEvaluator(
+                        mMockRule,
+                        TEST_WINDOW_SIZE,
+                        TEST_CALL_COUNT_THRESHOLD,
+                        mMockElapsedRealtime);
+
+        advanceTimeInSeconds(60);
+        AnomalyReport actualReport =
+                evaluator.evaluate(
+                        createBinderSpamData(101, Duration.ofSeconds(60), TEST_CALLER_UID));
+
+        assertThat(actualReport).isNotNull();
+        ProfilingParamsAttribute profilingParams = actualReport.get(ProfilingParamsAttribute.class);
+        assertThat(profilingParams).isNotNull();
+        assertThat(profilingParams.maxSessionDurationMs())
+                .isEqualTo(BinderSpamAnomalyDetector.DEFAULT_PROFILING_SESSION_DURATION_MILLIS);
+    }
+
+    @Test
+    public void ruleEvaluator_negativeWindowSize_throwsIllegalArgumentException() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new RuleEvaluator(
+                                mMockRule,
+                                Duration.ofSeconds(-1),
+                                TEST_CALL_COUNT_THRESHOLD,
+                                mMockElapsedRealtime));
+    }
 }

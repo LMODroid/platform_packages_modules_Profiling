@@ -24,8 +24,11 @@ import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -507,5 +510,158 @@ public class ProfilingSessionHelperTests {
         // Verify that collectAnomalyProfile was not called a second time.
         verify(mAnomalyProfilingManager, times(1))
                 .collectAnomalyProfile(anyInt(), any(), anyInt(), anyInt(), any(), any());
+    }
+
+    @Test
+    public void publicConstructor_initializesCorrectly() {
+        ProfilingSessionHelper helper = new ProfilingSessionHelper();
+        assertThat(helper).isNotNull();
+    }
+
+    @Test
+    public void handleSessionResult_unknownUid_ignored() {
+        // Map is empty
+        AnomalyRequestResult result = new AnomalyRequestResult(
+                UUID.randomUUID(),
+                UID,
+                ProfilingResult.ERROR_NONE,
+                FAKE_RESULT_FILE_NAME,
+                FAKE_RESULT_TAG,
+                TRIGGER_TYPE_ANOMALY);
+
+        // Should log error and return early without crashing
+        mProfilingSessionHelper.handleSessionResult(result);
+
+        verify(mAnomalyProfilingManager, never())
+                .sendAnomalyProfile(anyInt(), any(), anyInt(), any(), any());
+    }
+
+    @Test
+    public void handleSessionResult_withProfilingError_doesNotSendProfile() throws Exception {
+        // Start a session that should be accepted
+        // (not Binder Spam, to make shouldAccept = true initially)
+        mProfilingSessionHelper.requestProfiling(
+                UID,
+                PACKAGE_NAME,
+                MAX_SESSION_DURATION_MS,
+                new Bundle(),
+                PROFILING_TYPE_STACK_SAMPLING,
+                FAKE_CONDITION_TYPE, // shouldAccept = true
+                mMockProfilingRateLimiter,
+                /* signature= */ null,
+                mMockProfilingConcurrencyConfig,
+                mAnomalyDetails,
+                ANOMALY_DURATION_MS);
+
+        AnomalyRequestResult errorResult = new AnomalyRequestResult(
+                UUID.randomUUID(),
+                UID,
+                ProfilingResult.ERROR_UNKNOWN, // ERROR
+                FAKE_RESULT_FILE_NAME,
+                FAKE_RESULT_TAG,
+                TRIGGER_TYPE_ANOMALY);
+
+        mProfilingSessionHelper.handleSessionResult(errorResult);
+
+        // Verify session info is removed
+        assertThat(mProfilingSessionHelper.mUidSessionInfoSparseArray.contains(UID)).isFalse();
+        // Verify profile is NOT sent
+        verify(mAnomalyProfilingManager, never())
+                .sendAnomalyProfile(anyInt(), any(), anyInt(), any(), any());
+    }
+
+    @Test
+    public void handleSessionResult_notAccepted_doesNotSendProfile() throws Exception {
+        File fakeResultFile = temporaryFolder.newFile(FAKE_RESULT_FILE_NAME);
+
+        // Start a session that is NOT accepted
+        // (Binder Spam, single request -> shouldAccept = false)
+        mProfilingSessionHelper.requestProfiling(
+                UID,
+                PACKAGE_NAME,
+                MAX_SESSION_DURATION_MS,
+                new Bundle(),
+                PROFILING_TYPE_STACK_SAMPLING,
+                RuleInternal.CONDITION_TYPE_BINDER_SPAM, // shouldAccept = false
+                mMockProfilingRateLimiter,
+                /* signature= */ null,
+                mMockProfilingConcurrencyConfig,
+                mAnomalyDetails,
+                ANOMALY_DURATION_MS);
+
+        AnomalyRequestResult result = new AnomalyRequestResult(
+                UUID.randomUUID(),
+                UID,
+                ProfilingResult.ERROR_NONE,
+                fakeResultFile.getAbsolutePath(),
+                FAKE_RESULT_TAG,
+                TRIGGER_TYPE_ANOMALY);
+
+        mProfilingSessionHelper.handleSessionResult(result);
+
+        // Verify session info is removed
+        assertThat(mProfilingSessionHelper.mUidSessionInfoSparseArray.contains(UID)).isFalse();
+        // Verify profile is NOT sent because shouldAccept was false
+        verify(mAnomalyProfilingManager, never())
+                .sendAnomalyProfile(anyInt(), any(), anyInt(), any(), any());
+    }
+
+    @Test
+    public void requestProfiling_failedToStart_doesNotRecordSession() {
+        // Mock collectAnomalyProfile to return null
+        when(mAnomalyProfilingManager.collectAnomalyProfile(
+                anyInt(), any(), anyInt(), anyInt(), any(), any()))
+                .thenReturn(null);
+
+        mProfilingSessionHelper.requestProfiling(
+                UID,
+                PACKAGE_NAME,
+                MAX_SESSION_DURATION_MS,
+                new Bundle(),
+                PROFILING_TYPE_STACK_SAMPLING,
+                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                mMockProfilingRateLimiter,
+                /* signature= */ null,
+                mMockProfilingConcurrencyConfig,
+                mAnomalyDetails,
+                ANOMALY_DURATION_MS);
+
+        // Verify session was NOT added to the map
+        assertThat(mProfilingSessionHelper.mUidSessionInfoSparseArray.contains(UID)).isFalse();
+    }
+
+    @Test
+    public void updateOngoingSessionInfo_metadataJSONException_notCrash_MarksAcceptable()
+            throws Exception {
+        PerfettoMetadata mockMetadata = mock(PerfettoMetadata.class);
+        // Mock addAnomaly to throw JSONException
+        doThrow(new org.json.JSONException("Test JSON exception"))
+                .when(mockMetadata).addAnomaly(anyInt(), any(), anyLong(), anyLong(), any(), any());
+
+        UUID sessionId = new UUID(1L, 2L);
+        Instant startTime = Instant.ofEpochMilli(System.currentTimeMillis());
+        ProfilingSessionHelper.SessionInfo initialSessionInfo =
+                new ProfilingSessionHelper.SessionInfo(
+                        sessionId,
+                        UID,
+                        PACKAGE_NAME,
+                        RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                        startTime,
+                        /* result= */ null,
+                        /* shouldAccept= */ false,
+                        mockMetadata);
+        mProfilingSessionHelper.mUidSessionInfoSparseArray.put(UID, initialSessionInfo);
+
+        // This should catch JSONException, log it, and still proceed to mark the session acceptable
+        mProfilingSessionHelper.updateOngoingSessionInfo(
+                UID,
+                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                PACKAGE_NAME,
+                mAnomalyDetails,
+                ANOMALY_DURATION_MS);
+
+        ProfilingSessionHelper.SessionInfo updatedSessionInfo =
+                mProfilingSessionHelper.mUidSessionInfoSparseArray.get(UID);
+        assertThat(updatedSessionInfo.shouldAccept()).isTrue();
     }
 }
