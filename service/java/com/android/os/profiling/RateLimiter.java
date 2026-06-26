@@ -26,10 +26,12 @@ import android.os.ProfilingManager;
 import android.profiling.utils.RateLimiterBase;
 import android.provider.DeviceConfig;
 import android.util.Log;
+import android.util.SparseIntArray;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.profiling.utils.DeviceConfigHelper;
 
+import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -152,6 +154,55 @@ public class RateLimiter extends RateLimiterBase {
     @Override
     public boolean isRateLimiterDisabled() {
         return mRateLimiterDisabled;
+    }
+
+    /** Dump rate limiter configuration and bucket utilization. */
+    public void dump(PrintWriter pw) {
+        pw.println(
+                "  Rate Limiter Status: "
+                        + (isRateLimiterDisabled() ? "DISABLED (testing)" : "ENABLED (enforcing)"));
+        pw.println();
+        pw.println("  Configured Costs per Session Type:");
+        pw.println("    Java Heap Dump: " + mCostJavaHeapDump);
+        pw.println("    Heap Profile: " + mCostHeapProfile);
+        pw.println("    Stack Sampling: " + mCostStackSampling);
+        pw.println("    System Trace: " + mCostSystemTrace);
+        pw.println("    System Triggered Trace: " + mCostSystemTriggeredSystemTrace);
+        pw.println();
+        pw.println("  Time Bucket Utilization:");
+        if (mPastRuns != null && mPastRuns.size() > 0) {
+            for (int i = 0; i < mPastRuns.size(); i++) {
+                EntryGroupWrapper bucket = mPastRuns.get(i);
+                pw.println(
+                        "    * BUCKET "
+                                + (i + 1)
+                                + ": "
+                                + (bucket.getTimeRangeMs() / 1000 / 60)
+                                + " Minutes ("
+                                + bucket.getTimeRangeMs()
+                                + " ms)");
+                pw.println(
+                        "        Max System Cost: "
+                                + bucket.getMaxCost()
+                                + " | Current System Cost: "
+                                + bucket.getTotalCost());
+                pw.println("        Max Process Cost: " + bucket.getMaxCostPerUid());
+                pw.println("        Per-UID Cost Breakdown:");
+                SparseIntArray perUidCost = bucket.getPerUidCost();
+                if (perUidCost.size() == 0) {
+                    pw.println("          None");
+                } else {
+                    for (int j = 0; j < perUidCost.size(); j++) {
+                        int uid = perUidCost.keyAt(j);
+                        int cost = perUidCost.valueAt(j);
+                        pw.println("          UID " + uid + ": Cost = " + cost);
+                    }
+                }
+                pw.println();
+            }
+        } else {
+            pw.println("    No time buckets initialized.");
+        }
     }
 
     /**

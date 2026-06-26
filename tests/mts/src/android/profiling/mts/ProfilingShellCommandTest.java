@@ -303,6 +303,24 @@ public final class ProfilingShellCommandTest {
         verify(mShellCommand, times(2)).setLogsEnabled(anyBoolean());
     }
 
+    @Test
+    public void testEnableLongDumpsys() throws Exception {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+
+        // Test enable true
+        assertThat(executeCommand(new String[] {"enable-long-dumpsys", "true"})).isEqualTo(0);
+        verify(mService).setLongDumpsysEnabled(true);
+
+        // Test enable false
+        assertThat(executeCommand(new String[] {"enable-long-dumpsys", "false"})).isEqualTo(0);
+        verify(mService).setLongDumpsysEnabled(false);
+
+        // Test invalid argument
+        assertThat(executeCommand(new String[] {"enable-long-dumpsys", "invalid_value"}))
+                .isEqualTo(-1);
+        verify(mService, times(2)).setLongDumpsysEnabled(anyBoolean());
+    }
+
     private int executeCommand(String[] args) {
         return mShellCommand.exec(mBinder, mMockIn, mMockOut, mMockErr, args);
     }

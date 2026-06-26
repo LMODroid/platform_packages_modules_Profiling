@@ -207,6 +207,18 @@ public final class DeviceConfigHelper {
     public static final String REDACTION_MAX_RUNTIME_ALLOTTED_MS =
             "redaction_max_runtime_allotted_ms";
 
+    // Dumpsys configs
+    public static final String PROFILING_DUMPSYS_TRIGGER_BUFFER_SIZE =
+            "profiling_dumpsys_trigger_buffer_size";
+    public static final String PROFILING_DUMPSYS_DELIVERY_BUFFER_SIZE =
+            "profiling_dumpsys_delivery_buffer_size";
+    public static final String PROFILING_DUMPSYS_REDACTION_BUFFER_SIZE =
+            "profiling_dumpsys_redaction_buffer_size";
+    public static final String PROFILING_DUMPSYS_BACKGROUND_BUFFER_SIZE =
+            "profiling_dumpsys_background_buffer_size";
+    public static final String PROFILING_DUMPSYS_REQUEST_BUFFER_SIZE =
+            "profiling_dumpsys_request_buffer_size";
+
     // Trigger configs
     public static final String PROFILING_TRIGGER_COLD_START_TRACE_DURATION_MS =
             "profiling_trigger_cold_start_trace_duration_ms";

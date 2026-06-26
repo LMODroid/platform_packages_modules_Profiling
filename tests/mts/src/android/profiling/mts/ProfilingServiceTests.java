@@ -64,6 +64,7 @@ import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
 import android.os.ProfilingTriggerValueParcel;
 import android.os.TestLooperManager;
+import android.os.profiling.Flags;
 import android.os.profiling.LoggingHelper;
 import android.os.profiling.MemoryAnomalyRateLimiter;
 import android.os.profiling.ProfilingService;
@@ -73,6 +74,7 @@ import android.os.profiling.ProfilingTriggerData;
 import android.os.profiling.RateLimiter;
 import android.os.profiling.TraceRedactor;
 import android.os.profiling.TracingSession;
+import android.platform.test.annotations.RequiresFlagsDisabled;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
@@ -4585,5 +4587,75 @@ public final class ProfilingServiceTests {
         public void deleteFile(String filePathAndName) {
             // Ignore
         }
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_PROFILING_26Q4)
+    public void testDumpsys_flagEnabled() throws Exception {
+        // Mock permission check on context to return GRANTED
+        doReturn(PackageManager.PERMISSION_GRANTED)
+                .when(mContext)
+                .checkCallingOrSelfPermission(android.Manifest.permission.DUMP);
+
+        // Add some dummy events to buffers to verify they print
+        mProfilingService.mTriggersReceivedBuffer.add(
+                new android.os.profiling.DumpsysEvents.TriggerEvent(
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        ProfilingTrigger.TRIGGER_TYPE_ANR,
+                        "APPROVED",
+                        "Passed rate limiting"));
+
+        mProfilingService.mProfilingRequestsBuffer.add(
+                new android.os.profiling.DumpsysEvents.RequestEvent(
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        "SUCCESS",
+                        "Completed successfully"));
+
+        java.io.StringWriter sw = new java.io.StringWriter();
+        java.io.PrintWriter pw = new java.io.PrintWriter(sw);
+        mProfilingService.dump(null, pw, new String[0]);
+        pw.flush();
+
+        String output = sw.toString();
+
+        assertWithMessage("dumpsys output")
+                .that(output)
+                .contains("PROFILING SERVICE (dumpsys profiling_service)");
+        assertWithMessage("dumpsys output").that(output).contains("SERVICE CONFIGURATION & STATUS");
+        assertWithMessage("dumpsys output")
+                .that(output)
+                .contains("RECENT TRIGGER EVENTS & DECISIONS");
+        assertWithMessage("dumpsys output").that(output).contains("ANR");
+        assertWithMessage("dumpsys output").that(output).contains("APPROVED");
+        assertWithMessage("dumpsys output")
+                .that(output)
+                .contains("RECENT PROFILING REQUESTS & RESULTS");
+        assertWithMessage("dumpsys output").that(output).contains("JAVA_HEAP_DUMP");
+    }
+
+    @Test
+    @RequiresFlagsDisabled(Flags.FLAG_PROFILING_26Q4)
+    public void testDumpsys_flagDisabled() throws Exception {
+        // Mock permission check on context to return GRANTED
+        doReturn(PackageManager.PERMISSION_GRANTED)
+                .when(mContext)
+                .checkCallingOrSelfPermission(android.Manifest.permission.DUMP);
+
+        java.io.StringWriter sw = new java.io.StringWriter();
+        java.io.PrintWriter pw = new java.io.PrintWriter(sw);
+        mProfilingService.dump(null, pw, new String[0]);
+        pw.flush();
+
+        String output = sw.toString();
+
+        assertWithMessage("dumpsys output")
+                .that(output)
+                .contains("Profiling service diagnostics are disabled");
+        assertWithMessage("dumpsys output")
+                .that(output)
+                .doesNotContain("PROFILING SERVICE (dumpsys profiling_service)");
     }
 }
