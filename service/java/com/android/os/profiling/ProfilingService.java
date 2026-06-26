@@ -336,7 +336,8 @@ public class ProfilingService extends IProfilingService.Stub {
 
     /** To be disabled for testing only. */
     @GuardedBy("mLock")
-    private boolean mKeepResultInTempDir = false;
+    @VisibleForTesting
+    public boolean mKeepResultInTempDir = false;
 
     /** Executor for scheduling system triggered profiling trace. */
     private ScheduledExecutorService mScheduledExecutorService = null;
