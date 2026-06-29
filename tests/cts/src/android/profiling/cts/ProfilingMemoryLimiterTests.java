@@ -125,10 +125,7 @@ public class ProfilingMemoryLimiterTests {
     // the output of the shell command.
     private static boolean limiterEnabled() {
         final String status = executeShellCmd("am memory-limiter status");
-        if (status == null || status.contains("disabled") || status.contains("monitoring=false")) {
-            return false;
-        }
-        return true;
+        return (status != null) && status.contains("killing=true");
     }
 
     @Test
