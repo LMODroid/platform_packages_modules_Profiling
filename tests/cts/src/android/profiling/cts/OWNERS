@@ -1,1 +1,1 @@
-per-file MemoryLimiter* = file:platform/frameworks/base:/PERFORMANCE_OWNERS
+per-file *MemoryLimiter* = file:platform/frameworks/base:/PERFORMANCE_OWNERS
