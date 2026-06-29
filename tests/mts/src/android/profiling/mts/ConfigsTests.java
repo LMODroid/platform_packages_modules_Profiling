@@ -109,6 +109,7 @@ public final class ConfigsTests {
 
     @Test
     public void testGenerateConfigForRequest_javaHeapDump() throws Exception {
+        overrideKillswitch(ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP, false);
         Bundle params = new Bundle();
         byte[] configBytes =
                 Configs.generateConfigForRequest(
@@ -138,6 +139,7 @@ public final class ConfigsTests {
 
     @Test
     public void testGenerateConfigForRequest_heapProfile() throws Exception {
+        overrideKillswitch(ProfilingManager.PROFILING_TYPE_HEAP_PROFILE, false);
         Bundle params = new Bundle();
         byte[] configBytes =
                 Configs.generateConfigForRequest(
@@ -170,6 +172,7 @@ public final class ConfigsTests {
 
     @Test
     public void testGenerateConfigForRequest_stackSampling() throws Exception {
+        overrideKillswitch(ProfilingManager.PROFILING_TYPE_STACK_SAMPLING, false);
         Bundle params = new Bundle();
         byte[] configBytes =
                 Configs.generateConfigForRequest(
@@ -216,6 +219,7 @@ public final class ConfigsTests {
 
     @Test
     public void testGenerateConfigForRequest_systemTrace() throws Exception {
+        overrideKillswitch(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, false);
         Bundle params = new Bundle();
         byte[] configBytes =
                 Configs.generateConfigForRequest(
@@ -387,7 +391,6 @@ public final class ConfigsTests {
     public void testKillswitch_SystemTrace() {
         verifyKillswitch(
                 ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
-                DeviceConfigHelper.KILLSWITCH_SYSTEM_TRACE,
                 "System trace is disabled");
     }
 
@@ -395,7 +398,6 @@ public final class ConfigsTests {
     public void testKillswitch_HeapProfile() {
         verifyKillswitch(
                 ProfilingManager.PROFILING_TYPE_HEAP_PROFILE,
-                DeviceConfigHelper.KILLSWITCH_HEAP_PROFILE,
                 "Heap profile is disabled");
     }
 
@@ -403,7 +405,6 @@ public final class ConfigsTests {
     public void testKillswitch_JavaHeapDump() {
         verifyKillswitch(
                 ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
-                DeviceConfigHelper.KILLSWITCH_JAVA_HEAP_DUMP,
                 "Java heap dump is disabled");
     }
 
@@ -411,12 +412,12 @@ public final class ConfigsTests {
     public void testKillswitch_StackSampling() {
         verifyKillswitch(
                 ProfilingManager.PROFILING_TYPE_STACK_SAMPLING,
-                DeviceConfigHelper.KILLSWITCH_STACK_SAMPLING,
                 "Stack sampling is disabled");
     }
 
     @Test
     public void testGenerateConfigForRequest_StackSampling_BinderOnly() throws Exception {
+        overrideKillswitch(ProfilingManager.PROFILING_TYPE_STACK_SAMPLING, false);
         Bundle params = new Bundle();
         params.putBoolean(ProfilingManager.KEY_SAMPLE_BINDER_ONLY, true);
 
@@ -447,6 +448,7 @@ public final class ConfigsTests {
 
     @Test
     public void testGenerateConfigForRequest_InvalidBufferFillPolicy() {
+        overrideKillswitch(ProfilingManager.PROFILING_TYPE_STACK_SAMPLING, false);
         Bundle params = new Bundle();
         params.putInt(ProfilingManager.KEY_BUFFER_FILL_POLICY, INVALID_POLICY);
 
@@ -522,17 +524,8 @@ public final class ConfigsTests {
                 .contains("sched/sched_process_free");
     }
 
-    private void verifyKillswitch(int profilingType, String property, String expectedMessage) {
-        // Ensure initialized
-        Configs.getInitialProfilingTimeMs(profilingType, null);
-
-        // Set killswitch to true
-        Map<String, String> propertiesMap = new HashMap<>();
-        propertiesMap.put(property, "true");
-        DeviceConfig.Properties properties =
-                new DeviceConfig.Properties(DeviceConfigHelper.NAMESPACE, propertiesMap);
-
-        Configs.maybeUpdateConfigs(properties);
+    private void verifyKillswitch(int profilingType, String expectedMessage) {
+        overrideKillswitch(profilingType, true);
 
         try {
             Throwable e =
@@ -543,10 +536,38 @@ public final class ConfigsTests {
                                             profilingType, null, PACKAGE_NAME));
             assertWithMessage("exception").that(e).hasMessageThat().contains(expectedMessage);
         } finally {
-            // Reset killswitch to false
-            propertiesMap.put(property, "false");
-            properties = new DeviceConfig.Properties(DeviceConfigHelper.NAMESPACE, propertiesMap);
-            Configs.maybeUpdateConfigs(properties);
+            overrideKillswitch(profilingType, false);
         }
+    }
+
+    private void overrideKillswitch(int profilingType, boolean enabled) {
+        // Ensure initialized
+        Configs.getInitialProfilingTimeMs(profilingType, null);
+
+        // Get related killswitch property
+        String property;
+        switch (profilingType) {
+            case ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP:
+                property = DeviceConfigHelper.KILLSWITCH_JAVA_HEAP_DUMP;
+                break;
+            case ProfilingManager.PROFILING_TYPE_HEAP_PROFILE:
+                property = DeviceConfigHelper.KILLSWITCH_HEAP_PROFILE;
+                break;
+            case ProfilingManager.PROFILING_TYPE_STACK_SAMPLING:
+                property = DeviceConfigHelper.KILLSWITCH_STACK_SAMPLING;
+                break;
+            case ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE:
+                property = DeviceConfigHelper.KILLSWITCH_SYSTEM_TRACE;
+                break;
+            default:
+                throw new IllegalArgumentException("Invalid profiling type");
+        }
+
+        // Set killswitch to desired value
+        Map<String, String> propertiesMap = new HashMap<>();
+        propertiesMap.put(property, String.valueOf(enabled));
+        DeviceConfig.Properties properties =
+                new DeviceConfig.Properties(DeviceConfigHelper.NAMESPACE, propertiesMap);
+        Configs.maybeUpdateConfigs(properties);
     }
 }
