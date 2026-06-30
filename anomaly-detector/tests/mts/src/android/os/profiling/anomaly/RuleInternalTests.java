@@ -21,9 +21,14 @@ import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
 
 import android.os.Bundle;
+import android.os.profiling.anomaly.beta.flags.Flags;
+import android.platform.test.annotations.RequiresFlagsEnabled;
+import android.platform.test.flag.junit.CheckFlagsRule;
+import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -33,6 +38,9 @@ import java.util.List;
 /** Tests for {@link RuleInternal}. */
 @RunWith(AndroidJUnit4.class)
 public final class RuleInternalTests {
+
+    @Rule
+    public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
     private static final String TEST_NAME = "test_rule_name";
     private static final long TEST_PROFILING_DURATION_MS = 5000L;
@@ -626,5 +634,21 @@ public final class RuleInternalTests {
         assertThat(rule.getDataSourcesInternal().size()).isEqualTo(1);
         assertThat(rule.getRulesToEnableInternal().size()).isEqualTo(1);
         assertThat(rule.getRulesToDisable().length).isEqualTo(1);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_ANOMALY_DETECTOR_CRASH_TREATMENT)
+    public void buildRule_withCrashAction_buildsSuccessfully() {
+        Bundle conditionBundle = createBinderSpamBundle();
+        RuleInternal rule =
+                new RuleInternal.Builder()
+                        .setName(TEST_NAME)
+                        .setConditionType(RuleInternal.CONDITION_TYPE_BINDER_SPAM)
+                        .setRuleCondition(conditionBundle)
+                        .addAnomalyAction(RuleInternal.ACTION_TYPE_CRASH)
+                        .build();
+
+        assertThat(rule).isNotNull();
+        assertThat(rule.getAnomalyActions()).containsExactly(RuleInternal.ACTION_TYPE_CRASH);
     }
 }

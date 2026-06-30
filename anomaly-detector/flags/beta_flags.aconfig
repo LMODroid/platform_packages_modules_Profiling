@@ -24,3 +24,11 @@ flag {
    description: "Enables the Flexible Rule Engine and its APIs."
    bug: "515200981"
 }
+
+flag {
+   name: "anomaly_detector_crash_treatment"
+   namespace: "com_android_profiling"
+   is_exported: true
+   description: "Gates the introduction of the Crash Anomaly Treatment in the Profiling APEX"
+   bug: "525049108"
+}

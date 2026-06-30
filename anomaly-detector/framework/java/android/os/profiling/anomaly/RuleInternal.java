@@ -26,6 +26,7 @@ import android.annotation.Nullable;
 import android.annotation.StringDef;
 import android.os.Bundle;
 import android.os.PersistableBundle;
+import android.os.profiling.anomaly.beta.flags.Flags;
 import android.util.ArraySet;
 
 import java.lang.annotation.ElementType;
@@ -57,6 +58,11 @@ public class RuleInternal {
 
     /** Action to collect a profile of the package the anomaly originated from. */
     public static final int ACTION_TYPE_COLLECT_PROFILE = 2;
+
+    // TODO(b/526727289): Implement CrashAnomalyHandler and register it in the registry.
+    /** Action to crash the application due to resource policy violations. */
+    @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CRASH_TREATMENT)
+    public static final int ACTION_TYPE_CRASH = 3;
 
     /**
      * Condition type for monitoring excessive Binder Inter-Process Calls (IPCs), also known as
@@ -410,6 +416,7 @@ public class RuleInternal {
     @IntDef({
         ACTION_TYPE_LOG,
         ACTION_TYPE_COLLECT_PROFILE,
+        ACTION_TYPE_CRASH,
     })
     // LINT.ThenChange(/anomaly-detector/tests/scripts/generate_anomaly_rules.py:supported_actions)
     public @interface AnomalyActionTypeInternal {}
