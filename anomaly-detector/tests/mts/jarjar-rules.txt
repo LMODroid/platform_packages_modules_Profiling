@@ -22,7 +22,25 @@ rule android.os.profiling.anomaly.AnomalyDetectorFrameworkInitializer android.os
 rule android.os.profiling.anomaly.AnomalyDetectorManager android.os.profiling.anomaly.jarjar.AnomalyDetectorManager
 rule android.os.profiling.anomaly.RuleInternal** android.os.profiling.anomaly.jarjar.RuleInternal@1
 rule android.os.profiling.anomaly.Rule android.os.profiling.anomaly.jarjar.Rule
-rule android.os.profiling.anomaly.Rule.Builder android.os.profiling.anomaly.jarjar.Rule.Builder
+rule android.os.profiling.anomaly.Rule$Builder android.os.profiling.anomaly.jarjar.Rule$Builder
+
+rule android.os.profiling.anomaly.AstNode** android.os.profiling.anomaly.jarjar.AstNode@1
+rule android.os.profiling.anomaly.RuleDataSource** android.os.profiling.anomaly.jarjar.RuleDataSource@1
+rule android.os.profiling.anomaly.RuleEnablement** android.os.profiling.anomaly.jarjar.RuleEnablement@1
+
+# AIDL Parcelables and Binder Interfaces
+# These MUST be jarjared to prevent Bootclasspath Shadowing. If these are not renamed, MTS tests
+# running on older devices will attempt to load the old parcelables from the device's bootclasspath
+# (which lack the new flexible fields) instead of the updated classes in the test APK, causing
+# fatal NoSuchFieldErrors when the test tries to construct a flexible rule.
+# WARNING: Because IAnomalyDetectorService is renamed here, MTS tests cannot make actual cross-process
+# Binder calls to the real system_server. They must only interact with a locally instantiated service.
+rule android.os.profiling.anomaly.RuleParcel** android.os.profiling.anomaly.jarjar.RuleParcel@1
+rule android.os.profiling.anomaly.AstNodeParcel** android.os.profiling.anomaly.jarjar.AstNodeParcel@1
+rule android.os.profiling.anomaly.RuleDataSourceParcel** android.os.profiling.anomaly.jarjar.RuleDataSourceParcel@1
+rule android.os.profiling.anomaly.RuleEnablementParcel** android.os.profiling.anomaly.jarjar.RuleEnablementParcel@1
+rule android.os.profiling.anomaly.IAnomalyDetectorService** android.os.profiling.anomaly.jarjar.IAnomalyDetectorService@1
 
 rule android.os.profiling.anomaly.flags.** android.os.profiling.anomaly.mts.flags.@1
+rule android.os.profiling.anomaly.beta.flags.** android.os.profiling.anomaly.mts.beta.flags.@1
 rule com.google.protobuf.** com.android.os.profiling.anomaly.jarjar.protobuf.@0

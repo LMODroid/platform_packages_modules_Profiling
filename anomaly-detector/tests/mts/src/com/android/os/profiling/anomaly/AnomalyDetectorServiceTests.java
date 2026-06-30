@@ -23,9 +23,13 @@ import static org.junit.Assume.assumeTrue;
 
 import android.content.Context;
 import android.os.Bundle;
+import android.os.profiling.anomaly.AstNodeInternal;
+import android.os.profiling.anomaly.AstNodeParcel;
 import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.RuleParcel;
 
 import androidx.test.core.app.ApplicationProvider;
+import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnit4;
 
 import com.android.modules.utils.build.SdkLevel;
@@ -202,6 +206,70 @@ public final class AnomalyDetectorServiceTests {
 
         assertFalse(dumpOutput.isEmpty());
         assertTrue(dumpOutput.contains("android.app.IActivityManager"));
+    }
+
+    @Test
+    public void setRules_maxAstDepthExceeded_throwsIllegalArgumentException() {
+        InstrumentationRegistry.getInstrumentation()
+                .getUiAutomation()
+                .adoptShellPermissionIdentity();
+        try {
+            AstNodeParcel root = new AstNodeParcel();
+            root.nodeType = "ROOT";
+
+            AstNodeParcel current = root;
+            // Create levels of nesting exceeding the max depth
+            for (int i = 0; i < AstNodeInternal.MAX_AST_TREE_DEPTH + 1; i++) {
+                AstNodeParcel child = new AstNodeParcel();
+                child.nodeType = "NESTED_" + i;
+                current.children = Collections.singletonList(child);
+                current = child;
+            }
+
+            RuleParcel ruleParcel = new RuleParcel();
+            ruleParcel.name = "too_deep_rule";
+            ruleParcel.conditionType = RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE;
+            ruleParcel.conditionTree = root;
+            ruleParcel.anomalyActions = new int[] {RuleInternal.ACTION_TYPE_LOG};
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> mService.mBinderService.setRules(Collections.singletonList(ruleParcel)));
+        } finally {
+            InstrumentationRegistry.getInstrumentation()
+                    .getUiAutomation()
+                    .dropShellPermissionIdentity();
+        }
+    }
+
+    @Test
+    public void setRules_flexibleRule_succeeds() {
+        InstrumentationRegistry.getInstrumentation()
+                .getUiAutomation()
+                .adoptShellPermissionIdentity();
+        try {
+            AstNodeParcel root = new AstNodeParcel();
+            root.nodeType = "ROOT";
+
+            RuleParcel ruleParcel = new RuleParcel();
+            ruleParcel.name = "flex_rule";
+            ruleParcel.conditionType = RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE;
+            ruleParcel.conditionTree = root;
+            ruleParcel.anomalyActions = new int[] {RuleInternal.ACTION_TYPE_LOG};
+
+            // Should successfully convert from IPC parcels and store the rule
+            mService.mBinderService.setRules(Collections.singletonList(ruleParcel));
+            assertTrue(mService.mController.getRules().size() == 1);
+            RuleInternal storedRule = mService.mController.getRules().iterator().next();
+            assertTrue(
+                    RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE.equals(
+                            storedRule.getConditionType()));
+            assertTrue("ROOT".equals(storedRule.getConditionTreeInternal().getNodeType()));
+        } finally {
+            InstrumentationRegistry.getInstrumentation()
+                    .getUiAutomation()
+                    .dropShellPermissionIdentity();
+        }
     }
 
     /**
