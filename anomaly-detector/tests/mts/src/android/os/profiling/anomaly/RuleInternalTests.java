@@ -651,4 +651,20 @@ public final class RuleInternalTests {
         assertThat(rule).isNotNull();
         assertThat(rule.getAnomalyActions()).containsExactly(RuleInternal.ACTION_TYPE_CRASH);
     }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_ANOMALY_DETECTOR_KILL_TREATMENT)
+    public void buildRule_withKillAction_buildsSuccessfully() {
+        Bundle conditionBundle = createBinderSpamBundle();
+        RuleInternal rule =
+                new RuleInternal.Builder()
+                        .setName(TEST_NAME)
+                        .setConditionType(RuleInternal.CONDITION_TYPE_BINDER_SPAM)
+                        .setRuleCondition(conditionBundle)
+                        .addAnomalyAction(RuleInternal.ACTION_TYPE_KILL)
+                        .build();
+
+        assertThat(rule).isNotNull();
+        assertThat(rule.getAnomalyActions()).containsExactly(RuleInternal.ACTION_TYPE_KILL);
+    }
 }

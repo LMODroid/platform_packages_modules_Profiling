@@ -64,6 +64,11 @@ public class RuleInternal {
     @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CRASH_TREATMENT)
     public static final int ACTION_TYPE_CRASH = 3;
 
+    // TODO(b/526725674): Implement KillAnomalyHandler and register it in the registry.
+    /** Action to instantly force-kill the application due to critical resource abuse. */
+    @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_KILL_TREATMENT)
+    public static final int ACTION_TYPE_KILL = 4;
+
     /**
      * Condition type for monitoring excessive Binder Inter-Process Calls (IPCs), also known as
      * 'Binder Spam'.
@@ -417,6 +422,7 @@ public class RuleInternal {
         ACTION_TYPE_LOG,
         ACTION_TYPE_COLLECT_PROFILE,
         ACTION_TYPE_CRASH,
+        ACTION_TYPE_KILL,
     })
     // LINT.ThenChange(/anomaly-detector/tests/scripts/generate_anomaly_rules.py:supported_actions)
     public @interface AnomalyActionTypeInternal {}

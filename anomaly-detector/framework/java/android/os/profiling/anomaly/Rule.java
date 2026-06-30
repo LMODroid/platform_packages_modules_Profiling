@@ -67,6 +67,7 @@ public final class Rule extends RuleInternal {
         ACTION_TYPE_LOG,
         ACTION_TYPE_COLLECT_PROFILE,
         ACTION_TYPE_CRASH,
+        ACTION_TYPE_KILL,
     })
     public @interface AnomalyActionType {}
 

@@ -32,3 +32,11 @@ flag {
    description: "Gates the introduction of the Crash Anomaly Treatment in the Profiling APEX"
    bug: "525049108"
 }
+
+flag {
+   name: "anomaly_detector_kill_treatment"
+   namespace: "com_android_profiling"
+   is_exported: true
+   description: "Gates the introduction of the Kill Anomaly Treatment in the Profiling APEX"
+   bug: "525048541"
+}
