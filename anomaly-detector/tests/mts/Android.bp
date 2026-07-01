@@ -33,6 +33,7 @@ android_test {
         "StatsdTestUtils",
         "statsdprotolite",
         "anomaly-detector-aconfig-flags-lib",
+        "anomaly-detector-beta-aconfig-flags-lib",
         "framework-anomaly-detector.impl",
         "framework-profiling.impl",
         "testng",

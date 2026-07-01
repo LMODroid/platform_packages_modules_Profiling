@@ -16,6 +16,8 @@
 
 package android.os.cts;
 
+import static android.os.profiling.anomaly.beta.flags.Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.junit.Assert.assertThrows;
@@ -24,6 +26,7 @@ import static org.junit.Assume.assumeTrue;
 import android.content.Context;
 import android.os.Bundle;
 import android.os.profiling.anomaly.AnomalyDetectorManager;
+import android.os.profiling.anomaly.AstNode;
 import android.os.profiling.anomaly.Rule;
 import android.os.profiling.anomaly.flags.Flags;
 import android.platform.test.annotations.RequiresFlagsEnabled;
@@ -124,6 +127,63 @@ public final class AnomalyDetectorManagerTest {
                             .addAnomalyAction(Rule.ACTION_TYPE_LOG)
                             .build();
             assertThat(rule.getName()).isEmpty();
+
+            // This should not throw an exception.
+            mManager.setAnomalyDetectorRules(Collections.singleton(rule));
+        } finally {
+            InstrumentationRegistry.getInstrumentation()
+                    .getUiAutomation()
+                    .dropShellPermissionIdentity();
+        }
+    }
+
+    @Test
+    @ApiTest(apis = "android.os.profiling.anomaly.AnomalyDetectorManager#setAnomalyDetectorRules")
+    @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void setAnomalyDetectorRules_flexibleRule_doesNotThrow() {
+        InstrumentationRegistry.getInstrumentation()
+                .getUiAutomation()
+                .adoptShellPermissionIdentity();
+        try {
+            AstNode tree = new AstNode.Builder("ROOT").build();
+            Rule rule =
+                    new Rule.Builder()
+                            .setRuleId(12345L)
+                            .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
+                            .setConditionTree(tree)
+                            .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                            .build();
+
+            // This should not throw an exception.
+            mManager.setAnomalyDetectorRules(Collections.singleton(rule));
+        } finally {
+            InstrumentationRegistry.getInstrumentation()
+                    .getUiAutomation()
+                    .dropShellPermissionIdentity();
+        }
+    }
+
+    @Test
+    @ApiTest(apis = "android.os.profiling.anomaly.AnomalyDetectorManager#setAnomalyDetectorRules")
+    @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void setAnomalyDetectorRules_flexibleRuleNested_doesNotThrow() {
+        InstrumentationRegistry.getInstrumentation()
+                .getUiAutomation()
+                .adoptShellPermissionIdentity();
+        try {
+            AstNode tree = new AstNode.Builder("LEAF").build();
+            // Create a nested tree 5 levels deep
+            for (int i = 0; i < 5; i++) {
+                tree = new AstNode.Builder("NODE_" + i).addChild(tree).build();
+            }
+
+            Rule rule =
+                    new Rule.Builder()
+                            .setRuleId(12345L)
+                            .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
+                            .setConditionTree(tree)
+                            .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                            .build();
 
             // This should not throw an exception.
             mManager.setAnomalyDetectorRules(Collections.singleton(rule));

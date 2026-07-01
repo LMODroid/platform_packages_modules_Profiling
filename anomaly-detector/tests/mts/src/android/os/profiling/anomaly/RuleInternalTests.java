@@ -21,17 +21,26 @@ import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
 
 import android.os.Bundle;
+import android.os.profiling.anomaly.beta.flags.Flags;
+import android.platform.test.annotations.RequiresFlagsEnabled;
+import android.platform.test.flag.junit.CheckFlagsRule;
+import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.time.Duration;
 import java.util.List;
 
 /** Tests for {@link RuleInternal}. */
 @RunWith(AndroidJUnit4.class)
 public final class RuleInternalTests {
+
+    @Rule
+    public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
     private static final String TEST_NAME = "test_rule_name";
     private static final long TEST_PROFILING_DURATION_MS = 5000L;
@@ -514,5 +523,148 @@ public final class RuleInternalTests {
                                 .setRuleCondition(conditionBundle)
                                 .addAnomalyAction(RuleInternal.ACTION_TYPE_LOG)
                                 .build());
+    }
+
+    @Test
+    public void buildRule_flexibleRule_buildsSuccessfully() {
+        AstNodeInternal tree =
+                new AstNodeInternal("ROOT", /* children= */ null, /* params= */ null);
+        RuleDataSourceInternal ds =
+                new RuleDataSourceInternal(
+                        "alias", "collector", /* isTrigger= */ false, /* configParams= */ null);
+        RuleEnablementInternal enablement =
+                new RuleEnablementInternal(/* ruleId= */ 1111L, /* ttl= */ Duration.ofMinutes(1));
+
+        RuleInternal rule =
+                new RuleInternal.Builder()
+                        .setName(TEST_NAME)
+                        .setRuleId(12345L)
+                        .setConditionType(RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE)
+                        .setConditionTreeInternal(tree)
+                        .addDataSourceInternal(ds)
+                        .addRuleToEnableInternal(enablement)
+                        .addRuleToDisable(/* ruleToDisable= */ 5555L)
+                        .addAnomalyAction(RuleInternal.ACTION_TYPE_LOG)
+                        .build();
+
+        assertThat(rule).isNotNull();
+        assertThat(rule.getConditionType()).isEqualTo(RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE);
+        assertThat(rule.getConditionTreeInternal().getNodeType()).isEqualTo("ROOT");
+        assertThat(rule.getDataSourcesInternal().size()).isEqualTo(1);
+        assertThat(rule.getDataSourcesInternal().iterator().next().getAlias()).isEqualTo("alias");
+        assertThat(rule.getRulesToEnableInternal().size()).isEqualTo(1);
+        assertThat(rule.getRulesToEnableInternal().iterator().next().getRuleId()).isEqualTo(1111L);
+        assertThat(rule.getRulesToDisable().length).isEqualTo(1);
+        assertThat(rule.getRulesToDisable()[0]).isEqualTo(5555L);
+    }
+
+    @Test
+    public void buildRule_flexibleRuleMissingTree_throwsIllegalStateException() {
+        assertThrows(
+                IllegalStateException.class,
+                () ->
+                        new RuleInternal.Builder()
+                                .setName(TEST_NAME)
+                                .setRuleId(12345L)
+                                .setConditionType(RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE)
+                                .addAnomalyAction(RuleInternal.ACTION_TYPE_LOG)
+                                .build());
+    }
+
+    @Test
+    public void buildRule_overlapRulesToEnableAndDisable_throwsIllegalArgumentException() {
+        AstNodeInternal tree =
+                new AstNodeInternal("ROOT", /* children= */ null, /* params= */ null);
+        RuleEnablementInternal enablement =
+                new RuleEnablementInternal(/* ruleId= */ 9999L, /* ttl= */ Duration.ofMinutes(1));
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new RuleInternal.Builder()
+                                .setName(TEST_NAME)
+                                .setRuleId(12345L)
+                                .setConditionType(RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE)
+                                .setConditionTreeInternal(tree)
+                                .addRuleToEnableInternal(enablement)
+                                .addRuleToDisable(/* ruleToDisable= */ 9999L)
+                                .addAnomalyAction(RuleInternal.ACTION_TYPE_LOG)
+                                .build());
+    }
+
+    @Test
+    public void buildRule_binderSpamWithFlexibleFields_throwsIllegalArgumentException() {
+        AstNodeInternal tree =
+                new AstNodeInternal("ROOT", /* children= */ null, /* params= */ null);
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new RuleInternal.Builder()
+                                .setName(TEST_NAME)
+                                .setConditionType(RuleInternal.CONDITION_TYPE_BINDER_SPAM)
+                                .setRuleCondition(createBinderSpamBundle())
+                                .setConditionTreeInternal(tree)
+                                .addAnomalyAction(RuleInternal.ACTION_TYPE_LOG)
+                                .build());
+    }
+
+    @Test
+    public void buildRule_flexibleRuleWithCollections_buildsSuccessfully() {
+        AstNodeInternal tree =
+                new AstNodeInternal("ROOT", /* children= */ null, /* params= */ null);
+        RuleDataSourceInternal ds1 =
+                new RuleDataSourceInternal(
+                        "alias1", "collector", /* isTrigger= */ false, /* configParams= */ null);
+        RuleEnablementInternal enablement1 =
+                new RuleEnablementInternal(/* ruleId= */ 11111L, /* ttl= */ Duration.ofMinutes(1));
+
+        RuleInternal rule =
+                new RuleInternal.Builder()
+                        .setName(TEST_NAME)
+                        .setRuleId(12345L)
+                        .setConditionType(RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE)
+                        .setConditionTreeInternal(tree)
+                        .addDataSourcesInternal(List.of(ds1))
+                        .addRulesToEnableInternal(List.of(enablement1))
+                        .addRulesToDisable(33333L)
+                        .addAnomalyAction(RuleInternal.ACTION_TYPE_LOG)
+                        .build();
+
+        assertThat(rule).isNotNull();
+        assertThat(rule.getDataSourcesInternal().size()).isEqualTo(1);
+        assertThat(rule.getRulesToEnableInternal().size()).isEqualTo(1);
+        assertThat(rule.getRulesToDisable().length).isEqualTo(1);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_ANOMALY_DETECTOR_CRASH_TREATMENT)
+    public void buildRule_withCrashAction_buildsSuccessfully() {
+        Bundle conditionBundle = createBinderSpamBundle();
+        RuleInternal rule =
+                new RuleInternal.Builder()
+                        .setName(TEST_NAME)
+                        .setConditionType(RuleInternal.CONDITION_TYPE_BINDER_SPAM)
+                        .setRuleCondition(conditionBundle)
+                        .addAnomalyAction(RuleInternal.ACTION_TYPE_CRASH)
+                        .build();
+
+        assertThat(rule).isNotNull();
+        assertThat(rule.getAnomalyActions()).containsExactly(RuleInternal.ACTION_TYPE_CRASH);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_ANOMALY_DETECTOR_KILL_TREATMENT)
+    public void buildRule_withKillAction_buildsSuccessfully() {
+        Bundle conditionBundle = createBinderSpamBundle();
+        RuleInternal rule =
+                new RuleInternal.Builder()
+                        .setName(TEST_NAME)
+                        .setConditionType(RuleInternal.CONDITION_TYPE_BINDER_SPAM)
+                        .setRuleCondition(conditionBundle)
+                        .addAnomalyAction(RuleInternal.ACTION_TYPE_KILL)
+                        .build();
+
+        assertThat(rule).isNotNull();
+        assertThat(rule.getAnomalyActions()).containsExactly(RuleInternal.ACTION_TYPE_KILL);
     }
 }

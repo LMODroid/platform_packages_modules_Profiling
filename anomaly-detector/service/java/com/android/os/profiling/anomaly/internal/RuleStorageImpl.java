@@ -38,6 +38,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
@@ -110,7 +111,7 @@ public final class RuleStorageImpl implements RuleStorage {
             RuleSetProto ruleSetProto = RuleSetProto.parseFrom(bytes);
             return ruleSetProto.getRulesList().stream()
                     .map(this::convertProtoToRule)
-                    .filter(java.util.Objects::nonNull)
+                    .filter(Objects::nonNull)
                     .collect(Collectors.toSet());
         }
     }
@@ -151,6 +152,11 @@ public final class RuleStorageImpl implements RuleStorage {
      */
     @Nullable
     private RuleProto convertRuleToProto(RuleInternal rule) {
+        if (RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE.equals(rule.getConditionType())) {
+            // TODO(b/528358473): Flexible rules are not yet supported by the proto.
+            return null;
+        }
+
         RuleProto.Builder ruleBuilder =
                 RuleProto.newBuilder()
                         .setName(rule.getName())

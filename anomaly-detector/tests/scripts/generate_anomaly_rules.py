@@ -47,6 +47,8 @@ SUPPORTED_OPTIONAL_PARAMS = {
 SUPPORTED_ACTIONS = {
     "ACTION_TYPE_LOG": 1,
     "ACTION_TYPE_COLLECT_PROFILE": 2,
+    "ACTION_TYPE_CRASH": 3,
+    "ACTION_TYPE_KILL": 4,
 }
 # LINT.ThenChange(/anomaly-detector/framework/java/android/os/profiling/anomaly/RuleInternal.java:supported_actions)
 

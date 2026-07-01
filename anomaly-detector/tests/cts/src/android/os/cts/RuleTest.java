@@ -16,12 +16,18 @@
 
 package android.os.cts;
 
+import static android.os.profiling.anomaly.beta.flags.Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.junit.Assert.assertThrows;
 
 import android.os.Bundle;
+import android.os.PersistableBundle;
+import android.os.profiling.anomaly.AstNode;
 import android.os.profiling.anomaly.Rule;
+import android.os.profiling.anomaly.RuleDataSource;
+import android.os.profiling.anomaly.RuleEnablement;
 import android.os.profiling.anomaly.flags.Flags;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
@@ -34,6 +40,7 @@ import com.android.compatibility.common.util.ApiTest;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.time.Duration;
 import java.util.List;
 
 /** Cts tests for {@link Rule}. */
@@ -602,5 +609,196 @@ public final class RuleTest {
                         .build();
 
         assertThat(rule.getName()).isEqualTo(name);
+    }
+
+    @Test
+    @ApiTest(
+            apis = {
+                "android.os.profiling.anomaly.Rule.Builder#setConditionTree",
+                "android.os.profiling.anomaly.Rule.Builder#addDataSource",
+                "android.os.profiling.anomaly.Rule.Builder#setReportConfig",
+                "android.os.profiling.anomaly.Rule.Builder#addRuleToEnable",
+                "android.os.profiling.anomaly.Rule.Builder#addRulesToEnable",
+                "android.os.profiling.anomaly.Rule.Builder#addRuleToDisable",
+                "android.os.profiling.anomaly.Rule.Builder#addRulesToDisable",
+                "android.os.profiling.anomaly.Rule#getConditionTree",
+                "android.os.profiling.anomaly.Rule#getDataSources",
+                "android.os.profiling.anomaly.Rule#getReportConfig",
+                "android.os.profiling.anomaly.Rule#getRulesToEnable",
+                "android.os.profiling.anomaly.Rule#getRulesToDisable"
+            })
+    @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void buildRule_flexibleRule_buildsSuccessfully() {
+        AstNode tree = new AstNode.Builder(/* nodeType= */ "ROOT").build();
+        RuleDataSource ds =
+                new RuleDataSource.Builder(/* alias= */ "alias", /* collectorName= */ "collector")
+                        .build();
+
+        PersistableBundle reportConfig = new PersistableBundle();
+        reportConfig.putString("template", "test");
+
+        RuleEnablement enablement =
+                new RuleEnablement(/* ruleId= */ 1111L, /* ttl= */ Duration.ofMinutes(1));
+
+        Rule rule =
+                new Rule.Builder()
+                        .setName("flex_rule")
+                        .setRuleId(12345L)
+                        .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
+                        .setConditionTree(tree)
+                        .addDataSource(ds)
+                        .setReportConfig(reportConfig)
+                        .addRuleToEnable(enablement)
+                        .addRuleToDisable(/* ruleToDisable= */ 5555L)
+                        .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                        .build();
+
+        assertThat(rule).isNotNull();
+        assertThat(rule.getConditionType()).isEqualTo(Rule.CONDITION_TYPE_FLEXIBLE_RULE);
+        assertThat(rule.getConditionTree().getNodeType()).isEqualTo("ROOT");
+        assertThat(rule.getDataSources().size()).isEqualTo(1);
+        assertThat(rule.getDataSources().iterator().next().getAlias()).isEqualTo("alias");
+        assertThat(rule.getReportConfig().getString("template")).isEqualTo("test");
+        assertThat(rule.getRulesToEnable().size()).isEqualTo(1);
+        assertThat(rule.getRulesToEnable().iterator().next().getRuleId()).isEqualTo(1111L);
+        assertThat(rule.getRulesToEnable().iterator().next().getTtl().toMillis()).isEqualTo(60000L);
+        assertThat(rule.getRulesToDisable().length).isEqualTo(1);
+        assertThat(rule.getRulesToDisable()[0]).isEqualTo(5555L);
+    }
+
+    @Test
+    @ApiTest(apis = {"android.os.profiling.anomaly.Rule.Builder#build"})
+    @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void buildRule_flexibleRuleMissingTree_throwsIllegalStateException() {
+        assertThrows(
+                IllegalStateException.class,
+                () ->
+                        new Rule.Builder()
+                                .setName("flex_rule")
+                                .setRuleId(12345L)
+                                .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
+                                .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                                .build());
+    }
+
+    @Test
+    @ApiTest(apis = {"android.os.profiling.anomaly.Rule.Builder#build"})
+    @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void buildRule_overlapRulesToEnableAndDisable_throwsIllegalArgumentException() {
+        AstNode tree = new AstNode.Builder(/* nodeType= */ "ROOT").build();
+        RuleEnablement enablement =
+                new RuleEnablement(/* ruleId= */ 9999L, /* ttl= */ Duration.ofMinutes(1));
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new Rule.Builder()
+                                .setName("flex_rule")
+                                .setRuleId(12345L)
+                                .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
+                                .setConditionTree(tree)
+                                .addRuleToEnable(enablement)
+                                .addRuleToDisable(/* ruleToDisable= */ 9999L)
+                                .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                                .build());
+    }
+
+    @Test
+    @ApiTest(apis = {"android.os.profiling.anomaly.Rule.Builder#build"})
+    @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void buildRule_binderSpamWithFlexibleFields_throwsIllegalArgumentException() {
+        AstNode tree = new AstNode.Builder(/* nodeType= */ "ROOT").build();
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new Rule.Builder()
+                                .setName("bad_rule")
+                                .setConditionType(Rule.CONDITION_TYPE_BINDER_SPAM)
+                                .setRuleCondition(createBinderSpamBundle())
+                                .setConditionTree(tree)
+                                .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                                .build());
+    }
+
+    @Test
+    @ApiTest(
+            apis = {
+                "android.os.profiling.anomaly.Rule.Builder#addDataSources",
+                "android.os.profiling.anomaly.Rule.Builder#addRulesToEnable",
+                "android.os.profiling.anomaly.Rule.Builder#addRulesToDisable",
+            })
+    @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void buildRule_flexibleRuleWithCollections_buildsSuccessfully() {
+        AstNode tree = new AstNode.Builder(/* nodeType= */ "ROOT").build();
+        RuleDataSource ds1 =
+                new RuleDataSource.Builder(/* alias= */ "alias1", /* collectorName= */ "collector")
+                        .build();
+        RuleDataSource ds2 =
+                new RuleDataSource.Builder(/* alias= */ "alias2", /* collectorName= */ "collector")
+                        .build();
+        RuleEnablement enablement1 =
+                new RuleEnablement(/* ruleId= */ 11111L, /* ttl= */ Duration.ofMinutes(1));
+        RuleEnablement enablement2 =
+                new RuleEnablement(/* ruleId= */ 22222L, /* ttl= */ Duration.ofMinutes(1));
+
+        Rule rule =
+                new Rule.Builder()
+                        .setName("flex_rule")
+                        .setRuleId(12345L)
+                        .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
+                        .setConditionTree(tree)
+                        .addDataSources(List.of(ds1, ds2))
+                        .addRulesToEnable(List.of(enablement1, enablement2))
+                        .addRulesToDisable(33333L, 44444L)
+                        .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                        .build();
+
+        assertThat(rule).isNotNull();
+        assertThat(rule.getDataSources().size()).isEqualTo(2);
+        assertThat(rule.getRulesToEnable().size()).isEqualTo(2);
+        assertThat(rule.getRulesToDisable().length).isEqualTo(2);
+    }
+
+    @Test
+    @ApiTest(apis = {"android.os.profiling.anomaly.Rule#getConditionTree"})
+    @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void getConditionTree_legacyRule_throwsIllegalStateException() {
+        Rule rule =
+                new Rule.Builder()
+                        .setName(TEST_GENERIC_RULE_NAME)
+                        .setConditionType(Rule.CONDITION_TYPE_BINDER_SPAM)
+                        .setRuleCondition(createBinderSpamBundle())
+                        .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                        .build();
+
+        assertThrows(IllegalStateException.class, () -> rule.getConditionTree());
+    }
+
+    @Test
+    @ApiTest(apis = {"android.os.profiling.anomaly.Rule#getConditionTree"})
+    @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void getConditionTree_flexibleRule_returnsAstNode() {
+        AstNode tree = new AstNode.Builder("ROOT").build();
+        Rule rule =
+                new Rule.Builder()
+                        .setRuleId(12345L)
+                        .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
+                        .setConditionTree(tree)
+                        .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                        .build();
+
+        AstNode retrievedTree = rule.getConditionTree();
+        assertThat(retrievedTree).isNotNull();
+        assertThat(retrievedTree.getNodeType()).isEqualTo("ROOT");
+    }
+
+    @Test
+    @ApiTest(apis = {"android.os.profiling.anomaly.Rule.Builder#setConditionTree"})
+    @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void setConditionTree_nullInput_throwsNullPointerException() {
+        Rule.Builder builder = new Rule.Builder();
+        assertThrows(
+                NullPointerException.class,
+                () -> builder.setConditionTree(/* conditionTree= */ null));
     }
 }

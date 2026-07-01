@@ -17,6 +17,11 @@
 package android.os.profiling.anomaly;
 
 import android.os.Bundle;
+import android.os.PersistableBundle;
+
+import android.os.profiling.anomaly.AstNodeParcel;
+import android.os.profiling.anomaly.RuleDataSourceParcel;
+import android.os.profiling.anomaly.RuleEnablementParcel;
 
 /**
  * Parcelable to represent a {@link android.os.profiling.anomaly.Rule} for the anomaly detector.
@@ -29,6 +34,11 @@ parcelable RuleParcel {
     * {@see android.os.profiling.anomaly.Rule#mName}
     */
    String name;
+
+   /**
+    * The unique 64-bit ID of the rule. Mandatory for flexible rules.
+    */
+   long ruleId;
 
    /**
     * The actions to take when the anomaly condition is met.
@@ -47,5 +57,31 @@ parcelable RuleParcel {
     * The contents of this Bundle depend on the {@code conditionType}.
     * {@see android.os.profiling.anomaly.Rule#mRuleCondition}.
     */
-   Bundle ruleCondition;
+   @nullable Bundle ruleCondition;
+
+   /**
+    * The required data sources for flexible rules.
+    */
+   @nullable List<RuleDataSourceParcel> dataSources;
+
+   /**
+    * The AST root node for flexible rules.
+    */
+   @nullable AstNodeParcel conditionTree;
+
+   /**
+    * Configuration for dynamic reporting for flexible rules.
+    */
+   @nullable PersistableBundle reportConfig;
+
+   /**
+    * Rules to enable when this rule triggers.
+    */
+   @nullable List<RuleEnablementParcel> rulesToEnable;
+
+   /**
+    * Rules to disable when this rule triggers.
+    * This array contains the 64-bit unique IDs of the rules to disable.
+    */
+   @nullable long[] rulesToDisable;
 }

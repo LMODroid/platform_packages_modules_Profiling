@@ -6,12 +6,34 @@ package android.os.profiling.anomaly {
     method @RequiresPermission(android.Manifest.permission.CONFIGURE_ANOMALY_DETECTOR) public void setAnomalyDetectorRules(@NonNull java.util.Set<android.os.profiling.anomaly.Rule>);
   }
 
+  @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public final class AstNode {
+    method @NonNull public java.util.List<android.os.profiling.anomaly.AstNode> getChildren();
+    method @NonNull public String getNodeType();
+    method @NonNull public android.os.PersistableBundle getParams();
+  }
+
+  @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public static final class AstNode.Builder {
+    ctor public AstNode.Builder(@NonNull String);
+    method @NonNull public android.os.profiling.anomaly.AstNode.Builder addChild(@NonNull android.os.profiling.anomaly.AstNode);
+    method @NonNull public android.os.profiling.anomaly.AstNode.Builder addChildren(@NonNull java.util.List<android.os.profiling.anomaly.AstNode>);
+    method @NonNull public android.os.profiling.anomaly.AstNode build();
+    method @NonNull public android.os.profiling.anomaly.AstNode.Builder setParams(@NonNull android.os.PersistableBundle);
+  }
+
   @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public final class Rule {
     method @NonNull public java.util.List<Integer> getAnomalyActions();
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.AstNode getConditionTree();
     method @NonNull public String getConditionType();
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public java.util.Set<android.os.profiling.anomaly.RuleDataSource> getDataSources();
     method @NonNull public String getName();
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.PersistableBundle getReportConfig();
     method @NonNull public android.os.Bundle getRuleCondition();
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public long getRuleId();
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public long[] getRulesToDisable();
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public java.util.Set<android.os.profiling.anomaly.RuleEnablement> getRulesToEnable();
     field public static final int ACTION_TYPE_COLLECT_PROFILE = 2; // 0x2
+    field @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_crash_treatment") public static final int ACTION_TYPE_CRASH = 3; // 0x3
+    field @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_kill_treatment") public static final int ACTION_TYPE_KILL = 4; // 0x4
     field public static final int ACTION_TYPE_LOG = 1; // 0x1
     field public static final String BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS = "android.os.profiling.anomaly.Rule.binder_call_interval_millis";
     field public static final String BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT = "android.os.profiling.anomaly.Rule.binder_call_limit";
@@ -19,15 +41,45 @@ package android.os.profiling.anomaly {
     field public static final String BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME = "android.os.profiling.anomaly.Rule.binder_method_name";
     field public static final String BUNDLE_KEY_PROFILING_SESSION_DURATION_MILLIS = "android.os.profiling.anomaly.Rule.profiling_session_duration_millis";
     field public static final String CONDITION_TYPE_BINDER_SPAM = "android.os.profiling.anomaly.Rule.binder_spam";
+    field @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public static final String CONDITION_TYPE_FLEXIBLE_RULE = "android.os.profiling.anomaly.Rule.flexible_rule";
   }
 
   @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public static final class Rule.Builder {
     ctor public Rule.Builder();
     method @NonNull public android.os.profiling.anomaly.Rule.Builder addAnomalyAction(int);
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder addDataSource(@NonNull android.os.profiling.anomaly.RuleDataSource);
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder addDataSources(@NonNull java.util.Collection<android.os.profiling.anomaly.RuleDataSource>);
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder addRuleToDisable(long);
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder addRuleToEnable(@NonNull android.os.profiling.anomaly.RuleEnablement);
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder addRulesToDisable(@NonNull long...);
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder addRulesToEnable(@NonNull java.util.Collection<android.os.profiling.anomaly.RuleEnablement>);
     method @NonNull public android.os.profiling.anomaly.Rule build();
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder setConditionTree(@NonNull android.os.profiling.anomaly.AstNode);
     method @NonNull public android.os.profiling.anomaly.Rule.Builder setConditionType(@NonNull String);
     method @NonNull public android.os.profiling.anomaly.Rule.Builder setName(@NonNull String);
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder setReportConfig(@NonNull android.os.PersistableBundle);
     method @NonNull public android.os.profiling.anomaly.Rule.Builder setRuleCondition(@NonNull android.os.Bundle);
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder setRuleId(long);
+  }
+
+  @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public final class RuleDataSource {
+    method @NonNull public String getAlias();
+    method @NonNull public String getCollectorName();
+    method @NonNull public android.os.PersistableBundle getConfigParams();
+    method public boolean isTrigger();
+  }
+
+  @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public static final class RuleDataSource.Builder {
+    ctor public RuleDataSource.Builder(@NonNull String, @NonNull String);
+    method @NonNull public android.os.profiling.anomaly.RuleDataSource build();
+    method @NonNull public android.os.profiling.anomaly.RuleDataSource.Builder setConfigParams(@NonNull android.os.PersistableBundle);
+    method @NonNull public android.os.profiling.anomaly.RuleDataSource.Builder setTrigger(boolean);
+  }
+
+  @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public final class RuleEnablement {
+    ctor public RuleEnablement(long, @NonNull java.time.Duration);
+    method public long getRuleId();
+    method @NonNull public java.time.Duration getTtl();
   }
 
 }
