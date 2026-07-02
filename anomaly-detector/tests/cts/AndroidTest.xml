@@ -32,4 +32,10 @@
         <option name="package" value="com.android.os.profiling.anomaly.cts" />
         <option name="runner" value="androidx.test.runner.AndroidJUnitRunner" />
     </test>
+
+    <object type="module_controller"
+            class="com.android.tradefed.testtype.suite.module.MainlineTestModuleController">
+        <option name="mainline-module-package-name"
+                value="com.google.android.profiling" />
+    </object>
 </configuration>
