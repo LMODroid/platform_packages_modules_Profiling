@@ -19,6 +19,8 @@
     package="com.android.os.profiling.anomaly.cts"
     android:targetSandboxVersion="2">
 
+    <uses-sdk android:minSdkVersion="37" android:targetSdkVersion="37" />
+
     <application>
         <uses-library android:name="android.test.runner"/>
     </application>

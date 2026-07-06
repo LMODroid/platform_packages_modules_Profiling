@@ -50,6 +50,6 @@ android_test {
         "mts-profiling",
         "mcts-profiling",
     ],
-    min_sdk_version: "36",
+    min_sdk_version: "37",
     sdk_version: "test_current",
 }
