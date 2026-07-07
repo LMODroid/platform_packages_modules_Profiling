@@ -343,19 +343,23 @@ public final class StatsdWrapper {
                     cis.skipField(tag);
                 }
             }
-        } catch (IOException e) {
+        } catch (Throwable e) {
+            // the caller is also catching throwable - better safe.
             sLog.e("Failed to process subscription data", e);
         }
     }
 
     /**
      * Creates a new statsd subscription and cancels the old one if the aggregated atom config
-     * changes.
+     * changes. In case of an error, the system will be in 'off' state - not collecting any atom,
+     * since it may lead to inconsistent rules. Rule updater will get an "IllegalStateException" if
+     * this method returns false - and may choose to re-apply the old rules or operate with a subset
+     * of the new rules.
      *
      * <p>This is only public to allow shell access for test/troubleshooting and will be used at the
      * end of rule update - not intended for use in detectors/collectors or other code.
      */
-    public static void updateSubscription(SubscriptionInfo newConfig) {
+    public static boolean updateSubscription(SubscriptionInfo newConfig) {
         synchronized (sLock) {
             loadNative(); // make sure it is loaded - the flag may have been enabled after.
 
@@ -377,7 +381,7 @@ public final class StatsdWrapper {
                                     + activeSubscription.mSubscriptionId);
                 }
                 notifySubscriptionUpdated(null);
-                return;
+                return true;
             }
 
             byte[] cfgBytes = generateStatsdConfig(newConfig.callbacks.keySet());
@@ -393,6 +397,15 @@ public final class StatsdWrapper {
                             "Removed statsd subscription (previous): subId="
                                     + activeSubscription.mSubscriptionId);
                 }
+                /*
+                 * Note on nativeAddSubscription vs sActiveSubscription assignment race:
+                 * We assign sActiveSubscription after nativeAddSubscription returns the
+                 * subscription ID. If native statsd dispatches initial or cached atoms
+                 * immediately during nativeAddSubscription before sActiveSubscription is
+                 * assigned, those initial callbacks will be dropped by onSubscriptionDataStatic.
+                 * This is acceptable behavior as atom delivery during subscription setup is not
+                 * guaranteed.
+                 */
                 int newSub =
                         sSkipNativeForTesting
                                 ? sTestSubIdGenerator.getAndIncrement()
@@ -401,14 +414,18 @@ public final class StatsdWrapper {
                     newConfig.mSubscriptionId = newSub;
                     sActiveSubscription = newConfig;
                     sLog.i("Active statsd subscription established: subId=" + newSub);
+                    notifySubscriptionUpdated(sActiveSubscription);
+                    return true;
                 } else {
                     // sActiveSubscription remains null - so disabled.
                     sLog.e("Failed to establish native statsd subscription");
+                    notifySubscriptionUpdated(sActiveSubscription);
+                    return false;
                 }
-                notifySubscriptionUpdated(sActiveSubscription);
             } catch (Throwable e) {
                 sLog.e("Failed to add subscription", e);
                 notifySubscriptionUpdated(sActiveSubscription);
+                return false;
             }
         }
     }

@@ -17,6 +17,7 @@
 package com.android.os.profiling.anomaly;
 
 import static android.Manifest.permission.CONFIGURE_ANOMALY_DETECTOR;
+import static android.os.profiling.anomaly.beta.flags.Flags.anomalyDetectorRuleEngine;
 
 import android.annotation.FlaggedApi;
 import android.annotation.Hide;
@@ -52,6 +53,7 @@ import com.android.os.profiling.anomaly.collector.FlexibleData;
 import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SignalCollectorConfig;
 import com.android.os.profiling.anomaly.collector.SignalCollectorData;
+import com.android.os.profiling.anomaly.collector.statsd.StatsdAtomCollector;
 import com.android.os.profiling.anomaly.config.AnomalyDetectorProperties;
 import com.android.os.profiling.anomaly.config.ProfilingConcurrencyConfig;
 import com.android.os.profiling.anomaly.config.ProfilingConcurrencyConfigImpl;
@@ -181,6 +183,10 @@ public final class AnomalyDetectorService extends SystemService {
         }
 
         mSignalCollectorRegistry = new SignalCollectorRegistryImpl();
+        if (anomalyDetectorRuleEngine()) {
+            mSignalCollectorRegistry.registerSignalCollector(
+                    StatsdAtomCollector.COLLECTOR_NAME, new StatsdAtomCollector());
+        }
         RateLimiterClock clock = new SystemClockImpl();
         AnomalyDetectorProperties propertiesProvider = new AnomalyDetectorProperties();
         RateLimiterConfig rateLimiterConfig = new RateLimiterConfigImpl(propertiesProvider);

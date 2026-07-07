@@ -22,6 +22,7 @@ import static android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_COR
 import static com.google.common.truth.Truth.assertThat;
 
 import android.app.UiAutomation;
+import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.platform.test.annotations.RequiresFlagsEnabled;
@@ -30,6 +31,10 @@ import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+
+import com.android.os.profiling.anomaly.collector.FlexibleConfig;
+import com.android.os.profiling.anomaly.collector.statsd.StatsdAtomCollector;
+import com.android.os.profiling.anomaly.collector.statsd.StatsdAtomConfig;
 
 import org.junit.After;
 import org.junit.Before;
@@ -46,13 +51,13 @@ import java.io.InputStreamReader;
  * Integration tests verifying statsd anomaly detection rules and subscription cleanup via shell
  * commands.
  *
- * <p>NOTE: this test is currently NOT running in the automated suite due to jarjar, and will be
- * moved to a separate test suite in a separate change. It is still included because it provides
- * useful example and is used in follow-up CLs - and we don't have yet an integration test suite.
+ * <p>NOTE: this test is not running in the MTS automated suite due to jarjar requirements, and has
+ * been moved to the separate e2e test suite.
  *
  * <p>NOTE: Until {@code FLAG_ANOMALY_DETECTOR_RULE_ENGINE} is enabled by default in the platform,
- * running these tests on a device requires manually enabling the flag and rebooting before
- * execution:
+ * running these tests on a device requires manually enabling the flag and rebooting before manual
+ * execution. We use a teardown command in AndroidTest.xml because USER builds can't set the
+ * read-only flag and would fail.
  *
  * <pre>
  * adb shell su root aflags enable \
@@ -81,6 +86,7 @@ public final class StatsdShellIntegrationTests {
 
     @After
     public void tearDown() {
+        StatsdAtomCollector.resetForTesting();
         // Ensure any leftover shell atoms are cleaned up
         try {
             readFromPfd(mUiAutomation.executeShellCommand("cmd anomaly_detector atoms"));
@@ -124,14 +130,20 @@ public final class StatsdShellIntegrationTests {
                 readFromPfd(mUiAutomation.executeShellCommand("cmd anomaly_detector flush"));
         assertThat(flushResult).isEqualTo("");
 
-        String eventLine;
-        while ((eventLine = reader.readLine()) != null) {
-            if (eventLine.contains("Atom received: ")) {
-                break;
+        boolean atomReceived = false;
+        long deadline = SystemClock.uptimeMillis() + 3000;
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (reader.ready()) {
+                String eventLine = reader.readLine();
+                if (eventLine != null && eventLine.contains("Atom received: ")) {
+                    atomReceived = true;
+                    break;
+                }
+            } else {
+                SystemClock.sleep(100);
             }
         }
-        assertThat(eventLine).contains("Atom received: ");
-
+        assertThat(atomReceived).isTrue();
         reader.close();
     }
 
@@ -157,5 +169,22 @@ public final class StatsdShellIntegrationTests {
                 readFromPfd(
                         mUiAutomation.executeShellCommand("cmd anomaly_detector atoms --stats"));
         assertThat(stats).contains("No active statsd subscription.");
+    }
+
+    @Test
+    public void atoms_withStatsdAtomCollectorSubscription_runsSuccessfully() throws Exception {
+        StatsdWrapper.setSkipNativeForTesting(true);
+        try {
+            StatsdAtomCollector collector = new StatsdAtomCollector();
+            Bundle configParams = new Bundle();
+            configParams.putIntArray(StatsdAtomConfig.KEY_ATOM_IDS, new int[] {10009});
+            collector.subscribe(new FlexibleConfig(configParams), result -> {});
+
+            StatsdWrapper.SubscriptionInfo activeSub = StatsdWrapper.getActiveConfigForTesting();
+            assertThat(activeSub).isNotNull();
+            assertThat(activeSub.callbacks.keySet()).contains(10009);
+        } finally {
+            StatsdWrapper.setSkipNativeForTesting(false);
+        }
     }
 }

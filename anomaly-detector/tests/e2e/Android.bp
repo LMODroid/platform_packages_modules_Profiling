@@ -1,0 +1,73 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+    default_team: "trendy_team_system_performance",
+}
+
+java_defaults {
+    name: "E2eAnomalyDetectorTests_defaults",
+    defaults: ["modules-utils-extended-mockito-rule-defaults"],
+    static_libs: [
+        "androidx.test.rules",
+        "androidx.test.ext.truth",
+        "compatibility-device-util-axt",
+        "ctstestrunner-axt",
+        "cts-wm-util",
+        "framework-configinfrastructure.stubs.module_lib",
+        "service-anomaly-detector-no-jarjar",
+        "StatsdTestUtils",
+        "statsdprotolite",
+        "anomaly-detector-aconfig-flags-lib",
+        "anomaly-detector-beta-aconfig-flags-lib",
+        "framework-anomaly-detector.impl",
+        "framework-profiling.impl",
+        "testng",
+        "services.core",
+        "anomaly-detector-rules-proto-lite",
+        "mockito-target-extended-minus-junit4",
+        "anomaly-statslog",
+    ],
+    jni_libs: [
+        "libanomaly_detector_service_jni_test",
+    ],
+    jni_uses_platform_apis: true,
+    libs: [
+        "android.test.runner.stubs.system",
+        "android.test.base.stubs.system",
+        "android.test.mock.stubs.system",
+        "junit",
+        "framework-statsd.stubs.module_lib",
+    ],
+    compile_multilib: "both",
+    srcs: [
+        "src/**/*.java",
+    ],
+    test_mainline_modules: ["com.google.android.profiling.apex"],
+    min_sdk_version: "36",
+    sdk_version: "module_current",
+}
+
+android_test {
+    name: "E2eAnomalyDetectorTests",
+    defaults: ["E2eAnomalyDetectorTests_defaults"],
+    test_suites: [
+        "general-tests",
+        "device-tests",
+    ],
+    test_config: "AndroidTest.xml",
+}

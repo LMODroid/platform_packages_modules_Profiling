@@ -25,6 +25,8 @@ import android.content.Context;
 import android.os.Bundle;
 import android.os.profiling.anomaly.AstNodeInternal;
 import android.os.profiling.anomaly.AstNodeParcel;
+import android.os.profiling.anomaly.RuleDataSourceInternal;
+import android.os.profiling.anomaly.RuleDataSourceParcel;
 import android.os.profiling.anomaly.RuleInternal;
 import android.os.profiling.anomaly.RuleParcel;
 
@@ -36,6 +38,8 @@ import com.android.modules.utils.build.SdkLevel;
 import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SignalCollectorConfig;
 import com.android.os.profiling.anomaly.collector.SignalCollectorData;
+import com.android.os.profiling.anomaly.collector.statsd.StatsdAtomCollector;
+import com.android.os.profiling.anomaly.collector.statsd.StatsdAtomConfig;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -63,6 +67,10 @@ public final class AnomalyDetectorServiceTests {
 
     @Mock private SignalCollector<TestConfig, TestData> mTestCollector;
     @Mock private SignalCollector<TestConfig, TestData> mAnotherTestCollector;
+
+    private static final String DATA_SOURCE_STATSD = "statsd_source";
+    private static final String RULE_NAME_SERVICE_ATOM = "service_atom_rule";
+    private static final String NODE_TYPE_ROOT = "ROOT";
 
     private Context mContext;
     private AnomalyDetectorService mService;
@@ -265,6 +273,49 @@ public final class AnomalyDetectorServiceTests {
                     RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE.equals(
                             storedRule.getConditionType()));
             assertTrue("ROOT".equals(storedRule.getConditionTreeInternal().getNodeType()));
+        } finally {
+            InstrumentationRegistry.getInstrumentation()
+                    .getUiAutomation()
+                    .dropShellPermissionIdentity();
+        }
+    }
+
+    @Test
+    public void setRules_flexibleRuleWithStatsdDataSource_succeeds() {
+        InstrumentationRegistry.getInstrumentation()
+                .getUiAutomation()
+                .adoptShellPermissionIdentity();
+        try {
+            RuleDataSourceParcel dsParcel = new RuleDataSourceParcel();
+            dsParcel.alias = DATA_SOURCE_STATSD;
+            dsParcel.collectorName = StatsdAtomCollector.COLLECTOR_NAME;
+            dsParcel.isTrigger = true;
+            dsParcel.configParams = StatsdAtomConfig.createPersistableBundle(new int[] {10001});
+
+            AstNodeParcel root = new AstNodeParcel();
+            root.nodeType = NODE_TYPE_ROOT;
+
+            RuleParcel ruleParcel = new RuleParcel();
+            ruleParcel.name = RULE_NAME_SERVICE_ATOM;
+            ruleParcel.conditionType = RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE;
+            ruleParcel.conditionTree = root;
+            ruleParcel.dataSources = Collections.singletonList(dsParcel);
+            ruleParcel.anomalyActions = new int[] {RuleInternal.ACTION_TYPE_LOG};
+
+            mService.mBinderService.setRules(Collections.singletonList(ruleParcel));
+            assertTrue(mService.mController.getRules().size() == 1);
+
+            RuleInternal storedRule = mService.mController.getRules().iterator().next();
+            assertTrue(
+                    RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE.equals(
+                            storedRule.getConditionType()));
+            assertTrue(NODE_TYPE_ROOT.equals(storedRule.getConditionTreeInternal().getNodeType()));
+            assertTrue(storedRule.getDataSourcesInternal().size() == 1);
+            RuleDataSourceInternal storedDs = storedRule.getDataSourcesInternal().iterator().next();
+            assertTrue(StatsdAtomCollector.COLLECTOR_NAME.equals(storedDs.getCollectorName()));
+            assertTrue(
+                    storedDs.getConfigParams().getIntArray(StatsdAtomConfig.KEY_ATOM_IDS)[0]
+                            == 10001);
         } finally {
             InstrumentationRegistry.getInstrumentation()
                     .getUiAutomation()
