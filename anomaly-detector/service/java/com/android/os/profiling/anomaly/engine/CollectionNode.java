@@ -1,0 +1,44 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.android.os.profiling.anomaly.engine;
+
+import android.annotation.Hide;
+import android.annotation.NonNull;
+import android.annotation.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Evaluation node that creates a collection from a list of child nodes. */
+@Hide
+public class CollectionNode extends EvaluationNode {
+    private final List<EvaluationNode> mElements;
+
+    public CollectionNode(@NonNull List<EvaluationNode> elements) {
+        mElements = List.copyOf(elements);
+    }
+
+    @Override
+    @Nullable
+    public Object evaluate(@NonNull EvaluationContext ctx) {
+        List<Object> result = new ArrayList<>(mElements.size());
+        for (EvaluationNode element : mElements) {
+            result.add(element.evaluate(ctx));
+        }
+        return result;
+    }
+}
