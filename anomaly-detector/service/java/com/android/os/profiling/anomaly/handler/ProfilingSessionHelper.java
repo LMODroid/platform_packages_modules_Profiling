@@ -190,8 +190,33 @@ public class ProfilingSessionHelper {
             }
 
             Bundle params = new Bundle();
-            params.putLong(KEY_DURATION_MS, maxSessionDurationMillis);
-            params.putAll(sessionParams);
+            if (sessionParams != null) {
+                params.putAll(sessionParams);
+            }
+            switch (profilingType) {
+                case ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP -> {
+                    // Duration is not supported for Java heap dumps. Ensure it's not present.
+                    params.remove(KEY_DURATION_MS);
+                }
+                case ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
+                        ProfilingManager.PROFILING_TYPE_STACK_SAMPLING,
+                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE -> {
+                    // These types typically use a duration. Only add if not already provided.
+                    if (!params.containsKey(KEY_DURATION_MS)) {
+                        params.putLong(KEY_DURATION_MS, maxSessionDurationMillis);
+                    }
+                }
+                default -> {
+                    // For unknown types, add duration if not already present.
+                    if (!params.containsKey(KEY_DURATION_MS)) {
+                        params.putLong(KEY_DURATION_MS, maxSessionDurationMillis);
+                    }
+                    sLog.w(
+                            "Unknown profiling type: "
+                                    + profilingType
+                                    + ". Assuming duration applies.");
+                }
+            }
             UUID sessionId =
                     mAnomalyProfilingManager.collectAnomalyProfile(
                             uid,
