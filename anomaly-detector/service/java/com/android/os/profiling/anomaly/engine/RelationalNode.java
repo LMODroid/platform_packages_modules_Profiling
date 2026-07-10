@@ -1,0 +1,102 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.android.os.profiling.anomaly.engine;
+
+import android.annotation.Hide;
+import android.annotation.IntDef;
+import android.annotation.NonNull;
+import android.annotation.Nullable;
+
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.util.Objects;
+
+/** Evaluation node for relational operations. */
+@Hide
+public class RelationalNode extends EvaluationNode {
+    @Retention(RetentionPolicy.SOURCE)
+    @IntDef({OP_GT, OP_LT, OP_GTE, OP_LTE, OP_EQ, OP_NEQ})
+    public @interface Op {}
+
+    public static final int OP_GT = 1;
+    public static final int OP_LT = 2;
+    public static final int OP_GTE = 3;
+    public static final int OP_LTE = 4;
+    public static final int OP_EQ = 5;
+    public static final int OP_NEQ = 6;
+
+    private final @Op int mOp;
+    private final EvaluationNode mLeft;
+    private final EvaluationNode mRight;
+
+    public RelationalNode(@Op int op, @NonNull EvaluationNode left, @NonNull EvaluationNode right) {
+        mOp = op;
+        mLeft = Objects.requireNonNull(left);
+        mRight = Objects.requireNonNull(right);
+    }
+
+    @Override
+    @Nullable
+    public Object evaluate(@NonNull EvaluationContext ctx) {
+        Object lVal = mLeft.evaluate(ctx);
+        if (lVal == null) return null;
+        Object rVal = mRight.evaluate(ctx);
+        if (rVal == null) return null;
+
+        if (mOp == OP_EQ) {
+            return CollectionUtils.safeEquals(lVal, rVal);
+        } else if (mOp == OP_NEQ) {
+            return !CollectionUtils.safeEquals(lVal, rVal);
+        }
+
+        if (lVal instanceof Number lNum && rVal instanceof Number rNum) {
+            // Preserve 64-bit precision for integral comparisons to avoid truncation to double
+            if ((lVal instanceof Integer
+                            || lVal instanceof Long
+                            || lVal instanceof Byte
+                            || lVal instanceof Short)
+                    && (rVal instanceof Integer
+                            || rVal instanceof Long
+                            || rVal instanceof Byte
+                            || rVal instanceof Short)) {
+                long l = lNum.longValue();
+                long r = rNum.longValue();
+                return switch (mOp) {
+                    case OP_GT -> l > r;
+                    case OP_LT -> l < r;
+                    case OP_GTE -> l >= r;
+                    case OP_LTE -> l <= r;
+                    case OP_EQ, OP_NEQ -> throw new IllegalStateException("Handled earlier");
+                    default -> throw new IllegalStateException("Unexpected Op: " + mOp);
+                };
+            }
+
+            // Fallback to double comparison for floating point numbers
+            double l = lNum.doubleValue();
+            double r = rNum.doubleValue();
+            return switch (mOp) {
+                case OP_GT -> l > r;
+                case OP_LT -> l < r;
+                case OP_GTE -> l >= r;
+                case OP_LTE -> l <= r;
+                case OP_EQ, OP_NEQ -> throw new IllegalStateException("Handled earlier");
+                default -> throw new IllegalStateException("Unexpected Op: " + mOp);
+            };
+        }
+        return null;
+    }
+}

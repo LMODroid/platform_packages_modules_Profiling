@@ -60,12 +60,26 @@ public class RuleInternal {
     public static final int ACTION_TYPE_COLLECT_PROFILE = 2;
 
     // TODO(b/526727289): Implement CrashAnomalyHandler and register it in the registry.
-    /** Action to crash the application due to resource policy violations. */
+    /**
+     * Action to crash the application due to resource policy violations.
+     *
+     * <p>A crash is exception-induced. The system will trigger an unhandled runtime exception
+     * inside the application process. This allows the application's uncaught exception handler
+     * (if any) to run, enabling crash reporting tools to capture diagnostic information (such as
+     * a stack trace) before the process terminates.
+     */
     @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CRASH_TREATMENT)
     public static final int ACTION_TYPE_CRASH = 3;
 
     // TODO(b/526725674): Implement KillAnomalyHandler and register it in the registry.
-    /** Action to instantly force-kill the application due to critical resource abuse. */
+    /**
+     * Action to instantly force-kill the application due to critical resource abuse.
+     *
+     * <p>A kill is process-level. The system will immediately force-terminate the application
+     * process (e.g. via a SIGKILL signal). Unlike {@link #ACTION_TYPE_CRASH}, this is an abrupt
+     * termination: no uncaught exception handlers will run, and the application cannot perform any
+     * cleanup or log diagnostic information before it is stopped.
+     */
     @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_KILL_TREATMENT)
     public static final int ACTION_TYPE_KILL = 4;
 
