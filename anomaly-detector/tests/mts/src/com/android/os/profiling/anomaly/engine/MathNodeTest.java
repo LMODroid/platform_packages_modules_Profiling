@@ -46,11 +46,6 @@ public class MathNodeTest {
                 }
 
                 @Override
-                public Long getSignalTimestamp(String sourceAlias, Bundle queryParams) {
-                    return null;
-                }
-
-                @Override
                 public SignalCollectorData getTriggerData() {
                     return null;
                 }

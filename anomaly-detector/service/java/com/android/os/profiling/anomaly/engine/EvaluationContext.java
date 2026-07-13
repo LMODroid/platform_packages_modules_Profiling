@@ -55,20 +55,20 @@ public interface EvaluationContext {
     Bundle getSignalPayload(@NonNull String sourceAlias, @Nullable Bundle queryParams);
 
     /**
-     * Gets the timestamp from a signal source.
-     *
-     * @param sourceAlias The alias of the source.
-     * @param queryParams The dynamic query parameters.
-     * @return The timestamp in milliseconds or null if not found.
-     */
-    @Nullable
-    Long getSignalTimestamp(@NonNull String sourceAlias, @Nullable Bundle queryParams);
-
-    /**
      * Gets the trigger data that initiated this evaluation cycle.
      *
      * @return The trigger data or null.
      */
     @Nullable
     SignalCollectorData getTriggerData();
+
+    /**
+     * Gets the trigger timestamp in milliseconds for this evaluation cycle.
+     *
+     * @return The trigger timestamp or null.
+     */
+    @Nullable
+    default Long getTriggerTimestamp() {
+        return null;
+    }
 }

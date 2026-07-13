@@ -16,6 +16,9 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalTimestampNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalValueNode;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import android.os.Bundle;
@@ -68,11 +71,8 @@ public class LeafNodeTest {
                 }
 
                 @Override
-                public Long getSignalTimestamp(String sourceAlias, Bundle queryParams) {
-                    if ("src".equals(sourceAlias)) {
-                        return 12345L;
-                    }
-                    return null;
+                public Long getTriggerTimestamp() {
+                    return 12345L;
                 }
 
                 @Override
@@ -107,34 +107,38 @@ public class LeafNodeTest {
 
     @Test
     public void evaluate_signalValueNode() {
-        SignalValueNode node = new SignalValueNode("src", "field", null);
+        EvaluationNode node = EvaluationNodeFactory.create(signalValueNode("src", "field"));
         assertThat(node.evaluate(mCtx)).isEqualTo(42);
 
-        SignalValueNode node2 = new SignalValueNode("src", "field2", null);
+        EvaluationNode node2 = EvaluationNodeFactory.create(signalValueNode("src", "field2"));
         assertThat(node2.evaluate(mCtx)).isEqualTo("string_value");
     }
 
     @Test
     public void evaluate_signalValueNode_withQueryParams() {
-        SignalValueNode node = new SignalValueNode("src", "field3", Map.of("q", "{test}"));
+        EvaluationNode node =
+                EvaluationNodeFactory.create(
+                        signalValueNode("src", "field3", Map.of("q", "{test}")));
         assertThat(node.evaluate(mCtx)).isEqualTo(100);
     }
 
     @Test
     public void evaluate_signalValueNode_nestedField() {
-        SignalValueNode node = new SignalValueNode("src", "parent.child", null);
+        EvaluationNode node = EvaluationNodeFactory.create(signalValueNode("src", "parent.child"));
         assertThat(node.evaluate(mCtx)).isEqualTo("nested_value");
 
-        SignalValueNode nodeInvalidPath = new SignalValueNode("src", "parent.nonexistent", null);
+        EvaluationNode nodeInvalidPath =
+                EvaluationNodeFactory.create(signalValueNode("src", "parent.nonexistent"));
         assertThat(nodeInvalidPath.evaluate(mCtx)).isNull();
 
-        SignalValueNode nodeNotBundle = new SignalValueNode("src", "field.child", null);
+        EvaluationNode nodeNotBundle =
+                EvaluationNodeFactory.create(signalValueNode("src", "field.child"));
         assertThat(nodeNotBundle.evaluate(mCtx)).isNull();
     }
 
     @Test
     public void evaluate_signalTimestampNode() {
-        SignalTimestampNode node = new SignalTimestampNode("src", null);
+        EvaluationNode node = EvaluationNodeFactory.create(signalTimestampNode());
         assertThat(node.evaluate(mCtx)).isEqualTo(12345L);
     }
 
