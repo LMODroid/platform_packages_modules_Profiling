@@ -2045,7 +2045,7 @@ public final class ProfilingFrameworkTests {
         AnomalyCallback anomalyCallback = new AnomalyCallback();
         anomalyProfilingManager.registerCallback(anomalyCallback);
 
-        // Send anomly request.
+        // Send anomaly request.
         UUID key =
                 anomalyProfilingManager.collectAnomalyProfile(
                         Binder.getCallingUid(),
@@ -2609,7 +2609,7 @@ public final class ProfilingFrameworkTests {
         AppCallback callbackGeneral2 = new AppCallback();
         mProfilingManager.registerForAllProfilingResults(new ImmediateExecutor(), callbackGeneral2);
 
-        // Wait a bit so we can confirm nothing happenend.
+        // Wait a bit so we can confirm nothing happened.
         sleep(ONE_SECOND_MS);
 
         // Confirm that the no files were deleted.

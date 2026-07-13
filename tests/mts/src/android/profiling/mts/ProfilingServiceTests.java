@@ -777,7 +777,7 @@ public final class ProfilingServiceTests {
         // Request cancellation.
         mProfilingService.requestCancel(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
 
-        // Confirm callback was not triggerd with a result because there was no trace to stop.
+        // Confirm callback was not triggered with a result because there was no trace to stop.
         assertFalse(callback.mResultSent);
     }
 
@@ -1407,7 +1407,7 @@ public final class ProfilingServiceTests {
         // We should have consumed all the quota for this hour
         assertEquals(0, injector.mQuota.mHourly);
 
-        // Track and assert quotas for simpliciity to reason about the test.
+        // Track and assert quotas for simplicity to reason about the test.
         // The source of truth will mostly come from checking the actual successful
         // requests which are the ground truth of what the rate limiter influences.
         assertEquals(3, injector.mQuota.mDaily);
