@@ -1948,16 +1948,26 @@ public class ProfilingService extends IProfilingService.Stub {
         SparseArray<ProfilingTriggerData> triggers =
                 mAppTriggers.get(packageName, Binder.getCallingUid());
 
+        if (triggers == null) {
+            return;
+        }
+
+        boolean removed = false;
         for (int i = 0; i < triggerTypesToRemove.length; i++) {
             int index = triggers.indexOfKey(triggerTypesToRemove[i]);
             if (index >= 0) {
                 triggers.removeAt(index);
+                removed = true;
             }
         }
 
         if (triggers.size() == 0) {
             // Nothing left, remove.
             mAppTriggers.remove(packageName, Binder.getCallingUid());
+        }
+
+        if (removed) {
+            maybePersistToDisk();
         }
     }
 
@@ -1967,7 +1977,9 @@ public class ProfilingService extends IProfilingService.Stub {
     public void clearProfilingTriggers(String packageName) {
         enforceCallerMatchesPackageName(packageName);
 
-        mAppTriggers.remove(packageName, Binder.getCallingUid());
+        if (mAppTriggers.remove(packageName, Binder.getCallingUid())) {
+            maybePersistToDisk();
+        }
     }
 
     /**
