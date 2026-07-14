@@ -637,7 +637,7 @@ public final class RuleInternalTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ANOMALY_DETECTOR_CRASH_TREATMENT)
+    @RequiresFlagsEnabled(Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
     public void buildRule_withCrashAction_buildsSuccessfully() {
         Bundle conditionBundle = createBinderSpamBundle();
         RuleInternal rule =
@@ -653,7 +653,7 @@ public final class RuleInternalTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ANOMALY_DETECTOR_KILL_TREATMENT)
+    @RequiresFlagsEnabled(Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
     public void buildRule_withKillAction_buildsSuccessfully() {
         Bundle conditionBundle = createBinderSpamBundle();
         RuleInternal rule =
