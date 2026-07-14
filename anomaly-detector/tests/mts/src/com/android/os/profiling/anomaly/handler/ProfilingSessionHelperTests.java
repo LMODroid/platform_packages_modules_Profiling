@@ -16,7 +16,10 @@
 
 package com.android.os.profiling.anomaly.handler;
 
+import static android.os.ProfilingManager.KEY_DURATION_MS;
 import static android.os.ProfilingManager.KEY_SAMPLE_BINDER_ONLY;
+import static android.os.ProfilingManager.KEY_SIZE_KB;
+import static android.os.ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP;
 import static android.os.ProfilingManager.PROFILING_TYPE_STACK_SAMPLING;
 import static android.os.ProfilingTrigger.TRIGGER_TYPE_ANOMALY;
 
@@ -26,6 +29,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -147,7 +151,7 @@ public class ProfilingSessionHelperTests {
                         eq(PACKAGE_NAME),
                         eq(PROFILING_TYPE_STACK_SAMPLING),
                         eq(TRIGGER_TYPE_ANOMALY),
-                        eq(null),
+                        isNull(),
                         bundleArgumentCaptor.capture());
         Bundle capturedBundle = bundleArgumentCaptor.getValue();
         assertThat(capturedBundle.getBoolean(KEY_SAMPLE_BINDER_ONLY)).isTrue();
@@ -194,7 +198,7 @@ public class ProfilingSessionHelperTests {
                         eq(PACKAGE_NAME),
                         eq(PROFILING_TYPE_STACK_SAMPLING),
                         eq(TRIGGER_TYPE_ANOMALY),
-                        eq(null),
+                        isNull(),
                         bundleArgumentCaptor.capture());
         assertThat(mProfilingSessionHelper.mUidSessionInfoSparseArray.get(UID)).isNotNull();
         assertThat(mProfilingSessionHelper.mUidSessionInfoSparseArray.get(UID).shouldAccept())
@@ -269,7 +273,7 @@ public class ProfilingSessionHelperTests {
                         eq(PACKAGE_NAME),
                         eq(PROFILING_TYPE_STACK_SAMPLING),
                         eq(TRIGGER_TYPE_ANOMALY),
-                        eq(null),
+                        isNull(),
                         bundleArgumentCaptor.capture());
         assertThat(mProfilingSessionHelper.mUidSessionInfoSparseArray.get(UID)).isNotNull();
         assertThat(mProfilingSessionHelper.mUidSessionInfoSparseArray.get(UID).shouldAccept())
@@ -663,5 +667,129 @@ public class ProfilingSessionHelperTests {
         ProfilingSessionHelper.SessionInfo updatedSessionInfo =
                 mProfilingSessionHelper.mUidSessionInfoSparseArray.get(UID);
         assertThat(updatedSessionInfo.shouldAccept()).isTrue();
+    }
+
+    @Test
+    public void requestProfiling_withJavaHeapDump_doesNotIncludeDurationMs() {
+        Bundle sessionParams = new Bundle();
+        sessionParams.putInt(KEY_SIZE_KB, 1024);
+        ArgumentCaptor<Bundle> bundleArgumentCaptor = ArgumentCaptor.forClass(Bundle.class);
+
+        mProfilingSessionHelper.requestProfiling(
+                UID,
+                PACKAGE_NAME,
+                MAX_SESSION_DURATION_MS,
+                sessionParams,
+                PROFILING_TYPE_JAVA_HEAP_DUMP,
+                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                mMockProfilingRateLimiter,
+                /* signature= */ null,
+                mMockProfilingConcurrencyConfig,
+                mAnomalyDetails,
+                ANOMALY_DURATION_MS);
+
+        verify(mAnomalyProfilingManager)
+                .collectAnomalyProfile(
+                        eq(UID),
+                        eq(PACKAGE_NAME),
+                        eq(PROFILING_TYPE_JAVA_HEAP_DUMP),
+                        eq(TRIGGER_TYPE_ANOMALY),
+                        isNull(),
+                        bundleArgumentCaptor.capture());
+        Bundle capturedBundle = bundleArgumentCaptor.getValue();
+        assertThat(capturedBundle.containsKey(KEY_DURATION_MS)).isFalse();
+        assertThat(capturedBundle.getInt(KEY_SIZE_KB)).isEqualTo(1024);
+    }
+
+    @Test
+    public void requestProfiling_withJavaHeapDumpAndDurationInSessionParams_removesDurationMs() {
+        Bundle sessionParams = new Bundle();
+        sessionParams.putLong(KEY_DURATION_MS, 5000L);
+        sessionParams.putInt(KEY_SIZE_KB, 2048);
+        ArgumentCaptor<Bundle> bundleArgumentCaptor = ArgumentCaptor.forClass(Bundle.class);
+
+        mProfilingSessionHelper.requestProfiling(
+                UID,
+                PACKAGE_NAME,
+                MAX_SESSION_DURATION_MS,
+                sessionParams,
+                PROFILING_TYPE_JAVA_HEAP_DUMP,
+                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                mMockProfilingRateLimiter,
+                /* signature= */ null,
+                mMockProfilingConcurrencyConfig,
+                mAnomalyDetails,
+                ANOMALY_DURATION_MS);
+
+        verify(mAnomalyProfilingManager)
+                .collectAnomalyProfile(
+                        eq(UID),
+                        eq(PACKAGE_NAME),
+                        eq(PROFILING_TYPE_JAVA_HEAP_DUMP),
+                        eq(TRIGGER_TYPE_ANOMALY),
+                        isNull(),
+                        bundleArgumentCaptor.capture());
+        Bundle capturedBundle = bundleArgumentCaptor.getValue();
+        assertThat(capturedBundle.containsKey(KEY_DURATION_MS)).isFalse();
+        assertThat(capturedBundle.getInt(KEY_SIZE_KB)).isEqualTo(2048);
+    }
+
+    @Test
+    public void requestProfiling_nullSessionParams_handlesNullCorrectly() {
+        ArgumentCaptor<Bundle> bundleArgumentCaptor = ArgumentCaptor.forClass(Bundle.class);
+
+        mProfilingSessionHelper.requestProfiling(
+                UID,
+                PACKAGE_NAME,
+                MAX_SESSION_DURATION_MS,
+                /* sessionParams= */ null,
+                PROFILING_TYPE_JAVA_HEAP_DUMP,
+                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                mMockProfilingRateLimiter,
+                /* signature= */ null,
+                mMockProfilingConcurrencyConfig,
+                mAnomalyDetails,
+                ANOMALY_DURATION_MS);
+
+        verify(mAnomalyProfilingManager)
+                .collectAnomalyProfile(
+                        eq(UID),
+                        eq(PACKAGE_NAME),
+                        eq(PROFILING_TYPE_JAVA_HEAP_DUMP),
+                        eq(TRIGGER_TYPE_ANOMALY),
+                        isNull(),
+                        bundleArgumentCaptor.capture());
+        assertThat(bundleArgumentCaptor.getValue().containsKey(KEY_DURATION_MS)).isFalse();
+    }
+
+    @Test
+    public void requestProfiling_nonHeapDump_allowsSessionParamsToOverrideDurationMs() {
+        Bundle sessionParams = new Bundle();
+        sessionParams.putLong(KEY_DURATION_MS, 30000L);
+        ArgumentCaptor<Bundle> bundleArgumentCaptor = ArgumentCaptor.forClass(Bundle.class);
+
+        mProfilingSessionHelper.requestProfiling(
+                UID,
+                PACKAGE_NAME,
+                MAX_SESSION_DURATION_MS,
+                sessionParams,
+                PROFILING_TYPE_STACK_SAMPLING,
+                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                mMockProfilingRateLimiter,
+                /* signature= */ null,
+                mMockProfilingConcurrencyConfig,
+                mAnomalyDetails,
+                ANOMALY_DURATION_MS);
+
+        verify(mAnomalyProfilingManager)
+                .collectAnomalyProfile(
+                        eq(UID),
+                        eq(PACKAGE_NAME),
+                        eq(PROFILING_TYPE_STACK_SAMPLING),
+                        eq(TRIGGER_TYPE_ANOMALY),
+                        isNull(),
+                        bundleArgumentCaptor.capture());
+        Bundle capturedBundle = bundleArgumentCaptor.getValue();
+        assertThat(capturedBundle.getLong(KEY_DURATION_MS)).isEqualTo(30000L);
     }
 }
