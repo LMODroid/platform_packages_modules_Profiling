@@ -44,14 +44,24 @@ public class ProcessMap<E> {
         uids.put(uid, value);
     }
 
-    public void remove(String name, int uid) {
+    /**
+     * Remove the entry for the given name and uid.
+     *
+     * @return true if an entry was removed, false otherwise.
+     */
+    public boolean remove(String name, int uid) {
         SparseArray<E> uids = mMap.get(name);
         if (uids != null) {
-            uids.remove(uid);
-            if (uids.size() == 0) {
-                mMap.remove(name);
+            int indexOfUid = uids.indexOfKey(uid);
+            if (indexOfUid >= 0) {
+                uids.removeAt(indexOfUid);
+                if (uids.size() == 0) {
+                    mMap.remove(name);
+                }
+                return true;
             }
         }
+        return false;
     }
 
     public ArrayMap<String, SparseArray<E>> getMap() {
