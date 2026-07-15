@@ -19,8 +19,8 @@ package {
     default_team: "trendy_team_system_performance",
 }
 
-android_test {
-    name: "MtsAnomalyDetectorTests",
+java_defaults {
+    name: "MtsAnomalyDetectorTests_defaults",
     defaults: ["modules-utils-extended-mockito-rule-defaults"],
     static_libs: [
         "androidx.test.rules",
@@ -42,6 +42,10 @@ android_test {
         "mockito-target-extended-minus-junit4",
         "anomaly-statslog",
     ],
+    jni_libs: [
+        "libanomaly_detector_service_jni_test",
+    ],
+    jni_uses_platform_apis: true,
     libs: [
         "android.test.runner.stubs.system",
         "android.test.base.stubs.system",
@@ -53,14 +57,19 @@ android_test {
     srcs: [
         "src/**/*.java",
     ],
-    jarjar_rules: "jarjar-rules.txt",
     test_mainline_modules: ["com.google.android.profiling.apex"],
+    min_sdk_version: "36",
+    sdk_version: "module_current",
+}
+
+android_test {
+    name: "MtsAnomalyDetectorTests",
+    defaults: ["MtsAnomalyDetectorTests_defaults"],
+    jarjar_rules: "jarjar-rules.txt",
     test_suites: [
         "mts",
         "general-tests",
         "mts-profiling",
     ],
     test_config: "AndroidTest.xml",
-    min_sdk_version: "36",
-    sdk_version: "module_current",
 }
