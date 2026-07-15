@@ -26,7 +26,6 @@ import android.annotation.Nullable;
 import android.annotation.StringDef;
 import android.os.Bundle;
 import android.os.PersistableBundle;
-import android.os.profiling.anomaly.beta.flags.Flags;
 import android.util.ArraySet;
 
 import java.lang.annotation.ElementType;
@@ -68,7 +67,7 @@ public class RuleInternal {
      * (if any) to run, enabling crash reporting tools to capture diagnostic information (such as
      * a stack trace) before the process terminates.
      */
-    @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CRASH_TREATMENT)
+    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
     public static final int ACTION_TYPE_CRASH = 3;
 
     // TODO(b/526725674): Implement KillAnomalyHandler and register it in the registry.
@@ -80,7 +79,7 @@ public class RuleInternal {
      * termination: no uncaught exception handlers will run, and the application cannot perform any
      * cleanup or log diagnostic information before it is stopped.
      */
-    @FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_KILL_TREATMENT)
+    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
     public static final int ACTION_TYPE_KILL = 4;
 
     /**
