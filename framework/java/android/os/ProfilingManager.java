@@ -1158,6 +1158,17 @@ public final class ProfilingManager {
         return mContext.getFilesDir().getPath();
     }
 
+    /**
+     * Check whether the profiling type is valid.
+     */
+    @Hide
+    public static boolean isValidProfilingType(int type) {
+        return type == PROFILING_TYPE_JAVA_HEAP_DUMP
+                || type == PROFILING_TYPE_HEAP_PROFILE
+                || type == PROFILING_TYPE_STACK_SAMPLING
+                || type == PROFILING_TYPE_SYSTEM_TRACE;
+    }
+
     /** Return a string representation of the given profiling type. */
     @Hide
     @NonNull
