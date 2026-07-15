@@ -37,6 +37,7 @@ android_test {
         "mockito-target-extended-minus-junit4",
     ],
     libs: [
+        "framework-annotations-lib",
         "android.test.runner.stubs.system",
         "android.test.base.stubs.system",
         "android.test.mock.stubs.system",

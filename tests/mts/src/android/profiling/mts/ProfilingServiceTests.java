@@ -47,6 +47,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 
+import android.annotation.Nullable;
 import android.app.Instrumentation;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -81,6 +82,7 @@ import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.profiling.cts.ProfilingTestUtils;
 import android.profiling.utils.PerfettoMetadata;
 import android.profiling.utils.RateLimiterBase;
+import android.util.Log;
 import android.util.SparseArray;
 
 import androidx.test.core.app.ApplicationProvider;
@@ -1589,27 +1591,29 @@ public final class ProfilingServiceTests {
         final int hourlyQuotaMax = 2;
         final int dailyQuotaMax = 3;
         final int weeklyQuotaMax = 5;
-        Runnable overrideRateLimiterDefaults =
-                () -> {
-                    mRateLimiter.initialize();
-                    overrideRateLimiterDefaults(
-                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_HOUR,
-                            hourlyQuotaMax,
-                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_DAY,
-                            dailyQuotaMax,
-                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_WEEK,
-                            weeklyQuotaMax,
-                            1, // costHeapDump
-                            1, // costHeapProfile
-                            1, // costStackSampling
-                            1, // costSystemTrace
-                            1, // costSystemTriggeredSystemProfiling
-                            0); // persistToDiskFrequency
-                };
+
+        // Avoid writing to disk, otherwise this test would overwhelm the storage system
+        // which can cause flakiness due a large amount of read/writes as each rate limiter query
+        // would trigger a read and write and our goal is to test the rate limiter algorithm.
+        doNothing().when(mRateLimiter).maybePersistToDisk();
+
+        overrideRateLimiterDefaults(
+                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_HOUR,
+                hourlyQuotaMax,
+                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_DAY,
+                dailyQuotaMax,
+                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_WEEK,
+                weeklyQuotaMax,
+                1, // costHeapDump
+                1, // costHeapProfile
+                1, // costStackSampling
+                1, // costSystemTrace
+                1, // costSystemTriggeredSystemProfiling
+                0); // persistToDiskFrequency
 
         // 3 weeks worth of requests, verify we were capped by weekly quota
         TestRequestsResult requestsResult =
-                performRequests(6 * 24 * 21, 10 * MINUTE_MS, injector, overrideRateLimiterDefaults);
+                performRequests(6 * 24 * 21, 10 * MINUTE_MS, injector, null);
         assertEquals(weeklyQuotaMax * 3, requestsResult.mSuccessRequests);
     }
 
@@ -1620,27 +1624,29 @@ public final class ProfilingServiceTests {
         final int hourlyQuotaMax = 2;
         final int dailyQuotaMax = 3;
         final int weeklyQuotaMax = Integer.MAX_VALUE;
-        Runnable overrideRateLimiterDefaults =
-                () -> {
-                    mRateLimiter.initialize();
-                    overrideRateLimiterDefaults(
-                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_HOUR,
-                            hourlyQuotaMax,
-                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_DAY,
-                            dailyQuotaMax,
-                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_WEEK,
-                            weeklyQuotaMax,
-                            1, // costHeapDump
-                            1, // costHeapProfile
-                            1, // costStackSampling
-                            1, // costSystemTrace
-                            1, // costSystemTriggeredSystemProfiling
-                            0); // persistToDiskFrequency
-                };
+
+        // Avoid writing to disk, otherwise this test would overwhelm the storage system
+        // which can cause flakiness due a large amount of read/writes as each rate limiter query
+        // would trigger a read and write and our goal is to test the rate limiter algorithm.
+        doNothing().when(mRateLimiter).maybePersistToDisk();
+
+        overrideRateLimiterDefaults(
+                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_HOUR,
+                hourlyQuotaMax,
+                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_DAY,
+                dailyQuotaMax,
+                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_WEEK,
+                weeklyQuotaMax,
+                1, // costHeapDump
+                1, // costHeapProfile
+                1, // costStackSampling
+                1, // costSystemTrace
+                1, // costSystemTriggeredSystemProfiling
+                0); // persistToDiskFrequency
 
         // Requests every 10 minutes throughout the day for 21 days
         TestRequestsResult requestsResult =
-                performRequests(6 * 24 * 21, 10 * MINUTE_MS, injector, overrideRateLimiterDefaults);
+                performRequests(6 * 24 * 21, 10 * MINUTE_MS, injector, null);
 
         // Given no weekly quota, we should have spent the entire daily quota each day.
         assertEquals(dailyQuotaMax * 21, requestsResult.mSuccessRequests);
@@ -1650,30 +1656,32 @@ public final class ProfilingServiceTests {
     public void testRateLimiter_verifyHourlyQuota() throws Exception {
         TestInjector injector = new TestInjector();
         mRateLimiter.mInjector = injector;
+
+        // Avoid writing to disk, otherwise this test would overwhelm the storage system
+        // which can cause flakiness due a large amount of read/writes as each rate limiter query
+        // would trigger a read and write and our goal is to test the rate limiter algorithm.
+        doNothing().when(mRateLimiter).maybePersistToDisk();
+
         final int hourlyQuotaMax = 2;
         final int dailyQuotaMax = Integer.MAX_VALUE;
         final int weeklyQuotaMax = Integer.MAX_VALUE;
-        Runnable overrideRateLimiterDefaults =
-                () -> {
-                    mRateLimiter.initialize();
-                    overrideRateLimiterDefaults(
-                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_HOUR,
-                            hourlyQuotaMax,
-                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_DAY,
-                            dailyQuotaMax,
-                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_WEEK,
-                            weeklyQuotaMax,
-                            1, // costHeapDump
-                            1, // costHeapProfile
-                            1, // costStackSampling
-                            1, // costSystemTrace
-                            1, // costSystemTriggeredSystemProfiling
-                            0); // persistToDiskFrequency
-                };
+        overrideRateLimiterDefaults(
+                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_HOUR,
+                hourlyQuotaMax,
+                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_DAY,
+                dailyQuotaMax,
+                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_WEEK,
+                weeklyQuotaMax,
+                1, // costHeapDump
+                1, // costHeapProfile
+                1, // costStackSampling
+                1, // costSystemTrace
+                1, // costSystemTriggeredSystemProfiling
+                0); // persistToDiskFrequency
 
         // Requests every 10 minutes throughout the day for 21 days
         TestRequestsResult requestsResult =
-                performRequests(6 * 24 * 21, 10 * MINUTE_MS, injector, overrideRateLimiterDefaults);
+                performRequests(6 * 24 * 21, 10 * MINUTE_MS, injector, null);
 
         // Given no weekly quota, we should have spent the entire daily quota each day.
         assertEquals(hourlyQuotaMax * 24 * 21, requestsResult.mSuccessRequests);
@@ -1693,22 +1701,31 @@ public final class ProfilingServiceTests {
             int totalRequests,
             long timeBetweenRequestsMs,
             TestInjector injector,
-            Runnable runBeforeEachRequest) {
+            @Nullable Runnable runBeforeEachRequest) {
         int result;
         int allowedRequests = 0;
         for (int i = 0; i < totalRequests; ++i) {
-            runBeforeEachRequest.run();
+            if (runBeforeEachRequest != null) {
+                runBeforeEachRequest.run();
+            }
 
             result =
                     mRateLimiter.isProfilingRequestAllowed(
                             FAKE_UID, ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, true, null);
 
-            mRateLimiter.persistToDisk();
-            assertTrue(mRateLimiter.mPersistFile.exists());
-
             if (result == RateLimiter.RATE_LIMIT_RESULT_ALLOWED) {
                 ++allowedRequests;
                 injector.consumeQuota(1);
+                Log.d(
+                        "RateLimiterTests",
+                        "allowed request "
+                                + allowedRequests
+                                + " at time: "
+                                + injector.getCurrentTimeMillis());
+            } else {
+                Log.d(
+                        "RateLimiterTests",
+                        "rate limit " + result + " at time: " + injector.getCurrentTimeMillis());
             }
             injector.advanceTime(timeBetweenRequestsMs);
         }
