@@ -1588,10 +1588,7 @@ public class ProfilingService extends IProfilingService.Stub {
             int uid,
             long profilingRequestTimeMs) {
 
-        if (profilingType != ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP
-                && profilingType != ProfilingManager.PROFILING_TYPE_HEAP_PROFILE
-                && profilingType != ProfilingManager.PROFILING_TYPE_STACK_SAMPLING
-                && profilingType != ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE) {
+        if (!ProfilingManager.isValidProfilingType(profilingType)) {
             if (debugLogsEnabled()) {
                 Log.d(TAG, "Invalid request profiling type: " + profilingType);
             }
