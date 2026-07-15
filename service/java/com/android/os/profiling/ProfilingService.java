@@ -230,7 +230,7 @@ public class ProfilingService extends IProfilingService.Stub {
     // Determines the amount of time between writing queue and app triggers to storage. This
     // value should be small enough to reduce the risk of data loss but higher than 0 to batch
     // redundant disk writes in a short period of time.
-    private static final int PERSIST_TO_DISK_DEFAULT_FREQUENCY_MS = 10 * 1000;
+    private static final int PERSIST_TO_DISK_DEFAULT_FREQUENCY_MS = 5 * 60 * 1000;
 
     // Targeting a period of around 24 hours, so set max and min to 24 +/- 6 hours, respectively.
     private static final int DEFAULT_SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS = 18 * 60 * 60;
@@ -324,6 +324,32 @@ public class ProfilingService extends IProfilingService.Stub {
     private long mLastPersistedTimestampMs = 0L;
 
     private Runnable mPersistRunnable = null;
+
+    private final BroadcastReceiver mIntentReceiver =
+            new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    String action = intent.getAction();
+                    if (Intent.ACTION_PACKAGE_FULLY_REMOVED.equals(action)) {
+                        handleAppRemoved(intent);
+                    } else if (Intent.ACTION_SHUTDOWN.equals(action)) {
+                        if (debugLogsEnabled()) {
+                            Log.d(TAG, "Received shutdown broadcast, persisting data.");
+                        }
+                        // Persist immediately on shutdown to avoid data loss.
+                        synchronized (mLock) {
+                            persistQueueToDisk();
+                            persistAppTriggersToDisk();
+                        }
+                        if (mRateLimiter != null) {
+                            mRateLimiter.persistToDisk();
+                        }
+                        if (mMemoryAnomalyRateLimiter != null) {
+                            mMemoryAnomalyRateLimiter.persistToDisk();
+                        }
+                    }
+                }
+            };
 
     /** The path to the directory which includes all persisted results from this class. */
     @VisibleForTesting public File mPersistStoreDir = null;
@@ -745,7 +771,7 @@ public class ProfilingService extends IProfilingService.Stub {
         loadQueueFromPersistedData();
         loadAppTriggersFromPersistedData();
 
-        registerForAppRemovedBroadcasts();
+        registerIntentReceivers();
     }
 
     /** Return the context of the service. */
@@ -964,76 +990,92 @@ public class ProfilingService extends IProfilingService.Stub {
         mAppTriggersLoaded = true;
     }
 
-    /**
-     * Register for package removed broadcasts to remove any results and registered triggers for the
-     * removed package.
-     */
-    private void registerForAppRemovedBroadcasts() {
-        BroadcastReceiver packageReceiver =
-                new BroadcastReceiver() {
-                    @Override
-                    public void onReceive(Context context, Intent intent) {
-                        int uid = intent.getIntExtra(Intent.EXTRA_UID, -1);
-                        String packageName =
-                                intent.getData() != null
-                                        ? intent.getData().getSchemeSpecificPart()
-                                        : null;
-
-                        // We can remove triggers in 2 ways: by package name (the fast way), or by
-                        // uid (the slow way). Track whether we removed triggers so we only do it
-                        // once.
-                        boolean removedTriggers = false;
-
-                        if (packageName != null) {
-                            mAppTriggers.getMap().remove(packageName);
-                            removedTriggers = true;
-                        }
-
-                        if (uid != -1) {
-                            synchronized (mLock) {
-                                List<TracingSession> sessions = mQueuedTracingResults.get(uid);
-                                if (sessions != null) {
-                                    for (int i = 0; i < sessions.size(); i++) {
-                                        deleteProfilingFiles(sessions.get(i), true, true);
-                                    }
-                                    mQueuedTracingResults.remove(uid);
-                                }
-                            }
-
-                            if (!removedTriggers) {
-                                // This should not happen: we should always have a package name from
-                                // the intent, but just in case.
-                                ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>>
-                                        packageTriggersMap = mAppTriggers.getMap();
-
-                                // Iterate backwards so we can remove as we go.
-                                for (int i = packageTriggersMap.size() - 1; i >= 0; i--) {
-                                    SparseArray<SparseArray<ProfilingTriggerData>> uidTriggersMap =
-                                            packageTriggersMap.valueAt(i);
-                                    if (uidTriggersMap != null) {
-                                        uidTriggersMap.remove(uid);
-                                        if (uidTriggersMap.size() == 0) {
-                                            packageTriggersMap.removeAt(i);
-                                        }
-                                    }
-                                }
-                            }
-
-                            persistQueueToDisk();
-                            persistAppTriggersToDisk();
-                        } else {
-                            // This should never happen: uid should always be provided by the
-                            // intent.
-                            Log.e(
-                                    TAG,
-                                    "Invalid or no uid received in ACTION_PACKAGE_FULLY_REMOVED");
-                        }
-                    }
-                };
-
+    /** Register intent receivers for package changes and system shutdown. */
+    private void registerIntentReceivers() {
         IntentFilter packageFilter = new IntentFilter(Intent.ACTION_PACKAGE_FULLY_REMOVED);
         packageFilter.addDataScheme("package");
-        mContext.registerReceiver(packageReceiver, packageFilter, null, getHandler());
+        mContext.registerReceiver(mIntentReceiver, packageFilter, null, getHandler());
+
+        IntentFilter shutdownFilter = new IntentFilter(Intent.ACTION_SHUTDOWN);
+        mContext.registerReceiver(mIntentReceiver, shutdownFilter, null, getHandler());
+    }
+
+    /** Shutdown the service helper thread and receivers. Only for testing. */
+    @VisibleForTesting
+    public void shutdown() {
+        unregisterIntentReceivers();
+        mHandlerThread.quitSafely();
+    }
+
+    /** Unregister intent receivers. Only for testing. */
+    @VisibleForTesting
+    public void unregisterIntentReceivers() {
+        try {
+            mContext.unregisterReceiver(mIntentReceiver);
+        } catch (IllegalArgumentException e) {
+            // Ignore if not registered
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Failed to unregister receiver", e);
+            }
+        }
+    }
+
+    /**
+     * Handle package removed broadcasts to remove any results and registered triggers for the
+     * removed package.
+     */
+    private void handleAppRemoved(Intent intent) {
+        int uid = intent.getIntExtra(Intent.EXTRA_UID, -1);
+        String packageName =
+                intent.getData() != null ? intent.getData().getSchemeSpecificPart() : null;
+
+        // We can remove triggers in 2 ways: by package name (the fast way), or by
+        // uid (the slow way). Track whether we removed triggers so we only do it
+        // once.
+        boolean removedTriggers = false;
+
+        if (packageName != null) {
+            mAppTriggers.getMap().remove(packageName);
+            removedTriggers = true;
+        }
+
+        if (uid != -1) {
+            synchronized (mLock) {
+                List<TracingSession> sessions = mQueuedTracingResults.get(uid);
+                if (sessions != null) {
+                    for (int i = 0; i < sessions.size(); i++) {
+                        deleteProfilingFiles(sessions.get(i), true, true);
+                    }
+                    mQueuedTracingResults.remove(uid);
+                }
+            }
+
+            if (!removedTriggers) {
+                // This should not happen: we should always have a package name from
+                // the intent, but just in case.
+                ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>>
+                        packageTriggersMap = mAppTriggers.getMap();
+
+                // Iterate backwards so we can remove as we go.
+                for (int i = packageTriggersMap.size() - 1; i >= 0; i--) {
+                    SparseArray<SparseArray<ProfilingTriggerData>> uidTriggersMap =
+                            packageTriggersMap.valueAt(i);
+                    if (uidTriggersMap != null) {
+                        uidTriggersMap.remove(uid);
+                        if (uidTriggersMap.size() == 0) {
+                            packageTriggersMap.removeAt(i);
+                        }
+                    }
+                }
+            }
+
+            persistQueueToDisk();
+            persistAppTriggersToDisk();
+        } else {
+            // This should never happen: uid should always be provided by the
+            // intent.
+            Log.e(TAG, "Invalid or no uid received in ACTION_PACKAGE_FULLY_REMOVED");
+        }
     }
 
     /** Setup the directory and file for persisting queue. */

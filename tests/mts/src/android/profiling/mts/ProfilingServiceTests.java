@@ -51,6 +51,7 @@ import android.app.Instrumentation;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.os.AnomalyProfilingManager;
 import android.os.Binder;
@@ -63,6 +64,7 @@ import android.os.ProfilingManager;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
 import android.os.ProfilingTriggerValueParcel;
+import android.os.ProfilingTriggersWrapper;
 import android.os.TestLooperManager;
 import android.os.profiling.Flags;
 import android.os.profiling.LoggingHelper;
@@ -127,9 +129,11 @@ public final class ProfilingServiceTests {
     private static final String REQUEST_TAG = "some unique string";
 
     private static final String PERSIST_TEST_DIR = "testdir";
-    private static final String PERSIST_TEST_FILE = "testfile";
+    private static final String PERSIST_RATE_LIMITER_TEST_FILE = "testfile-ratelimiter";
     private static final String PERSIST_MEMORY_RATE_LIMITER_TEST_FILE =
             "testfile-memory-ratelimiter";
+    private static final String PERSIST_QUEUE_TEST_FILE = "testfile-queue";
+    private static final String PERSIST_APP_TRIGGERS_TEST_FILE = "testfile-app-triggers";
 
     // Key most and least significant bits are used to generate a unique key specific to each
     // request. Key is used to pair request back to caller and callbacks so test to keep consistent.
@@ -180,6 +184,7 @@ public final class ProfilingServiceTests {
     private Context mContext = ApplicationProvider.getApplicationContext();
     private Instrumentation mInstrumentation;
     private ProfilingService mProfilingService;
+    private ProfilingService mRealProfilingService;
     private RateLimiter mRateLimiter;
     private TraceRedactor mTraceRedactor;
     private MemoryAnomalyRateLimiter mMemoryAnomalyRateLimiter;
@@ -218,6 +223,10 @@ public final class ProfilingServiceTests {
     @Before
     public void setUp() throws Exception {
         MockitoAnnotations.initMocks(this);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE_TESTING,
+                DeviceConfigHelper.DISABLE_DELETE_TEMPORARY_RESULTS,
+                false);
         mInstrumentation = InstrumentationRegistry.getInstrumentation();
 
         // The cts-tradefed harness enforces SELinux mode. This check is necessary
@@ -228,7 +237,8 @@ public final class ProfilingServiceTests {
         PackageManager mockPm = spy(mContext.getPackageManager());
         doReturn(mockPm).when(mContext).getPackageManager();
         doReturn(new String[] {APP_PACKAGE_NAME}).when(mockPm).getPackagesForUid(FAKE_UID);
-        mProfilingService = spy(new ProfilingService(mContext));
+        mRealProfilingService = new ProfilingService(mContext);
+        mProfilingService = spy(mRealProfilingService);
         mRateLimiter =
                 spy(
                         new RateLimiter(
@@ -239,6 +249,7 @@ public final class ProfilingServiceTests {
                                     }
                                 }));
         mRateLimiter.initialize();
+        mRealProfilingService.mRateLimiter = mRateLimiter;
         mProfilingService.mRateLimiter = mRateLimiter;
         mMemoryAnomalyRateLimiter =
                 spy(
@@ -250,6 +261,7 @@ public final class ProfilingServiceTests {
                                     }
                                 }));
         mMemoryAnomalyRateLimiter.initialize();
+        mRealProfilingService.mMemoryAnomalyRateLimiter = mMemoryAnomalyRateLimiter;
         mProfilingService.mMemoryAnomalyRateLimiter = mMemoryAnomalyRateLimiter;
 
         // Override the persist file/directory, for both queue and rate limiter, and instead point
@@ -258,7 +270,8 @@ public final class ProfilingServiceTests {
         doReturn(true).when(mRateLimiter).setupPersistDir();
         mRateLimiter.mPersistStoreDir = new File(mContext.getFilesDir(), PERSIST_TEST_DIR);
         mRateLimiter.mPersistStoreDir.mkdir();
-        mRateLimiter.mPersistFile = new File(mRateLimiter.mPersistStoreDir, PERSIST_TEST_FILE);
+        mRateLimiter.mPersistFile =
+                new File(mRateLimiter.mPersistStoreDir, PERSIST_RATE_LIMITER_TEST_FILE);
         mRateLimiter.mPersistFile.createNewFile();
 
         doReturn(true).when(mMemoryAnomalyRateLimiter).setupPersistDir();
@@ -269,14 +282,17 @@ public final class ProfilingServiceTests {
                         PERSIST_MEMORY_RATE_LIMITER_TEST_FILE);
 
         doReturn(true).when(mProfilingService).setupPersistQueueFiles();
-        mProfilingService.mPersistStoreDir = new File(mContext.getFilesDir(), PERSIST_TEST_DIR);
-        // Same dir for both, no need to create the 2nd time.
-        mProfilingService.mPersistQueueFile =
-                new File(mProfilingService.mPersistStoreDir, PERSIST_TEST_FILE);
+        mRealProfilingService.mPersistStoreDir = new File(mContext.getFilesDir(), PERSIST_TEST_DIR);
+        mProfilingService.mPersistStoreDir = mRealProfilingService.mPersistStoreDir;
+
+        mRealProfilingService.mPersistQueueFile =
+                new File(mRealProfilingService.mPersistStoreDir, PERSIST_QUEUE_TEST_FILE);
+        mProfilingService.mPersistQueueFile = mRealProfilingService.mPersistQueueFile;
 
         doReturn(true).when(mProfilingService).setupPersistAppTriggerFiles();
-        mProfilingService.mPersistAppTriggersFile =
-                new File(mProfilingService.mPersistStoreDir, PERSIST_TEST_FILE);
+        mRealProfilingService.mPersistAppTriggersFile =
+                new File(mRealProfilingService.mPersistStoreDir, PERSIST_APP_TRIGGERS_TEST_FILE);
+        mProfilingService.mPersistAppTriggersFile = mRealProfilingService.mPersistAppTriggersFile;
 
         // Since we use mock files we can't rely on the setup call that would typically come from
         // initialization of rate limiter, so trigger setup manually.
@@ -320,6 +336,11 @@ public final class ProfilingServiceTests {
             mLooperManager.release();
             mLooperManager = null;
         }
+        if (mProfilingService != null) {
+            mProfilingService.shutdown();
+            mProfilingService = null;
+        }
+        mRealProfilingService = null;
         resetOverriddenConfigs();
     }
 
@@ -4382,9 +4403,23 @@ public final class ProfilingServiceTests {
 
     @Test
     public void testPackageFullyRemovedBroadcast_cleansUpResultsAndTriggers() throws Exception {
-        ArgumentCaptor<BroadcastReceiver> captor = ArgumentCaptor.forClass(BroadcastReceiver.class);
-        verify(mContext, times(1)).registerReceiver(captor.capture(), any(), any(), any());
-        BroadcastReceiver receiver = captor.getValue();
+        ArgumentCaptor<BroadcastReceiver> receiverCaptor =
+                ArgumentCaptor.forClass(BroadcastReceiver.class);
+        ArgumentCaptor<IntentFilter> filterCaptor = ArgumentCaptor.forClass(IntentFilter.class);
+        verify(mContext, times(2))
+                .registerReceiver(receiverCaptor.capture(), filterCaptor.capture(), any(), any());
+
+        List<IntentFilter> filters = filterCaptor.getAllValues();
+        List<BroadcastReceiver> receivers = receiverCaptor.getAllValues();
+
+        BroadcastReceiver receiver = null;
+        for (int i = 0; i < filters.size(); i++) {
+            if (filters.get(i).hasAction(Intent.ACTION_PACKAGE_FULLY_REMOVED)) {
+                receiver = receivers.get(i);
+                break;
+            }
+        }
+        assertNotNull(receiver);
 
         TracingSession session =
                 new TracingSession(
@@ -4657,5 +4692,76 @@ public final class ProfilingServiceTests {
         assertWithMessage("dumpsys output")
                 .that(output)
                 .doesNotContain("PROFILING SERVICE (dumpsys profiling_service)");
+    }
+
+    @Test
+    public void testShutdownPersistsData() throws Exception {
+        // Populate fake queue data
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        List<TracingSession> sessions = new ArrayList<>();
+        sessions.add(session);
+        mProfilingService.mQueuedTracingResults.put(FAKE_UID, sessions);
+
+        // Populate fake trigger data
+        ProfilingTriggerData mockTrigger = mock(ProfilingTriggerData.class);
+        doReturn(ProfilingTriggersWrapper.ProfilingTrigger.getDefaultInstance())
+                .when(mockTrigger)
+                .toProto();
+        SparseArray<ProfilingTriggerData> triggerArray = new SparseArray<>();
+        triggerArray.put(ProfilingTrigger.TRIGGER_TYPE_ANR, mockTrigger);
+        mProfilingService.mAppTriggers.put(APP_PACKAGE_NAME, FAKE_UID, triggerArray);
+
+        File queueFile = mProfilingService.mPersistQueueFile;
+        File triggersFile = mProfilingService.mPersistAppTriggersFile;
+
+        queueFile.delete();
+        triggersFile.delete();
+
+        assertFalse(queueFile.exists());
+        assertFalse(triggersFile.exists());
+
+        // Capture the receiver
+        ArgumentCaptor<BroadcastReceiver> receiverCaptor =
+                ArgumentCaptor.forClass(BroadcastReceiver.class);
+        ArgumentCaptor<IntentFilter> filterCaptor = ArgumentCaptor.forClass(IntentFilter.class);
+        verify(mContext, times(2))
+                .registerReceiver(receiverCaptor.capture(), filterCaptor.capture(), any(), any());
+
+        List<IntentFilter> filters = filterCaptor.getAllValues();
+        List<BroadcastReceiver> receivers = receiverCaptor.getAllValues();
+
+        BroadcastReceiver shutdownReceiver = null;
+        for (int i = 0; i < filters.size(); i++) {
+            if (filters.get(i).hasAction(Intent.ACTION_SHUTDOWN)) {
+                shutdownReceiver = receivers.get(i);
+                break;
+            }
+        }
+        assertNotNull(shutdownReceiver);
+
+        // Trigger shutdown
+        Intent shutdownIntent = new Intent(Intent.ACTION_SHUTDOWN);
+        shutdownReceiver.onReceive(mContext, shutdownIntent);
+
+        // Verify files were created
+        assertTrue(queueFile.exists());
+        assertTrue(triggersFile.exists());
+
+        // Verify rate limiters were persisted
+        verify(mRateLimiter, times(1)).persistToDisk();
+        verify(mMemoryAnomalyRateLimiter, times(1)).persistToDisk();
+
+        // Cleanup
+        queueFile.delete();
+        triggersFile.delete();
     }
 }
