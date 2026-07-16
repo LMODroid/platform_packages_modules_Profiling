@@ -56,9 +56,12 @@ import android.os.AnomalyProfilingManager;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.IBinder;
+import android.os.IProfilingAnomalyCallback;
 import android.os.IProfilingResultCallback;
 import android.os.Looper;
 import android.os.Message;
+import android.os.ParcelFileDescriptor;
 import android.os.ProfilingManager;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
@@ -578,6 +581,128 @@ public final class ProfilingServiceTests {
                 REQUEST_TAG,
                 true);
         assertEquals("Error communicating with perfetto", callback.mError);
+    }
+
+    /** Test that requesting profiling successfully starts profiling when allowed. */
+    @Test
+    public void testRequestProfiling_Allowed_StartsProfiling() {
+        // Bypass traces running check.
+        doReturn(false).when(mProfilingService).areAnyTracesRunning();
+
+        // Mock rate limiter to allow.
+        doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)
+                .when(mRateLimiter)
+                .isProfilingRequestAllowed(anyInt(), anyInt(), eq(false), any());
+
+        // Mock startProfilingProcess to avoid running real perfetto command.
+        doReturn(mActiveTrace).when(mProfilingService).startProfilingProcess(any(), anyString());
+        doReturn(true).when(mActiveTrace).isAlive();
+
+        // Register callback.
+        ProfilingResultCallback callback = new ProfilingResultCallback();
+        mProfilingService.registerResultsCallback(false, callback);
+
+        // Kick off request.
+        mProfilingService.requestProfiling(
+                ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                null,
+                REQUEST_TAG,
+                KEY_MOST_SIG_BITS,
+                KEY_LEAST_SIG_BITS,
+                APP_PACKAGE_NAME);
+
+        // Verify session in active sessions.
+        assertWithMessage("mProfilingService.mActiveTracingSessions.size()")
+                .that(mProfilingService.mActiveTracingSessions.size())
+                .isEqualTo(1);
+
+        TracingSession session = mProfilingService.mActiveTracingSessions.valueAt(0);
+        assertEquals(ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP, session.getProfilingType());
+        assertEquals(REQUEST_TAG, session.getTag());
+        assertEquals(KEY_MOST_SIG_BITS, session.getKeyMostSigBits());
+        assertEquals(KEY_LEAST_SIG_BITS, session.getKeyLeastSigBits());
+    }
+
+    /** Test that requesting profiling with invalid params fails during start profiling. */
+    @Test
+    public void testRequestProfiling_Allowed_InvalidParams_Fails() {
+        // Bypass traces running check.
+        doReturn(false).when(mProfilingService).areAnyTracesRunning();
+
+        // Mock rate limiter to allow.
+        doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)
+                .when(mRateLimiter)
+                .isProfilingRequestAllowed(anyInt(), anyInt(), eq(false), any());
+
+        // Register callback.
+        ProfilingResultCallback callback = new ProfilingResultCallback();
+        mProfilingService.registerResultsCallback(false, callback);
+
+        // Add an invalid parameter to bundle.
+        Bundle params = new Bundle();
+        params.putString("invalid_key", "invalid_value");
+
+        // Kick off request.
+        mProfilingService.requestProfiling(
+                ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                params,
+                REQUEST_TAG,
+                KEY_MOST_SIG_BITS,
+                KEY_LEAST_SIG_BITS,
+                APP_PACKAGE_NAME);
+
+        // Confirm result matches failure expectation.
+        confirmResultCallback(
+                callback,
+                null,
+                KEY_MOST_SIG_BITS,
+                KEY_LEAST_SIG_BITS,
+                ProfilingResult.ERROR_FAILED_INVALID_REQUEST,
+                REQUEST_TAG,
+                true);
+    }
+
+    /**
+     * Test that requesting profiling fails if starting profiling process throws RuntimeException.
+     */
+    @Test
+    public void testRequestProfiling_Allowed_StartProfilingThrows_Fails() {
+        // Bypass traces running check.
+        doReturn(false).when(mProfilingService).areAnyTracesRunning();
+
+        // Mock rate limiter to allow.
+        doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)
+                .when(mRateLimiter)
+                .isProfilingRequestAllowed(anyInt(), anyInt(), eq(false), any());
+
+        // Mock startProfilingProcess to throw RuntimeException.
+        doThrow(new RuntimeException("Perfetto failed"))
+                .when(mProfilingService)
+                .startProfilingProcess(any(), anyString());
+
+        // Register callback.
+        ProfilingResultCallback callback = new ProfilingResultCallback();
+        mProfilingService.registerResultsCallback(false, callback);
+
+        // Kick off request.
+        mProfilingService.requestProfiling(
+                ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                null,
+                REQUEST_TAG,
+                KEY_MOST_SIG_BITS,
+                KEY_LEAST_SIG_BITS,
+                APP_PACKAGE_NAME);
+
+        // Confirm result matches failure expectation.
+        confirmResultCallback(
+                callback,
+                null,
+                KEY_MOST_SIG_BITS,
+                KEY_LEAST_SIG_BITS,
+                ProfilingResult.ERROR_UNKNOWN,
+                REQUEST_TAG,
+                true);
+        assertEquals("Perfetto error", callback.mError);
     }
 
     /**
@@ -4028,6 +4153,265 @@ public final class ProfilingServiceTests {
         assertFalse("Original file should be deleted", resultFile.exists());
     }
 
+    @Test
+    public void testTracingStateOf_invalidValues() {
+        expect.withMessage("State 0").that(TracingState.of(0)).isNull();
+        expect.withMessage("State -1").that(TracingState.of(-1)).isNull();
+        expect.withMessage("State OOB")
+                .that(TracingState.of(TracingState.values().length + 1))
+                .isNull();
+    }
+
+    /**
+     * Test that cleanupTemporaryDirectoryLocked respects mKeepResultInTempDir when cleaning up
+     * temporary files.
+     */
+    @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingService lock.
+    @Test
+    public void testCleanupTemporaryDirectory_keepResultInTempDir() throws Exception {
+        // Setup a temporary directory and file
+        File directory = mTemporaryFolder.newFolder("testing_namespace");
+        File file = new File(directory, "test_file.txt");
+        expect.withMessage("File creation").that(file.createNewFile()).isTrue();
+        expect.withMessage("File existence").that(file.exists()).isTrue();
+
+        // Enable keeping results in temp dir directly
+        mProfilingService.mKeepResultInTempDir = true;
+
+        // Now call cleanup, file should NOT be deleted because mKeepResultInTempDir is true
+        mProfilingService.cleanupTemporaryDirectoryLocked(directory.getPath());
+        expect.withMessage("File should be retained").that(file.exists()).isTrue();
+
+        // Disable keeping results in temp dir directly
+        mProfilingService.mKeepResultInTempDir = false;
+
+        // Now call cleanup, file SHOULD be deleted
+        mProfilingService.cleanupTemporaryDirectoryLocked(directory.getPath());
+        expect.withMessage("File should be deleted").that(file.exists()).isFalse();
+    }
+
+    @Test
+    public void testAddAllProfilingTriggers_Success() {
+        mProfilingService.addAllProfilingTriggers(APP_PACKAGE_NAME);
+        SparseArray<ProfilingTriggerData> triggers =
+                mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, Binder.getCallingUid());
+        expect.withMessage("Triggers should be registered").that(triggers).isNotNull();
+        expect.withMessage("TRIGGER_ALL should be present")
+                .that(triggers.get(ProfilingTriggerData.TRIGGER_ALL))
+                .isNotNull();
+    }
+
+    @Test
+    public void testRemoveProfilingTriggers_Success() {
+        // First add some triggers
+        mProfilingService.addAllProfilingTriggers(APP_PACKAGE_NAME);
+        // Remove it
+        mProfilingService.removeProfilingTriggers(
+                new int[] {ProfilingTriggerData.TRIGGER_ALL}, APP_PACKAGE_NAME);
+        SparseArray<ProfilingTriggerData> triggers =
+                mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, Binder.getCallingUid());
+        expect.withMessage("Triggers should be removed").that(triggers).isNull();
+    }
+
+    @Test
+    public void testClearProfilingTriggers_Success() {
+        mProfilingService.addAllProfilingTriggers(APP_PACKAGE_NAME);
+        mProfilingService.clearProfilingTriggers(APP_PACKAGE_NAME);
+        SparseArray<ProfilingTriggerData> triggers =
+                mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, Binder.getCallingUid());
+        expect.withMessage("Triggers should be cleared").that(triggers).isNull();
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
+    public void testIsTriggerRegistered_Success() {
+        doNothing().when(mProfilingService).enforceSystemCaller();
+        // Add a trigger first
+        mProfilingService.addTrigger(
+                FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_ANR, 0);
+        expect.withMessage("Trigger should be registered")
+                .that(
+                        mProfilingService.isTriggerRegistered(
+                                FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_ANR))
+                .isTrue();
+        expect.withMessage("Different trigger should not be registered")
+                .that(
+                        mProfilingService.isTriggerRegistered(
+                                FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_OOM))
+                .isFalse();
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
+    public void testAnomalyDetectorCallbackIntegration_NoRedaction() throws Exception {
+        doNothing().when(mProfilingService).enforceSystemCaller();
+
+        IProfilingAnomalyCallback mockCallback = mock(IProfilingAnomalyCallback.class);
+        IBinder mockBinder = mock(IBinder.class);
+        doReturn(mockBinder).when(mockCallback).asBinder();
+        doReturn(true).when(mockBinder).isBinderAlive();
+
+        mProfilingService.registerAnomalyCallback(mockCallback);
+
+        // JAVA_HEAP_DUMP does not need redaction
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        "anomaly_tag",
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        ProfilingTrigger.TRIGGER_TYPE_ANOMALY);
+        session.setReturnToAnomalyDetectorOnly(true);
+        session.setFileName("test.perfetto-java-heap-dump");
+
+        // Advance to PROFILING_FINISHED
+        mProfilingService.advanceTracingSession(session, TracingState.PROFILING_FINISHED);
+
+        // Verify callback was called
+        verify(mockCallback)
+                .sendResult(
+                        anyString(), // resultFile path
+                        eq(KEY_MOST_SIG_BITS),
+                        eq(KEY_LEAST_SIG_BITS),
+                        eq(FAKE_UID),
+                        eq(ProfilingResult.ERROR_NONE),
+                        eq("anomaly_tag"),
+                        eq(ProfilingTrigger.TRIGGER_TYPE_ANOMALY));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
+    public void testAnomalyDetectorCallbackIntegration_RedactionRequired() throws Exception {
+        doNothing().when(mProfilingService).enforceSystemCaller();
+
+        IProfilingAnomalyCallback mockCallback = mock(IProfilingAnomalyCallback.class);
+        IBinder mockBinder = mock(IBinder.class);
+        doReturn(mockBinder).when(mockCallback).asBinder();
+        doReturn(true).when(mockBinder).isBinderAlive();
+
+        mProfilingService.registerAnomalyCallback(mockCallback);
+
+        // SYSTEM_TRACE needs redaction
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
+                        null,
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        "anomaly_tag",
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        ProfilingTrigger.TRIGGER_TYPE_ANOMALY);
+        session.setReturnToAnomalyDetectorOnly(true);
+        session.setFileName("test.perfetto-trace-unredacted");
+        session.setRedactedFileName(
+                "test.perfetto-trace"); // It will use redacted file name if redaction finished
+
+        // Advance to REDACTED
+        mProfilingService.advanceTracingSession(session, TracingState.REDACTED);
+
+        // Verify callback was called
+        verify(mockCallback)
+                .sendResult(
+                        anyString(), // resultFile path
+                        eq(KEY_MOST_SIG_BITS),
+                        eq(KEY_LEAST_SIG_BITS),
+                        eq(FAKE_UID),
+                        eq(ProfilingResult.ERROR_NONE),
+                        eq("anomaly_tag"),
+                        eq(ProfilingTrigger.TRIGGER_TYPE_ANOMALY));
+    }
+
+    @Test
+    public void testAdvanceTracingSession_Approved_SystemTrace() throws Exception {
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
+                        null,
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        "tag",
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        ProfilingTrigger.TRIGGER_TYPE_ANOMALY);
+
+        // Stub startProfilingProcess to avoid real work
+        doReturn(mActiveTrace).when(mProfilingService).startProfilingProcess(any(), anyString());
+
+        mProfilingService.advanceTracingSession(session, TracingState.APPROVED);
+
+        // Verify redacted file name was set
+        expect.withMessage("Redacted file name should be set")
+                .that(session.getRedactedFileName())
+                .isNotNull();
+        expect.withMessage("Redacted file name should end with expected suffix")
+                .that(session.getRedactedFileName().endsWith(".perfetto-trace"))
+                .isTrue();
+
+        // Verify file name was set
+        expect.withMessage("File name should be set").that(session.getFileName()).isNotNull();
+        expect.withMessage("File name should end with expected suffix")
+                .that(session.getFileName().endsWith(".perfetto-trace-unredacted"))
+                .isTrue();
+    }
+
+    @Test
+    public void testReceiveFileDescriptor_CopyFails_CallsDeleteBadCopiedFile() throws Exception {
+        int uid = Binder.getCallingUid();
+
+        // Create a session
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        new Bundle(),
+                        uid,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+
+        String fileName = "test_copy_fail.perfetto-java-heap-dump";
+        session.setFileName(fileName);
+
+        List<TracingSession> queued = new ArrayList<>();
+        queued.add(session);
+        mProfilingService.mQueuedTracingResults.put(uid, queued);
+
+        // Create the file in temp dir so we pass the existence check
+        File tempFile = new File(ProfilingService.sTempTracePath + fileName);
+        expect.withMessage("Temp file should be created").that(tempFile.createNewFile()).isTrue();
+        FileOutputStream fos = new FileOutputStream(tempFile);
+        fos.write("some data".getBytes());
+        fos.close();
+
+        // Add a mock callback to verify deleteFile
+        IProfilingResultCallback mockCallback = mock(IProfilingResultCallback.class);
+        IBinder mockBinder = mock(IBinder.class);
+        doReturn(mockBinder).when(mockCallback).asBinder();
+        doReturn(true).when(mockBinder).isBinderAlive();
+        mProfilingService.mResultCallbacks.put(uid, Arrays.asList(mockCallback));
+
+        // Create a broken pipe PFD
+        ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
+        ParcelFileDescriptor readEnd = pipe[0];
+        ParcelFileDescriptor writeEnd = pipe[1];
+        readEnd.close(); // Close read end to cause write failure in FileUtils.copy
+
+        // Call receiveFileDescriptor with writeEnd
+        mProfilingService.receiveFileDescriptor(writeEnd, KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
+
+        // Verify deleteFile was called on callback
+        verify(mockCallback).deleteFile(eq(ProfilingManager.OUTPUT_FILE_RELATIVE_PATH + fileName));
+
+        // Cleanup
+        writeEnd.close();
+        tempFile.delete();
+    }
+
     private File createAndConfirmFileExists(File directory, String fileName) throws Exception {
         File file = new File(directory, fileName);
         file.createNewFile();
@@ -4475,7 +4859,7 @@ public final class ProfilingServiceTests {
     public void testBinderDeath_cleansUpCallbacksAndStopsProfiling() throws Exception {
         int uid = Binder.getCallingUid();
         IProfilingResultCallback mockCallback = mock(IProfilingResultCallback.class);
-        android.os.IBinder mockBinder = mock(android.os.IBinder.class);
+        IBinder mockBinder = mock(IBinder.class);
 
         doReturn(mockBinder).when(mockCallback).asBinder();
 
@@ -4484,11 +4868,11 @@ public final class ProfilingServiceTests {
         mProfilingService.registerResultsCallback(true, mockCallback);
 
         // Capture the registered DeathRecipient
-        ArgumentCaptor<android.os.IBinder.DeathRecipient> deathRecipientCaptor =
-                ArgumentCaptor.forClass(android.os.IBinder.DeathRecipient.class);
+        ArgumentCaptor<IBinder.DeathRecipient> deathRecipientCaptor =
+                ArgumentCaptor.forClass(IBinder.DeathRecipient.class);
         verify(mockBinder).linkToDeath(deathRecipientCaptor.capture(), eq(0));
 
-        android.os.IBinder.DeathRecipient deathRecipient = deathRecipientCaptor.getValue();
+        IBinder.DeathRecipient deathRecipient = deathRecipientCaptor.getValue();
         assertWithMessage("Death recipient should not be null").that(deathRecipient).isNotNull();
 
         // Confirm callback is registered initially

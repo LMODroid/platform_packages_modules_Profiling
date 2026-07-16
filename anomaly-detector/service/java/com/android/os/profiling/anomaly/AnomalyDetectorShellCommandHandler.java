@@ -18,6 +18,7 @@ package com.android.os.profiling.anomaly;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.modules.utils.BasicShellCommandHandler;
+import com.android.os.profiling.anomaly.internal.StatsdWrapper;
 import com.android.os.profiling.anomaly.ratelimiter.ProfilingRateLimiter;
 import com.android.os.profiling.anomaly.util.LogUtil;
 
@@ -27,6 +28,15 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 final class AnomalyDetectorShellCommandHandler extends BasicShellCommandHandler {
     private static final LogUtil sLog = new LogUtil("AnomalyDetectorShellCommandHandler");
@@ -37,11 +47,12 @@ final class AnomalyDetectorShellCommandHandler extends BasicShellCommandHandler 
     @VisibleForTesting
     static final String RATE_LIMITER_COMMAND = "rate-limiter";
 
-    @VisibleForTesting
-    static final String ENABLE_RATE_LIMITER = "--enable";
+    @VisibleForTesting static final String ENABLE_RATE_LIMITER = "--enable";
 
-    @VisibleForTesting
-    static final String DISABLE_RATE_LIMITER = "--disable";
+    @VisibleForTesting static final String DISABLE_RATE_LIMITER = "--disable";
+
+    @VisibleForTesting static final String FLUSH_COMMAND = "flush";
+    @VisibleForTesting static final String ATOMS_COMMAND = "atoms";
 
     public static final String STOP_ENABLING = "--stopEnabling";
     private final Path mAnomalyServiceDir;
@@ -63,7 +74,127 @@ final class AnomalyDetectorShellCommandHandler extends BasicShellCommandHandler 
         if (cmd.equals(RATE_LIMITER_COMMAND)) {
             return onRateLimiter();
         }
+        if (cmd.equals(FLUSH_COMMAND)) {
+            return onFlush();
+        }
+        if (cmd.equals(ATOMS_COMMAND)) {
+            return onAtoms();
+        }
         return handleDefaultCommands(cmd);
+    }
+
+    /**
+     * "flush" command is used to flush any pending data in sources that may buffer for performance
+     * reasons. Primary use is in tests and troubleshooting, to avoid longer waits. It does not
+     * return anything, and currently is only used with the statsd source - as more buffered sources
+     * are added it should flush all.
+     */
+    private int onFlush() {
+        StatsdWrapper.flushCachedDataAndSubscriptions();
+        return 0;
+    }
+
+    /**
+     * "atoms" command configures statsd to send anomaly detector a list of atoms, specified using
+     * their integer IDs. It is primarily used for testing and troubleshooting - and has a similar
+     * behavior (and use) with the equivalent command in statsd.
+     *
+     * <p>After updating the subscription the command will stream all received atom in a raw form,
+     * with a 'keepalive' message inserted periodically - this is optimized for tests that verify
+     * the behavior of the statsd integration.
+     *
+     * <p>This is not a substitute or duplication of 'cmd stats' - only intended for verifying the
+     * integration and test automation.
+     *
+     * <p>For reliable testing, this removes all active subscriptions at startup and after the
+     * command is closed - a rule update can be used to restore the old config. Only use this in
+     * tests and to verify a specific atom is received.
+     */
+    private int onAtoms() {
+        String arg = getNextArg();
+
+        if ("--stats".equals(arg)) {
+            PrintWriter pw = getOutPrintWriter();
+            StatsdWrapper.SubscriptionInfo activeSub = StatsdWrapper.getActiveConfigForTesting();
+            if (activeSub != null) {
+                pw.println("Active Subscription ID: " + activeSub.getSubscriptionId());
+                pw.println("Atoms subscribed: " + activeSub.callbacks.keySet());
+                pw.println("Packets received: " + activeSub.dataPackets.get());
+                pw.println("Bytes received: " + activeSub.dataPacketsLen.get());
+                pw.println("Callbacks invoked: " + activeSub.callbackCounter.get());
+            } else {
+                pw.println("No active statsd subscription.");
+            }
+            return 0;
+        }
+
+        List<Integer> atomIds = new ArrayList<>();
+        while (arg != null) {
+            try {
+                atomIds.add(Integer.parseInt(arg));
+            } catch (NumberFormatException e) {
+                getErrPrintWriter().println("Invalid atom ID: " + arg);
+                return -1;
+            }
+            arg = getNextArg();
+        }
+
+        if (atomIds.isEmpty()) {
+            StatsdWrapper.updateSubscription(null);
+            getOutPrintWriter().println("Cleaned up all shell atoms.");
+            return 0;
+        }
+
+        return registerAtoms(atomIds);
+    }
+
+    private int registerAtoms(List<Integer> atomIds) {
+        BlockingQueue<Integer> queue = new LinkedBlockingQueue<>();
+        StatsdWrapper.StatsdCallback callback =
+                (id, entry) -> {
+                    queue.offer(id);
+                };
+
+        Map<Integer, Set<StatsdWrapper.StatsdCallback>> callbacks = new HashMap<>();
+        for (int atomId : atomIds) {
+            callbacks.computeIfAbsent(atomId, k -> new HashSet<>()).add(callback);
+        }
+        StatsdWrapper.SubscriptionInfo config = new StatsdWrapper.SubscriptionInfo(callbacks);
+        StatsdWrapper.updateSubscription(config);
+
+        PrintWriter pw = getOutPrintWriter();
+        pw.println("Subscribed to atoms: " + atomIds + ". Waiting for events...");
+        pw.flush();
+
+        try {
+            while (true) {
+                Integer atomId = queue.poll(1000, TimeUnit.MILLISECONDS);
+                if (atomId != null) {
+                    pw.println("Atom received: " + atomId);
+                } else {
+                    pw.println("Keep-alive");
+                }
+                pw.flush();
+                if (pw.checkError()) {
+                    break;
+                }
+            }
+        } catch (InterruptedException e) {
+            sLog.w("Shell atoms command interrupted", e);
+        } finally {
+            // Note: This shell command is intended only for development debugging and testing.
+            // Using a global singleton subscription (StatsdWrapper.updateSubscription) means
+            // concurrent executions of this command or tests could overwrite/tear down each
+            // other's subscriptions. Resolving this would require implementing a full multiplexing
+            // layer to merge concurrent subscription requests, which is too complex and not
+            // warranted given the test/debug-only usage of this command.
+            StatsdWrapper.updateSubscription(null);
+            pw.println("Subscription Stats:");
+            pw.println("  Packets: " + config.dataPackets.get());
+            pw.println("  Bytes: " + config.dataPacketsLen.get());
+            pw.println("  Callbacks: " + config.callbackCounter.get());
+        }
+        return 0;
     }
 
     private int onFullBinderSpamDetection() {
@@ -95,7 +226,7 @@ final class AnomalyDetectorShellCommandHandler extends BasicShellCommandHandler 
 
         try {
             Files.createFile(alwaysMonitorBinderToSystemServerConfig);
-        } catch (FileAlreadyExistsException e) {
+        } catch (FileAlreadyExistsException ignored) {
             // File already exists, we are good.
         } catch (IOException e) {
             sLog.e("Failed to create the config file!", e);
@@ -143,5 +274,9 @@ final class AnomalyDetectorShellCommandHandler extends BasicShellCommandHandler 
         pw.println("    After reboot, enable full ability to detect binder spam anomaly.");
         pw.println("    Re-run this command for successive reboots.");
         pw.println("    Use the optional argument to stop enabling after reboot.");
+        pw.println("  atoms ATOM_ID1 ATOM_ID2");
+        pw.println("    Enable atom watching for testing. Empty list will disable.");
+        pw.println("  flush");
+        pw.println("    Flush buffered data sources.");
     }
 }

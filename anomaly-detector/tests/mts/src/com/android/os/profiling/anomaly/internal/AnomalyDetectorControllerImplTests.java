@@ -27,7 +27,6 @@ import android.os.profiling.anomaly.RuleInternal;
 
 import androidx.test.runner.AndroidJUnit4;
 
-import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SignalCollectorConfig;
 import com.android.os.profiling.anomaly.collector.SignalCollectorData;
 import com.android.os.profiling.anomaly.core.AnomalyDetector;
@@ -61,7 +60,7 @@ public final class AnomalyDetectorControllerImplTests {
     @Mock private AnomalyDetectorRegistry mMockAnomalyDetectorRegistry;
     @Mock private AnomalyDetector.AnomalyDetectorFactory mMockFactory;
     @Mock private AnomalyDetector mMockDetector;
-    @Mock private SignalCollector<TestConfig, TestData> mMockCollector;
+
 
     @Captor private ArgumentCaptor<Consumer<SignalTypeId>> mCallbackCaptor;
 
