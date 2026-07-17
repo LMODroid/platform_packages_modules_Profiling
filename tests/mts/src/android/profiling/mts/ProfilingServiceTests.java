@@ -51,6 +51,7 @@ import android.app.Instrumentation;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.os.AnomalyProfilingManager;
 import android.os.Binder;
@@ -66,6 +67,7 @@ import android.os.ProfilingManager;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
 import android.os.ProfilingTriggerValueParcel;
+import android.os.ProfilingTriggersWrapper;
 import android.os.TestLooperManager;
 import android.os.profiling.Flags;
 import android.os.profiling.LoggingHelper;
@@ -130,9 +132,11 @@ public final class ProfilingServiceTests {
     private static final String REQUEST_TAG = "some unique string";
 
     private static final String PERSIST_TEST_DIR = "testdir";
-    private static final String PERSIST_TEST_FILE = "testfile";
+    private static final String PERSIST_RATE_LIMITER_TEST_FILE = "testfile-ratelimiter";
     private static final String PERSIST_MEMORY_RATE_LIMITER_TEST_FILE =
             "testfile-memory-ratelimiter";
+    private static final String PERSIST_QUEUE_TEST_FILE = "testfile-queue";
+    private static final String PERSIST_APP_TRIGGERS_TEST_FILE = "testfile-app-triggers";
 
     // Key most and least significant bits are used to generate a unique key specific to each
     // request. Key is used to pair request back to caller and callbacks so test to keep consistent.
@@ -182,7 +186,8 @@ public final class ProfilingServiceTests {
 
     private Context mContext = ApplicationProvider.getApplicationContext();
     private Instrumentation mInstrumentation;
-    private ProfilingService mProfilingService;
+    private ProfilingService mSpyProfilingService;
+    private ProfilingService mRealProfilingService;
     private RateLimiter mRateLimiter;
     private TraceRedactor mTraceRedactor;
     private MemoryAnomalyRateLimiter mMemoryAnomalyRateLimiter;
@@ -221,6 +226,10 @@ public final class ProfilingServiceTests {
     @Before
     public void setUp() throws Exception {
         MockitoAnnotations.initMocks(this);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE_TESTING,
+                DeviceConfigHelper.DISABLE_DELETE_TEMPORARY_RESULTS,
+                false);
         mInstrumentation = InstrumentationRegistry.getInstrumentation();
 
         // The cts-tradefed harness enforces SELinux mode. This check is necessary
@@ -231,7 +240,8 @@ public final class ProfilingServiceTests {
         PackageManager mockPm = spy(mContext.getPackageManager());
         doReturn(mockPm).when(mContext).getPackageManager();
         doReturn(new String[] {APP_PACKAGE_NAME}).when(mockPm).getPackagesForUid(FAKE_UID);
-        mProfilingService = spy(new ProfilingService(mContext));
+        mRealProfilingService = new ProfilingService(mContext);
+        mSpyProfilingService = spy(mRealProfilingService);
         mRateLimiter =
                 spy(
                         new RateLimiter(
@@ -242,18 +252,20 @@ public final class ProfilingServiceTests {
                                     }
                                 }));
         mRateLimiter.initialize();
-        mProfilingService.mRateLimiter = mRateLimiter;
+        mRealProfilingService.mRateLimiter = mRateLimiter;
+        mSpyProfilingService.mRateLimiter = mRateLimiter;
         mMemoryAnomalyRateLimiter =
                 spy(
                         new MemoryAnomalyRateLimiter(
                                 new RateLimiterBase.HandlerCallback() {
                                     @Override
                                     public Handler obtainHandler() {
-                                        return mProfilingService.getHandler();
+                                        return mSpyProfilingService.getHandler();
                                     }
                                 }));
         mMemoryAnomalyRateLimiter.initialize();
-        mProfilingService.mMemoryAnomalyRateLimiter = mMemoryAnomalyRateLimiter;
+        mRealProfilingService.mMemoryAnomalyRateLimiter = mMemoryAnomalyRateLimiter;
+        mSpyProfilingService.mMemoryAnomalyRateLimiter = mMemoryAnomalyRateLimiter;
 
         // Override the persist file/directory, for both queue and rate limiter, and instead point
         // to our own file/directory in app storage, since the test app context can't access
@@ -261,7 +273,8 @@ public final class ProfilingServiceTests {
         doReturn(true).when(mRateLimiter).setupPersistDir();
         mRateLimiter.mPersistStoreDir = new File(mContext.getFilesDir(), PERSIST_TEST_DIR);
         mRateLimiter.mPersistStoreDir.mkdir();
-        mRateLimiter.mPersistFile = new File(mRateLimiter.mPersistStoreDir, PERSIST_TEST_FILE);
+        mRateLimiter.mPersistFile =
+                new File(mRateLimiter.mPersistStoreDir, PERSIST_RATE_LIMITER_TEST_FILE);
         mRateLimiter.mPersistFile.createNewFile();
 
         doReturn(true).when(mMemoryAnomalyRateLimiter).setupPersistDir();
@@ -271,15 +284,19 @@ public final class ProfilingServiceTests {
                         mMemoryAnomalyRateLimiter.mPersistStoreDir,
                         PERSIST_MEMORY_RATE_LIMITER_TEST_FILE);
 
-        doReturn(true).when(mProfilingService).setupPersistQueueFiles();
-        mProfilingService.mPersistStoreDir = new File(mContext.getFilesDir(), PERSIST_TEST_DIR);
-        // Same dir for both, no need to create the 2nd time.
-        mProfilingService.mPersistQueueFile =
-                new File(mProfilingService.mPersistStoreDir, PERSIST_TEST_FILE);
+        doReturn(true).when(mSpyProfilingService).setupPersistQueueFiles();
+        mRealProfilingService.mPersistStoreDir = new File(mContext.getFilesDir(), PERSIST_TEST_DIR);
+        mSpyProfilingService.mPersistStoreDir = mRealProfilingService.mPersistStoreDir;
 
-        doReturn(true).when(mProfilingService).setupPersistAppTriggerFiles();
-        mProfilingService.mPersistAppTriggersFile =
-                new File(mProfilingService.mPersistStoreDir, PERSIST_TEST_FILE);
+        mRealProfilingService.mPersistQueueFile =
+                new File(mRealProfilingService.mPersistStoreDir, PERSIST_QUEUE_TEST_FILE);
+        mSpyProfilingService.mPersistQueueFile = mRealProfilingService.mPersistQueueFile;
+
+        doReturn(true).when(mSpyProfilingService).setupPersistAppTriggerFiles();
+        mRealProfilingService.mPersistAppTriggersFile =
+                new File(mRealProfilingService.mPersistStoreDir, PERSIST_APP_TRIGGERS_TEST_FILE);
+        mSpyProfilingService.mPersistAppTriggersFile =
+                mRealProfilingService.mPersistAppTriggersFile;
 
         // Since we use mock files we can't rely on the setup call that would typically come from
         // initialization of rate limiter, so trigger setup manually.
@@ -292,14 +309,14 @@ public final class ProfilingServiceTests {
         ProfilingService.sTempTracePath =
                 mTemporaryFolder.newFolder("profiling").getAbsolutePath() + "/";
 
-        doReturn(true).when(mProfilingService).tempProfileExists(any());
+        doReturn(true).when(mSpyProfilingService).tempProfileExists(any());
         ProfilingTestUtils.mockProfilingStatsLog();
 
-        mTraceRedactor = spy(mProfilingService.mTraceRedactor);
+        mTraceRedactor = spy(mSpyProfilingService.mTraceRedactor);
         doReturn(new ProfilingTestUtils.ImmediateExecutor())
                 .when(mTraceRedactor)
                 .getRedactionThreadExecutor();
-        mProfilingService.mTraceRedactor = mTraceRedactor;
+        mSpyProfilingService.mTraceRedactor = mTraceRedactor;
     }
 
     @After
@@ -314,15 +331,20 @@ public final class ProfilingServiceTests {
         if (mMemoryAnomalyRateLimiter != null && mMemoryAnomalyRateLimiter.mPersistFile != null) {
             mMemoryAnomalyRateLimiter.mPersistFile.delete();
         }
-        if (mRateLimiter != null && mProfilingService.mPersistQueueFile != null) {
+        if (mRateLimiter != null && mSpyProfilingService.mPersistQueueFile != null) {
             // This doesn't really do anything as the 2 file objects point to the same actual file
             // on disk, but just in case that changes try the delete here too.
-            mProfilingService.mPersistQueueFile.delete();
+            mSpyProfilingService.mPersistQueueFile.delete();
         }
         if (mLooperManager != null) {
             mLooperManager.release();
             mLooperManager = null;
         }
+        if (mSpyProfilingService != null) {
+            mSpyProfilingService.shutdown();
+            mSpyProfilingService = null;
+        }
+        mRealProfilingService = null;
         resetOverriddenConfigs();
     }
 
@@ -332,36 +354,37 @@ public final class ProfilingServiceTests {
         ProfilingResultCallback callback = new ProfilingResultCallback();
 
         // Register callback.
-        mProfilingService.registerResultsCallback(true, callback);
+        mSpyProfilingService.registerResultsCallback(true, callback);
 
         // Confirm callback is registered.
         assertEquals(
-                callback, mProfilingService.mResultCallbacks.get(Binder.getCallingUid()).get(0));
+                callback, mSpyProfilingService.mResultCallbacks.get(Binder.getCallingUid()).get(0));
     }
 
     /** Test that only the callback belonging to the requesting uid is triggered. */
     @Test
     public void testRequestProfiling_OnlyRequestingProcessCallbackTriggered() {
         // Mock traces running check to simulate collection running so it fails early.
-        doReturn(true).when(mProfilingService).areAnyTracesRunning();
+        doReturn(true).when(mSpyProfilingService).areAnyTracesRunning();
 
         ProfilingResultCallback callback = new ProfilingResultCallback();
         ProfilingResultCallback mockProcessCallback = new ProfilingResultCallback();
 
         // Register callback.
-        mProfilingService.registerResultsCallback(false, callback);
+        mSpyProfilingService.registerResultsCallback(false, callback);
 
         // Add other process callback manually to mock uid.
         List<IProfilingResultCallback> callbacks = Arrays.asList(mockProcessCallback);
-        mProfilingService.mResultCallbacks.put(FAKE_UID, callbacks);
+        mSpyProfilingService.mResultCallbacks.put(FAKE_UID, callbacks);
 
         // Confirm both callbacks are registered.
         assertEquals(
-                callback, mProfilingService.mResultCallbacks.get(Binder.getCallingUid()).get(0));
-        assertEquals(mockProcessCallback, mProfilingService.mResultCallbacks.get(FAKE_UID).get(0));
+                callback, mSpyProfilingService.mResultCallbacks.get(Binder.getCallingUid()).get(0));
+        assertEquals(
+                mockProcessCallback, mSpyProfilingService.mResultCallbacks.get(FAKE_UID).get(0));
 
         // Kick off request.
-        mProfilingService.requestProfiling(
+        mSpyProfilingService.requestProfiling(
                 ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
                 null,
                 REQUEST_TAG,
@@ -382,23 +405,25 @@ public final class ProfilingServiceTests {
     @Test
     public void testRequestProfiling_MultipleCallbackTriggered() {
         // Mock traces running check to simulate collection running so it fails early.
-        doReturn(true).when(mProfilingService).areAnyTracesRunning();
+        doReturn(true).when(mSpyProfilingService).areAnyTracesRunning();
 
         ProfilingResultCallback callbackOne = new ProfilingResultCallback();
         ProfilingResultCallback callbackTwo = new ProfilingResultCallback();
 
         // Register callbacks.
-        mProfilingService.registerResultsCallback(true, callbackOne);
-        mProfilingService.registerResultsCallback(true, callbackTwo);
+        mSpyProfilingService.registerResultsCallback(true, callbackOne);
+        mSpyProfilingService.registerResultsCallback(true, callbackTwo);
 
         // Confirm both callbacks are registered.
         assertEquals(
-                callbackOne, mProfilingService.mResultCallbacks.get(Binder.getCallingUid()).get(0));
+                callbackOne,
+                mSpyProfilingService.mResultCallbacks.get(Binder.getCallingUid()).get(0));
         assertEquals(
-                callbackTwo, mProfilingService.mResultCallbacks.get(Binder.getCallingUid()).get(1));
+                callbackTwo,
+                mSpyProfilingService.mResultCallbacks.get(Binder.getCallingUid()).get(1));
 
         // Kick off request.
-        mProfilingService.requestProfiling(
+        mSpyProfilingService.requestProfiling(
                 ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
                 null,
                 REQUEST_TAG,
@@ -418,14 +443,14 @@ public final class ProfilingServiceTests {
     @Test
     public void testRequestProfiling_ProfilingRunning_Fails() {
         // Mock traces running check to simulate collection running.
-        doReturn(true).when(mProfilingService).areAnyTracesRunning();
+        doReturn(true).when(mSpyProfilingService).areAnyTracesRunning();
 
         // Register callback.
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.registerResultsCallback(false, callback);
+        mSpyProfilingService.registerResultsCallback(false, callback);
 
         // Kick off request.
-        mProfilingService.requestProfiling(
+        mSpyProfilingService.requestProfiling(
                 ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
                 null,
                 REQUEST_TAG,
@@ -451,14 +476,14 @@ public final class ProfilingServiceTests {
     @Test
     public void testRequestProfiling_InvalidRequest_Fails() {
         // Bypass traces running check, we're not testing that here.
-        doReturn(false).when(mProfilingService).areAnyTracesRunning();
+        doReturn(false).when(mSpyProfilingService).areAnyTracesRunning();
 
         // Register callback.
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.registerResultsCallback(false, callback);
+        mSpyProfilingService.registerResultsCallback(false, callback);
 
         // Kick off request.
-        mProfilingService.requestProfiling(
+        mSpyProfilingService.requestProfiling(
                 -1, null, REQUEST_TAG, KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS, APP_PACKAGE_NAME);
 
         // Confirm result matches failure expectation.
@@ -477,14 +502,14 @@ public final class ProfilingServiceTests {
     public void testRequestProfiling_PackageNameNotFound_Fails() {
         // Register callback.
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.registerResultsCallback(false, callback);
+        mSpyProfilingService.registerResultsCallback(false, callback);
 
         // Kick off request.
         Throwable throwable =
                 assertThrows(
                         SecurityException.class,
                         () ->
-                                mProfilingService.requestProfiling(
+                                mSpyProfilingService.requestProfiling(
                                         ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
                                         null,
                                         REQUEST_TAG,
@@ -499,14 +524,14 @@ public final class ProfilingServiceTests {
     public void testRequestProfiling_PackageNameNotAssociatedWithCaller_Fails() {
         // Register callback.
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.registerResultsCallback(false, callback);
+        mSpyProfilingService.registerResultsCallback(false, callback);
 
         // Kick off request.
         Throwable throwable =
                 assertThrows(
                         SecurityException.class,
                         () ->
-                                mProfilingService.requestProfiling(
+                                mSpyProfilingService.requestProfiling(
                                         ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
                                         null,
                                         REQUEST_TAG,
@@ -520,7 +545,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testRequestProfiling_RateLimitBlocked_Fails() {
         // Bypass traces running check, we're not testing that here.
-        doReturn(false).when(mProfilingService).areAnyTracesRunning();
+        doReturn(false).when(mSpyProfilingService).areAnyTracesRunning();
 
         // Mock rate limiter result to simulate failure case.
         doReturn(RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS)
@@ -529,10 +554,10 @@ public final class ProfilingServiceTests {
 
         // Register callback.
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.registerResultsCallback(false, callback);
+        mSpyProfilingService.registerResultsCallback(false, callback);
 
         // Kick off request.
-        mProfilingService.requestProfiling(
+        mSpyProfilingService.requestProfiling(
                 ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
                 null,
                 REQUEST_TAG,
@@ -556,14 +581,14 @@ public final class ProfilingServiceTests {
     public void testRequestProfiling_Allowed_PerfettoPermissions_Fails() {
         // Throw a RuntimeException when we try to query Perfetto for running traces.
         // This implies that we can't contact Perfetto.
-        doThrow(RuntimeException.class).when(mProfilingService).areAnyTracesRunning();
+        doThrow(RuntimeException.class).when(mSpyProfilingService).areAnyTracesRunning();
 
         // Register callback.
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.registerResultsCallback(false, callback);
+        mSpyProfilingService.registerResultsCallback(false, callback);
 
         // Kick off request.
-        mProfilingService.requestProfiling(
+        mSpyProfilingService.requestProfiling(
                 ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
                 null,
                 REQUEST_TAG,
@@ -587,7 +612,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testRequestProfiling_Allowed_StartsProfiling() {
         // Bypass traces running check.
-        doReturn(false).when(mProfilingService).areAnyTracesRunning();
+        doReturn(false).when(mSpyProfilingService).areAnyTracesRunning();
 
         // Mock rate limiter to allow.
         doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)
@@ -595,15 +620,15 @@ public final class ProfilingServiceTests {
                 .isProfilingRequestAllowed(anyInt(), anyInt(), eq(false), any());
 
         // Mock startProfilingProcess to avoid running real perfetto command.
-        doReturn(mActiveTrace).when(mProfilingService).startProfilingProcess(any(), anyString());
+        doReturn(mActiveTrace).when(mSpyProfilingService).startProfilingProcess(any(), anyString());
         doReturn(true).when(mActiveTrace).isAlive();
 
         // Register callback.
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.registerResultsCallback(false, callback);
+        mSpyProfilingService.registerResultsCallback(false, callback);
 
         // Kick off request.
-        mProfilingService.requestProfiling(
+        mSpyProfilingService.requestProfiling(
                 ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
                 null,
                 REQUEST_TAG,
@@ -612,11 +637,11 @@ public final class ProfilingServiceTests {
                 APP_PACKAGE_NAME);
 
         // Verify session in active sessions.
-        assertWithMessage("mProfilingService.mActiveTracingSessions.size()")
-                .that(mProfilingService.mActiveTracingSessions.size())
+        assertWithMessage("mSpyProfilingService.mActiveTracingSessions.size()")
+                .that(mSpyProfilingService.mActiveTracingSessions.size())
                 .isEqualTo(1);
 
-        TracingSession session = mProfilingService.mActiveTracingSessions.valueAt(0);
+        TracingSession session = mSpyProfilingService.mActiveTracingSessions.valueAt(0);
         assertEquals(ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP, session.getProfilingType());
         assertEquals(REQUEST_TAG, session.getTag());
         assertEquals(KEY_MOST_SIG_BITS, session.getKeyMostSigBits());
@@ -627,7 +652,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testRequestProfiling_Allowed_InvalidParams_Fails() {
         // Bypass traces running check.
-        doReturn(false).when(mProfilingService).areAnyTracesRunning();
+        doReturn(false).when(mSpyProfilingService).areAnyTracesRunning();
 
         // Mock rate limiter to allow.
         doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)
@@ -636,14 +661,14 @@ public final class ProfilingServiceTests {
 
         // Register callback.
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.registerResultsCallback(false, callback);
+        mSpyProfilingService.registerResultsCallback(false, callback);
 
         // Add an invalid parameter to bundle.
         Bundle params = new Bundle();
         params.putString("invalid_key", "invalid_value");
 
         // Kick off request.
-        mProfilingService.requestProfiling(
+        mSpyProfilingService.requestProfiling(
                 ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
                 params,
                 REQUEST_TAG,
@@ -668,7 +693,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testRequestProfiling_Allowed_StartProfilingThrows_Fails() {
         // Bypass traces running check.
-        doReturn(false).when(mProfilingService).areAnyTracesRunning();
+        doReturn(false).when(mSpyProfilingService).areAnyTracesRunning();
 
         // Mock rate limiter to allow.
         doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)
@@ -677,15 +702,15 @@ public final class ProfilingServiceTests {
 
         // Mock startProfilingProcess to throw RuntimeException.
         doThrow(new RuntimeException("Perfetto failed"))
-                .when(mProfilingService)
+                .when(mSpyProfilingService)
                 .startProfilingProcess(any(), anyString());
 
         // Register callback.
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.registerResultsCallback(false, callback);
+        mSpyProfilingService.registerResultsCallback(false, callback);
 
         // Kick off request.
-        mProfilingService.requestProfiling(
+        mSpyProfilingService.requestProfiling(
                 ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
                 null,
                 REQUEST_TAG,
@@ -715,7 +740,7 @@ public final class ProfilingServiceTests {
                 assertThrows(
                         SecurityException.class,
                         () ->
-                                mProfilingService.addProfilingTriggers(
+                                mSpyProfilingService.addProfilingTriggers(
                                         new ArrayList(), NOT_THIS_APP_PACKAGE_NAME));
         assertEquals(getErrorMessageForPackageDoesNotMatchUid(), throwable.getMessage());
     }
@@ -729,7 +754,9 @@ public final class ProfilingServiceTests {
         Throwable throwable =
                 assertThrows(
                         SecurityException.class,
-                        () -> mProfilingService.addAllProfilingTriggers(NOT_THIS_APP_PACKAGE_NAME));
+                        () ->
+                                mSpyProfilingService.addAllProfilingTriggers(
+                                        NOT_THIS_APP_PACKAGE_NAME));
         assertEquals(getErrorMessageForPackageDoesNotMatchUid(), throwable.getMessage());
     }
 
@@ -743,7 +770,7 @@ public final class ProfilingServiceTests {
                 assertThrows(
                         SecurityException.class,
                         () ->
-                                mProfilingService.removeProfilingTriggers(
+                                mSpyProfilingService.removeProfilingTriggers(
                                         new int[ProfilingTrigger.TRIGGER_TYPE_ANR],
                                         NOT_THIS_APP_PACKAGE_NAME));
         assertEquals(getErrorMessageForPackageDoesNotMatchUid(), throwable.getMessage());
@@ -758,7 +785,9 @@ public final class ProfilingServiceTests {
         Throwable throwable =
                 assertThrows(
                         SecurityException.class,
-                        () -> mProfilingService.clearProfilingTriggers(NOT_THIS_APP_PACKAGE_NAME));
+                        () ->
+                                mSpyProfilingService.clearProfilingTriggers(
+                                        NOT_THIS_APP_PACKAGE_NAME));
         assertEquals(getErrorMessageForPackageDoesNotMatchUid(), throwable.getMessage());
     }
 
@@ -772,7 +801,7 @@ public final class ProfilingServiceTests {
                 assertThrows(
                         SecurityException.class,
                         () ->
-                                mProfilingService.processTrigger(
+                                mSpyProfilingService.processTrigger(
                                         FAKE_UID,
                                         NOT_THIS_APP_PACKAGE_NAME,
                                         ProfilingTrigger.TRIGGER_TYPE_APP_REQUEST_RUNNING_TRACE,
@@ -791,7 +820,7 @@ public final class ProfilingServiceTests {
                 assertThrows(
                         SecurityException.class,
                         () ->
-                                mProfilingService.processTrigger(
+                                mSpyProfilingService.processTrigger(
                                         FAKE_UID,
                                         APP_PACKAGE_NAME,
                                         ProfilingTrigger.TRIGGER_TYPE_ANR,
@@ -804,8 +833,8 @@ public final class ProfilingServiceTests {
     @Test
     public void testAreAnyTracesRunning_True() {
         // Ensure no active tracing sessions tracked.
-        mProfilingService.mActiveTracingSessions.clear();
-        assertFalse(mProfilingService.areAnyTracesRunning());
+        mSpyProfilingService.mActiveTracingSessions.clear();
+        assertFalse(mSpyProfilingService.areAnyTracesRunning());
 
         // Create a tracing session.
         TracingSession tracingSession =
@@ -824,19 +853,19 @@ public final class ProfilingServiceTests {
 
         // Add trace to session and session to ProfilingService tracked sessions.
         tracingSession.setActiveTrace(mActiveTrace);
-        mProfilingService.mActiveTracingSessions.put(
+        mSpyProfilingService.mActiveTracingSessions.put(
                 (new UUID(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS)).toString(), tracingSession);
 
         // Confirm check returns that a trace is running.
-        assertTrue(mProfilingService.areAnyTracesRunning());
+        assertTrue(mSpyProfilingService.areAnyTracesRunning());
     }
 
     /** Test that checking if any traces are running works when trace is not running. */
     @Test
     public void testAreAnyTracesRunning_False() {
-        mProfilingService.mActiveTracingSessions.clear();
-        assertEquals(0, mProfilingService.mActiveTracingSessions.size());
-        assertFalse(mProfilingService.areAnyTracesRunning());
+        mSpyProfilingService.mActiveTracingSessions.clear();
+        assertEquals(0, mSpyProfilingService.mActiveTracingSessions.size());
+        assertFalse(mSpyProfilingService.areAnyTracesRunning());
 
         TracingSession tracingSession =
                 new TracingSession(
@@ -848,19 +877,19 @@ public final class ProfilingServiceTests {
                         KEY_MOST_SIG_BITS,
                         KEY_LEAST_SIG_BITS,
                         TRIGGER_TYPE_NONE);
-        mProfilingService.mActiveTracingSessions.put(
+        mSpyProfilingService.mActiveTracingSessions.put(
                 (new UUID(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS)).toString(), tracingSession);
 
         // Confirm no traces are running because the 1 we added is not in a running state.
-        assertFalse(mProfilingService.areAnyTracesRunning());
+        assertFalse(mSpyProfilingService.areAnyTracesRunning());
     }
 
     /** Test that cleaning up active traces list works correctly. */
     @Test
     public void testActiveTracesCleanup() {
-        mProfilingService.mActiveTracingSessions.clear();
-        assertEquals(0, mProfilingService.mActiveTracingSessions.size());
-        assertFalse(mProfilingService.areAnyTracesRunning());
+        mSpyProfilingService.mActiveTracingSessions.clear();
+        assertEquals(0, mSpyProfilingService.mActiveTracingSessions.size());
+        assertFalse(mSpyProfilingService.areAnyTracesRunning());
 
         TracingSession tracingSession =
                 new TracingSession(
@@ -872,35 +901,35 @@ public final class ProfilingServiceTests {
                         KEY_MOST_SIG_BITS,
                         KEY_LEAST_SIG_BITS,
                         TRIGGER_TYPE_NONE);
-        mProfilingService.mActiveTracingSessions.put(
+        mSpyProfilingService.mActiveTracingSessions.put(
                 (new UUID(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS)).toString(), tracingSession);
 
         // Confirm the session was added.
-        assertEquals(1, mProfilingService.mActiveTracingSessions.size());
+        assertEquals(1, mSpyProfilingService.mActiveTracingSessions.size());
 
         // Confirm no traces are running because the 1 we added is not in a running state.
-        assertFalse(mProfilingService.areAnyTracesRunning());
+        assertFalse(mSpyProfilingService.areAnyTracesRunning());
 
         // Now run a cleanup of the non running session.
-        mProfilingService.cleanupActiveTracingSessions();
+        mSpyProfilingService.cleanupActiveTracingSessions();
 
         // Confirm the non running session was cleaned up.
-        assertEquals(0, mProfilingService.mActiveTracingSessions.size());
+        assertEquals(0, mSpyProfilingService.mActiveTracingSessions.size());
     }
 
     /** Test that request cancel trace does nothing if no trace is running. */
     @Test
     public void testRequestCancel_NotRunning() {
         // Ensure no active tracing sessions tracked.
-        mProfilingService.mActiveTracingSessions.clear();
-        assertFalse(mProfilingService.areAnyTracesRunning());
+        mSpyProfilingService.mActiveTracingSessions.clear();
+        assertFalse(mSpyProfilingService.areAnyTracesRunning());
 
         // Register callback.
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.registerResultsCallback(false, callback);
+        mSpyProfilingService.registerResultsCallback(false, callback);
 
         // Request cancellation.
-        mProfilingService.requestCancel(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
+        mSpyProfilingService.requestCancel(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
 
         // Confirm callback was not triggerd with a result because there was no trace to stop.
         assertFalse(callback.mResultSent);
@@ -912,11 +941,11 @@ public final class ProfilingServiceTests {
      */
     @Test
     public void testStopActiveProfiling_Success() {
-        doNothing().when(mProfilingService).enforceSystemCaller();
-        mProfilingService.mActiveTracingSessions.clear();
+        doNothing().when(mSpyProfilingService).enforceSystemCaller();
+        mSpyProfilingService.mActiveTracingSessions.clear();
 
         // Set up a TestLooperManager to control the handler thread.
-        mLooperManager = setupTestLooper(mProfilingService);
+        mLooperManager = setupTestLooper(mSpyProfilingService);
 
         // Create a running tracing session that matches the criteria
         TracingSession session =
@@ -930,17 +959,17 @@ public final class ProfilingServiceTests {
                         KEY_LEAST_SIG_BITS,
                         ProfilingTrigger.TRIGGER_TYPE_COLD_START);
 
-        mProfilingService.mActiveTracingSessions.put(session.getKey(), session);
+        mSpyProfilingService.mActiveTracingSessions.put(session.getKey(), session);
 
         // Call cancelActiveProfiling with matching parameters
-        mProfilingService.stopActiveProfiling(
+        mSpyProfilingService.stopActiveProfiling(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_COLD_START);
 
         // Run the handler callbacks immediately.
         executePendingMessages();
 
         // Verify stopProfiling was actually called
-        verify(mProfilingService)
+        verify(mSpyProfilingService)
                 .stopProfiling(
                         eq(session), eq(LoggingHelper.PROFILING_STOPPED_REASON_SYSTEM_REQUESTED));
     }
@@ -951,11 +980,11 @@ public final class ProfilingServiceTests {
      */
     @Test
     public void testStopActiveProfiling_NoMatchingSession() {
-        doNothing().when(mProfilingService).enforceSystemCaller();
-        mProfilingService.mActiveTracingSessions.clear();
+        doNothing().when(mSpyProfilingService).enforceSystemCaller();
+        mSpyProfilingService.mActiveTracingSessions.clear();
 
         // Set up a TestLooperManager to control the handler thread.
-        mLooperManager = setupTestLooper(mProfilingService);
+        mLooperManager = setupTestLooper(mSpyProfilingService);
 
         // Add a non-matching session
         TracingSession nonMatchingSession =
@@ -969,30 +998,30 @@ public final class ProfilingServiceTests {
                         KEY_LEAST_SIG_BITS + 1,
                         ProfilingTrigger.TRIGGER_TYPE_COLD_START);
 
-        mProfilingService.mActiveTracingSessions.put(
+        mSpyProfilingService.mActiveTracingSessions.put(
                 nonMatchingSession.getKey(), nonMatchingSession);
 
         // Call cancelActiveProfiling with parameters that won't match any active session
-        mProfilingService.stopActiveProfiling(
+        mSpyProfilingService.stopActiveProfiling(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_COLD_START);
 
         // Run the handler callbacks immediately.
         executePendingMessages();
 
         // Verify that stopProfiling was never called
-        verify(mProfilingService, never()).stopProfiling(any(TracingSession.class), anyInt());
+        verify(mSpyProfilingService, never()).stopProfiling(any(TracingSession.class), anyInt());
     }
 
     @Test
     public void testStopActiveProfiling_TriggerTypeUnsupported() {
-        doNothing().when(mProfilingService).enforceSystemCaller();
+        doNothing().when(mSpyProfilingService).enforceSystemCaller();
 
         // Calling cancelActiveProfiling with TRIGGER_TYPE_ANR will be ignored.
-        mProfilingService.stopActiveProfiling(
+        mSpyProfilingService.stopActiveProfiling(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_ANR);
 
         // Code returns early, it never calls getHandler.
-        verify(mProfilingService, never()).getHandler();
+        verify(mSpyProfilingService, never()).getHandler();
     }
 
     /**
@@ -1006,14 +1035,14 @@ public final class ProfilingServiceTests {
                 assertThrows(
                         SecurityException.class,
                         () ->
-                                mProfilingService.stopActiveProfiling(
+                                mSpyProfilingService.stopActiveProfiling(
                                         FAKE_UID,
                                         APP_PACKAGE_NAME,
                                         ProfilingTrigger.TRIGGER_TYPE_COLD_START));
         assertEquals(NOT_SYSTEM_CALLER_SECURITY_EXCEPTION, throwable.getMessage());
 
         // Verify that stopProfiling was never called
-        verify(mProfilingService, never()).stopProfiling(any(TracingSession.class), anyInt());
+        verify(mSpyProfilingService, never()).stopProfiling(any(TracingSession.class), anyInt());
     }
 
     /** Test that rate limiter correctly persists and restores data. */
@@ -1869,10 +1898,10 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.PROFILING_FINISHED);
 
         // Trigger an advance to a subsequent state.
-        mProfilingService.advanceTracingSession(session, TracingState.ERROR_OCCURRED);
+        mSpyProfilingService.advanceTracingSession(session, TracingState.ERROR_OCCURRED);
 
         // Ensure it attempts to send a callback to the requester and does not advance.
-        verify(mProfilingService, times(1))
+        verify(mSpyProfilingService, times(1))
                 .processTracingSessionResultCallback(any(), eq(false));
     }
 
@@ -1882,7 +1911,7 @@ public final class ProfilingServiceTests {
         // Override cleanupTracingSession to do nothing or it will call through to
         // advanceTracingSession after cleanup and we need to confirm that advanceTracingSession is
         // not immediately called.
-        doNothing().when(mProfilingService).cleanupTracingSession(any(), anyBoolean());
+        doNothing().when(mSpyProfilingService).cleanupTracingSession(any(), anyBoolean());
 
         // Create a session with some state.
         TracingSession session =
@@ -1898,11 +1927,11 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.APPROVED);
 
         // Attempt to advance to earlier state.
-        mProfilingService.advanceTracingSession(session, TracingState.REQUESTED);
+        mSpyProfilingService.advanceTracingSession(session, TracingState.REQUESTED);
 
         // Ensure service determines something is broken, does not try to advance, and triggers a
         // cleanup.
-        verify(mProfilingService, times(1)).cleanupTracingSession(any(), anyBoolean());
+        verify(mSpyProfilingService, times(1)).cleanupTracingSession(any(), anyBoolean());
     }
 
     /**
@@ -1914,7 +1943,7 @@ public final class ProfilingServiceTests {
         // Override cleanupTracingSession to do nothing or it will call through to
         // advanceTracingSession after cleanup and we need to confirm that advanceTracingSession is
         // not immediately called.
-        doNothing().when(mProfilingService).cleanupTracingSession(any(), anyBoolean());
+        doNothing().when(mSpyProfilingService).cleanupTracingSession(any(), anyBoolean());
 
         // Create a session with some state.
         TracingSession session =
@@ -1933,11 +1962,11 @@ public final class ProfilingServiceTests {
         assertEquals(0, session.getRetryCount());
 
         // Attempt to advance with null new state.
-        mProfilingService.advanceTracingSession(session, null);
+        mSpyProfilingService.advanceTracingSession(session, null);
 
         // Ensure service determines something is broken, does not try to advance, and triggers a
         // cleanup.
-        verify(mProfilingService, times(1)).cleanupTracingSession(any(), anyBoolean());
+        verify(mSpyProfilingService, times(1)).cleanupTracingSession(any(), anyBoolean());
     }
 
     /**
@@ -1947,7 +1976,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuePersist_PersistAndRestore() {
         // Clear the queue.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // A 2nd fake uid so we can have records belonging to multiple uids.
         int fakeUid2 = FAKE_UID + 1;
@@ -2004,38 +2033,38 @@ public final class ProfilingServiceTests {
         sessionListUid2.add(session3);
 
         // Add each of the lists to the queue.
-        mProfilingService.mQueuedTracingResults.put(FAKE_UID, sessionListUid1);
-        mProfilingService.mQueuedTracingResults.put(fakeUid2, sessionListUid2);
+        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, sessionListUid1);
+        mSpyProfilingService.mQueuedTracingResults.put(fakeUid2, sessionListUid2);
 
         // Trigger a persist.
-        mProfilingService.persistQueueToDisk();
+        mSpyProfilingService.persistQueueToDisk();
 
         // Confirm file was written to
-        confirmNonEmptyFileExists(mProfilingService.mPersistQueueFile);
+        confirmNonEmptyFileExists(mSpyProfilingService.mPersistQueueFile);
 
         // Clear the queue so we can ensure it is reloaded properly.
-        mProfilingService.mQueuedTracingResults.clear();
-        assertEquals(0, mProfilingService.mQueuedTracingResults.size());
+        mSpyProfilingService.mQueuedTracingResults.clear();
+        assertEquals(0, mSpyProfilingService.mQueuedTracingResults.size());
 
         // Load the queue from disk.
-        mProfilingService.loadQueueFromPersistedData();
+        mSpyProfilingService.loadQueueFromPersistedData();
 
         // Finally, verify the loaded contents match the ones that were persisted.
         // First check that the queue contains 2 lists, as added above.
-        assertEquals(2, mProfilingService.mQueuedTracingResults.size());
+        assertEquals(2, mSpyProfilingService.mQueuedTracingResults.size());
 
         // Now, confirm that there are 2 queued results belonging to the first uid, and 1 belonging
         // to the 2nd uid, as defined above.
-        assertEquals(2, mProfilingService.mQueuedTracingResults.get(FAKE_UID).size());
-        assertEquals(1, mProfilingService.mQueuedTracingResults.get(fakeUid2).size());
+        assertEquals(2, mSpyProfilingService.mQueuedTracingResults.get(FAKE_UID).size());
+        assertEquals(1, mSpyProfilingService.mQueuedTracingResults.get(fakeUid2).size());
 
         // Lastly, check that each loaded session is equal its persisted counterpart.
         confirmTracingSessionsEqual(
-                session1, mProfilingService.mQueuedTracingResults.get(FAKE_UID).get(0));
+                session1, mSpyProfilingService.mQueuedTracingResults.get(FAKE_UID).get(0));
         confirmTracingSessionsEqual(
-                session2, mProfilingService.mQueuedTracingResults.get(FAKE_UID).get(1));
+                session2, mSpyProfilingService.mQueuedTracingResults.get(FAKE_UID).get(1));
         confirmTracingSessionsEqual(
-                session3, mProfilingService.mQueuedTracingResults.get(fakeUid2).get(0));
+                session3, mSpyProfilingService.mQueuedTracingResults.get(fakeUid2).get(0));
     }
 
     /**
@@ -2045,18 +2074,18 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuePersist_NoPersistFile() {
         // Clear the queue.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // Ensure the file doesn't exist.
-        mProfilingService.mPersistQueueFile.delete();
-        assertFalse(mProfilingService.mPersistQueueFile.exists());
+        mSpyProfilingService.mPersistQueueFile.delete();
+        assertFalse(mSpyProfilingService.mPersistQueueFile.exists());
 
         // Load the queue from disk.
-        mProfilingService.loadQueueFromPersistedData();
+        mSpyProfilingService.loadQueueFromPersistedData();
 
         // Ensure queue still empty.
-        assertEquals(0, mProfilingService.mQueuedTracingResults.size());
-        verify(mProfilingService, times(0)).deletePersistQueueFile();
+        assertEquals(0, mSpyProfilingService.mQueuedTracingResults.size());
+        verify(mSpyProfilingService, times(0)).deletePersistQueueFile();
     }
 
     /**
@@ -2066,22 +2095,22 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuePersist_EmptyPersistFile() throws Exception {
         // Clear the queue.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // Ensure the file exists and is empty.
-        mProfilingService.mPersistQueueFile.delete();
-        assertFalse(mProfilingService.mPersistQueueFile.exists());
-        mProfilingService.mPersistQueueFile.createNewFile();
-        assertTrue(mProfilingService.mPersistQueueFile.exists());
-        assertEquals(0L, mProfilingService.mPersistQueueFile.length());
+        mSpyProfilingService.mPersistQueueFile.delete();
+        assertFalse(mSpyProfilingService.mPersistQueueFile.exists());
+        mSpyProfilingService.mPersistQueueFile.createNewFile();
+        assertTrue(mSpyProfilingService.mPersistQueueFile.exists());
+        assertEquals(0L, mSpyProfilingService.mPersistQueueFile.length());
 
         // Load the queue from disk.
-        mProfilingService.loadQueueFromPersistedData();
+        mSpyProfilingService.loadQueueFromPersistedData();
 
         // Ensure that the queue is still empty and that a delete was attempted as expected for the
         // bad file state.
-        assertEquals(0, mProfilingService.mQueuedTracingResults.size());
-        verify(mProfilingService, times(1)).deletePersistQueueFile();
+        assertEquals(0, mSpyProfilingService.mQueuedTracingResults.size());
+        verify(mSpyProfilingService, times(1)).deletePersistQueueFile();
     }
 
     /**
@@ -2091,24 +2120,24 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuePersist_BadPersistFile() throws Exception {
         // Clear the queue.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // Ensure the file exists and is empty.
-        mProfilingService.mPersistQueueFile.delete();
-        mProfilingService.mPersistQueueFile.createNewFile();
+        mSpyProfilingService.mPersistQueueFile.delete();
+        mSpyProfilingService.mPersistQueueFile.createNewFile();
         FileOutputStream fileOutputStream =
-                new FileOutputStream(mProfilingService.mPersistQueueFile);
+                new FileOutputStream(mSpyProfilingService.mPersistQueueFile);
         fileOutputStream.write("some text that is definitely not a proto".getBytes());
         fileOutputStream.close();
-        confirmNonEmptyFileExists(mProfilingService.mPersistQueueFile);
+        confirmNonEmptyFileExists(mSpyProfilingService.mPersistQueueFile);
 
         // Load the queue from disk.
-        mProfilingService.loadQueueFromPersistedData();
+        mSpyProfilingService.loadQueueFromPersistedData();
 
         // Ensure that the queue is still empty and that a delete was attempted as expected for the
         // bad file state.
-        assertEquals(0, mProfilingService.mQueuedTracingResults.size());
-        verify(mProfilingService, times(1)).deletePersistQueueFile();
+        assertEquals(0, mSpyProfilingService.mQueuedTracingResults.size());
+        verify(mSpyProfilingService, times(1)).deletePersistQueueFile();
     }
 
     /**
@@ -2127,7 +2156,7 @@ public final class ProfilingServiceTests {
                 60 * 60 * 1000);
 
         // Clear the queue.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // Populate the queue.
         List<TracingSession> sessionList = new ArrayList<TracingSession>();
@@ -2159,25 +2188,25 @@ public final class ProfilingServiceTests {
 
         sessionList.add(session1);
         sessionList.add(session2);
-        mProfilingService.mQueuedTracingResults.put(FAKE_UID, sessionList);
+        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, sessionList);
 
         // Trigger a persist.
-        mProfilingService.maybePersistToDisk();
+        mSpyProfilingService.maybePersistToDisk();
 
         // Confirm that it actually persisted.
-        verify(mProfilingService, times(1)).persistQueueToDisk();
-        assertTrue(mProfilingService.mPersistQueueFile.exists());
+        verify(mSpyProfilingService, times(1)).persistQueueToDisk();
+        assertTrue(mSpyProfilingService.mPersistQueueFile.exists());
 
         // Delete the file so we can confirm the next call does nothing.
-        assertTrue(mProfilingService.mPersistQueueFile.delete());
+        assertTrue(mSpyProfilingService.mPersistQueueFile.delete());
 
         // Finally, trigger another persist.
-        mProfilingService.maybePersistToDisk();
+        mSpyProfilingService.maybePersistToDisk();
 
         // And confirm the persist did not immediately run.
-        assertFalse(mProfilingService.mPersistQueueFile.exists());
+        assertFalse(mSpyProfilingService.mPersistQueueFile.exists());
         // Verify with same value as earlier so we know it didn't get triggered again.
-        verify(mProfilingService, times(1)).persistQueueToDisk();
+        verify(mSpyProfilingService, times(1)).persistQueueToDisk();
     }
 
     /**
@@ -2199,7 +2228,7 @@ public final class ProfilingServiceTests {
                 5 * 1000);
 
         // Clear the queue.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // Populate the queue.
         TracingSession session =
@@ -2217,29 +2246,29 @@ public final class ProfilingServiceTests {
 
         List<TracingSession> sessionList = new ArrayList<TracingSession>();
         sessionList.add(session);
-        mProfilingService.mQueuedTracingResults.put(FAKE_UID, sessionList);
+        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, sessionList);
 
         // Trigger a persist.
-        mProfilingService.maybePersistToDisk();
+        mSpyProfilingService.maybePersistToDisk();
 
         // Confirm that it actually persisted.
-        assertTrue(mProfilingService.mPersistQueueFile.exists());
+        assertTrue(mSpyProfilingService.mPersistQueueFile.exists());
 
         // Delete the file so that we can later use its existence to confirm whether the next
         // persist occurred.
-        assertTrue(mProfilingService.mPersistQueueFile.delete());
+        assertTrue(mSpyProfilingService.mPersistQueueFile.delete());
 
         // Trigger another persist.
-        mProfilingService.maybePersistToDisk();
+        mSpyProfilingService.maybePersistToDisk();
 
         // And confirm the persist did not immediately run.
-        assertFalse(mProfilingService.mPersistQueueFile.exists());
+        assertFalse(mSpyProfilingService.mPersistQueueFile.exists());
 
         // Wait 1 second longer than the configured delay to be sure the persist had time to finish.
         sleep(6 * 1000);
 
         // Finally, confirm that the file now exists.
-        assertTrue(mProfilingService.mPersistQueueFile.exists());
+        assertTrue(mSpyProfilingService.mPersistQueueFile.exists());
     }
 
     /**
@@ -2249,7 +2278,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testAppTriggersPersist_PersistAndRestore() {
         // First, clear the data structure.
-        mProfilingService.mAppTriggers.getMap().clear();
+        mSpyProfilingService.mAppTriggers.getMap().clear();
 
         // Create 3 triggers belonging to 2 uids. Add a last triggered time to one of them.
         ProfilingTriggerData trigger1 =
@@ -2279,38 +2308,38 @@ public final class ProfilingServiceTests {
         SparseArray<ProfilingTriggerData> triggerArray2 = new SparseArray<ProfilingTriggerData>();
         triggerArray2.put(ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN, trigger3);
 
-        mProfilingService.mAppTriggers.put(APP_PACKAGE_NAME, FAKE_UID, triggerArray1);
-        mProfilingService.mAppTriggers.put(APP_PACKAGE_NAME, FAKE_UID_2, triggerArray2);
+        mSpyProfilingService.mAppTriggers.put(APP_PACKAGE_NAME, FAKE_UID, triggerArray1);
+        mSpyProfilingService.mAppTriggers.put(APP_PACKAGE_NAME, FAKE_UID_2, triggerArray2);
 
         // Trigger a persist.
-        mProfilingService.persistAppTriggersToDisk();
+        mSpyProfilingService.persistAppTriggersToDisk();
 
         // Confirm file was written to
-        confirmNonEmptyFileExists(mProfilingService.mPersistAppTriggersFile);
+        confirmNonEmptyFileExists(mSpyProfilingService.mPersistAppTriggersFile);
 
         // Clear app triggers so we can ensure it is reloaded properly.
-        mProfilingService.mAppTriggers.getMap().clear();
-        assertEquals(0, mProfilingService.mAppTriggers.getMap().size());
+        mSpyProfilingService.mAppTriggers.getMap().clear();
+        assertEquals(0, mSpyProfilingService.mAppTriggers.getMap().size());
 
         // Load app triggers from disk.
-        mProfilingService.loadAppTriggersFromPersistedData();
+        mSpyProfilingService.loadAppTriggersFromPersistedData();
 
         // Finally, verify the loaded contents match the ones that were persisted.
         confirmProfilingTriggerEquals(
                 trigger1,
-                mProfilingService
+                mSpyProfilingService
                         .mAppTriggers
                         .get(APP_PACKAGE_NAME, FAKE_UID)
                         .get(ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN));
         confirmProfilingTriggerEquals(
                 trigger2,
-                mProfilingService
+                mSpyProfilingService
                         .mAppTriggers
                         .get(APP_PACKAGE_NAME, FAKE_UID)
                         .get(ProfilingTrigger.TRIGGER_TYPE_ANR));
         confirmProfilingTriggerEquals(
                 trigger3,
-                mProfilingService
+                mSpyProfilingService
                         .mAppTriggers
                         .get(APP_PACKAGE_NAME, FAKE_UID_2)
                         .get(ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN));
@@ -2323,24 +2352,24 @@ public final class ProfilingServiceTests {
     @Test
     public void testAppTriggersPersist_NoPersistFile() {
         // First, clear the data structure.
-        mProfilingService.mAppTriggers.getMap().clear();
+        mSpyProfilingService.mAppTriggers.getMap().clear();
 
         // Ensure the file doesn't exist.
-        mProfilingService.mPersistAppTriggersFile.delete();
-        assertFalse(mProfilingService.mPersistAppTriggersFile.exists());
+        mSpyProfilingService.mPersistAppTriggersFile.delete();
+        assertFalse(mSpyProfilingService.mPersistAppTriggersFile.exists());
 
         // Load app triggers from disk.
-        mProfilingService.loadAppTriggersFromPersistedData();
+        mSpyProfilingService.loadAppTriggersFromPersistedData();
 
         // Ensure that the triggers are still empty, that loaded was set to true, and that a delete
         // was not attempted as there was no file to delete.
-        expect.withMessage("mProfilingService.mAppTriggers.getMap().size()")
-                .that(mProfilingService.mAppTriggers.getMap().size())
+        expect.withMessage("mSpyProfilingService.mAppTriggers.getMap().size()")
+                .that(mSpyProfilingService.mAppTriggers.getMap().size())
                 .isEqualTo(0);
-        expect.withMessage("mProfilingService.mAppTriggersLoaded")
-                .that(mProfilingService.mAppTriggersLoaded)
+        expect.withMessage("mSpyProfilingService.mAppTriggersLoaded")
+                .that(mSpyProfilingService.mAppTriggersLoaded)
                 .isTrue();
-        verify(mProfilingService, times(0)).deletePersistAppTriggersFile();
+        verify(mSpyProfilingService, times(0)).deletePersistAppTriggersFile();
     }
 
     /**
@@ -2350,27 +2379,27 @@ public final class ProfilingServiceTests {
     @Test
     public void testAppTriggersPersist_EmptyPersistFile() throws Exception {
         // First, clear the data structure.
-        mProfilingService.mAppTriggers.getMap().clear();
+        mSpyProfilingService.mAppTriggers.getMap().clear();
 
         // Ensure the file exists and is empty.
-        mProfilingService.mPersistAppTriggersFile.delete();
-        assertFalse(mProfilingService.mPersistAppTriggersFile.exists());
-        mProfilingService.mPersistAppTriggersFile.createNewFile();
-        assertTrue(mProfilingService.mPersistAppTriggersFile.exists());
-        assertEquals(0L, mProfilingService.mPersistAppTriggersFile.length());
+        mSpyProfilingService.mPersistAppTriggersFile.delete();
+        assertFalse(mSpyProfilingService.mPersistAppTriggersFile.exists());
+        mSpyProfilingService.mPersistAppTriggersFile.createNewFile();
+        assertTrue(mSpyProfilingService.mPersistAppTriggersFile.exists());
+        assertEquals(0L, mSpyProfilingService.mPersistAppTriggersFile.length());
 
         // Load app triggers from disk.
-        mProfilingService.loadAppTriggersFromPersistedData();
+        mSpyProfilingService.loadAppTriggersFromPersistedData();
 
         // Ensure that the triggers are still empty, that loaded was set to true, and that a delete
         // was attempted as expected for the bad file state.
-        expect.withMessage("mProfilingService.mAppTriggers.getMap().size()")
-                .that(mProfilingService.mAppTriggers.getMap().size())
+        expect.withMessage("mSpyProfilingService.mAppTriggers.getMap().size()")
+                .that(mSpyProfilingService.mAppTriggers.getMap().size())
                 .isEqualTo(0);
-        expect.withMessage("mProfilingService.mAppTriggersLoaded")
-                .that(mProfilingService.mAppTriggersLoaded)
+        expect.withMessage("mSpyProfilingService.mAppTriggersLoaded")
+                .that(mSpyProfilingService.mAppTriggersLoaded)
                 .isTrue();
-        verify(mProfilingService, times(1)).deletePersistAppTriggersFile();
+        verify(mSpyProfilingService, times(1)).deletePersistAppTriggersFile();
     }
 
     /**
@@ -2380,29 +2409,29 @@ public final class ProfilingServiceTests {
     @Test
     public void testAppTriggersPersist_BadPersistFile() throws Exception {
         // First, clear the data structure.
-        mProfilingService.mAppTriggers.getMap().clear();
+        mSpyProfilingService.mAppTriggers.getMap().clear();
 
         // Ensure the file exists and contains some non proto contents.
-        mProfilingService.mPersistAppTriggersFile.delete();
-        mProfilingService.mPersistAppTriggersFile.createNewFile();
+        mSpyProfilingService.mPersistAppTriggersFile.delete();
+        mSpyProfilingService.mPersistAppTriggersFile.createNewFile();
         FileOutputStream fileOutputStream =
-                new FileOutputStream(mProfilingService.mPersistAppTriggersFile);
+                new FileOutputStream(mSpyProfilingService.mPersistAppTriggersFile);
         fileOutputStream.write("some text that is definitely not a proto".getBytes());
         fileOutputStream.close();
-        confirmNonEmptyFileExists(mProfilingService.mPersistAppTriggersFile);
+        confirmNonEmptyFileExists(mSpyProfilingService.mPersistAppTriggersFile);
 
         // Load app triggers from disk.
-        mProfilingService.loadAppTriggersFromPersistedData();
+        mSpyProfilingService.loadAppTriggersFromPersistedData();
 
         // Ensure that the triggers are still empty, that loaded was set to true, and that a delete
         // was attempted as expected for the bad file state.
-        expect.withMessage("mProfilingService.mAppTriggers.getMap().size()")
-                .that(mProfilingService.mAppTriggers.getMap().size())
+        expect.withMessage("mSpyProfilingService.mAppTriggers.getMap().size()")
+                .that(mSpyProfilingService.mAppTriggers.getMap().size())
                 .isEqualTo(0);
-        expect.withMessage("mProfilingService.mAppTriggersLoaded")
-                .that(mProfilingService.mAppTriggersLoaded)
+        expect.withMessage("mSpyProfilingService.mAppTriggersLoaded")
+                .that(mSpyProfilingService.mAppTriggersLoaded)
                 .isTrue();
-        verify(mProfilingService, times(1)).deletePersistAppTriggersFile();
+        verify(mSpyProfilingService, times(1)).deletePersistAppTriggersFile();
     }
 
     /**
@@ -2418,7 +2447,7 @@ public final class ProfilingServiceTests {
                 assertThrows(
                         IllegalArgumentException.class,
                         () ->
-                                mProfilingService.addProfilingTriggers(
+                                mSpyProfilingService.addProfilingTriggers(
                                         List.of(trigger), APP_PACKAGE_NAME));
         assertEquals("Trigger type is not supported", throwable.getMessage());
     }
@@ -2428,10 +2457,10 @@ public final class ProfilingServiceTests {
     public void testQueuedResult_RequestSpecificListener() {
         // Add a request specific callback.
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.registerResultsCallback(false, callback);
+        mSpyProfilingService.registerResultsCallback(false, callback);
 
         // Confirm handling queued results was not attempted.
-        verify(mProfilingService, times(0)).handleQueuedResults(anyInt());
+        verify(mSpyProfilingService, times(0)).handleQueuedResults(anyInt());
     }
 
     /** Test that adding a general listener does trigger handling queued results. */
@@ -2439,10 +2468,10 @@ public final class ProfilingServiceTests {
     public void testQueuedResult_GeneralListenerCallbackRegistered() {
         // Add a general callback.
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.registerResultsCallback(true, callback);
+        mSpyProfilingService.registerResultsCallback(true, callback);
 
         // Confirm handling queued results was attempted.
-        verify(mProfilingService, times(1)).handleQueuedResults(anyInt());
+        verify(mSpyProfilingService, times(1)).handleQueuedResults(anyInt());
     }
 
     /**
@@ -2452,17 +2481,17 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_GeneralListenerAdded() {
         // Notify service that a general listener was added to existing callback.
-        mProfilingService.generalListenerAdded();
+        mSpyProfilingService.generalListenerAdded();
 
         // Confirm handling queued results was attempted.
-        verify(mProfilingService, times(1)).handleQueuedResults(anyInt());
+        verify(mSpyProfilingService, times(1)).handleQueuedResults(anyInt());
     }
 
     /** Test that a queued result with an invalid state is discarded with no callback. */
     @Test
     public void testQueuedResult_InvalidState() {
         // Clear all existing queued results.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // Add a in progress session to queue with invalid state. PROFILING_STARTED is an invalid
         // state because mQueuedTracingResults should only contain sessions that have completed with
@@ -2480,18 +2509,18 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         session.setState(TracingState.PROFILING_STARTED);
         queue.add(session);
-        mProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
 
         // Add a callback directly with fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
+        mSpyProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mProfilingService.handleQueuedResults(FAKE_UID);
+        mSpyProfilingService.handleQueuedResults(FAKE_UID);
 
         // Confirm that the in progress result was deleted without triggering the callback
-        expect.withMessage("mProfilingService.mQueuedTracingResults.contains(FAKE_UID)")
-                .that(mProfilingService.mQueuedTracingResults.contains(FAKE_UID))
+        expect.withMessage("mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID)")
+                .that(mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID))
                 .isFalse();
         expect.withMessage("callback.mResultSent").that(callback.mResultSent).isFalse();
     }
@@ -2502,7 +2531,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_OverMaxRetries() throws Exception {
         // Clear all existing queued results.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // Override the retry count
         overrideDeviceConfig(
@@ -2523,18 +2552,18 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.PROFILING_FINISHED);
         session.setRetryCount(3);
         queue.add(session);
-        mProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
 
         // Add a callback directly with fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
+        mSpyProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mProfilingService.handleQueuedResults(FAKE_UID);
+        mSpyProfilingService.handleQueuedResults(FAKE_UID);
 
         // Confirm that the in progress result was deleted without triggering the callback
-        expect.withMessage("mProfilingService.mQueuedTracingResults.contains(FAKE_UID)")
-                .that(mProfilingService.mQueuedTracingResults.contains(FAKE_UID))
+        expect.withMessage("mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID)")
+                .that(mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID))
                 .isFalse();
         expect.withMessage("callback.mResultSent").that(callback.mResultSent).isFalse();
     }
@@ -2545,7 +2574,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_ProfilingFinished() {
         // Clear all existing queued results.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         int uid = Binder.getCallingUid();
 
@@ -2563,19 +2592,20 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         session.setState(TracingState.PROFILING_FINISHED);
         queue.add(session);
-        mProfilingService.mQueuedTracingResults.put(uid, queue);
+        mSpyProfilingService.mQueuedTracingResults.put(uid, queue);
 
         // Add a callback directly with fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.mResultCallbacks.put(uid, Arrays.asList(callback));
+        mSpyProfilingService.mResultCallbacks.put(uid, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mProfilingService.handleQueuedResults(uid);
+        mSpyProfilingService.handleQueuedResults(uid);
 
         // Confirm that the correct path was called. Callback will be for failed post processing
         // because we cannot copy from this context.
-        verify(mProfilingService, times(1)).beginMoveFileToAppStorage(any());
-        verify(mProfilingService, times(1)).processTracingSessionResultCallback(any(), eq(false));
+        verify(mSpyProfilingService, times(1)).beginMoveFileToAppStorage(any());
+        verify(mSpyProfilingService, times(1))
+                .processTracingSessionResultCallback(any(), eq(false));
         expect.withMessage("callback.mFileRequested").that(callback.mFileRequested).isTrue();
         expect.withMessage("callback.mResultSent").that(callback.mResultSent).isTrue();
         expect.withMessage("callback.mStatus")
@@ -2589,10 +2619,10 @@ public final class ProfilingServiceTests {
      */
     @Test
     public void testQueuedResult_ProfilingFinished_NoTraceData_Fails() {
-        doReturn(false).when(mProfilingService).tempProfileExists(any());
+        doReturn(false).when(mSpyProfilingService).tempProfileExists(any());
 
         // Clear all existing queued results.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         int uid = Binder.getCallingUid();
 
@@ -2610,24 +2640,24 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         session.setState(TracingState.PROFILING_FINISHED);
         queue.add(session);
-        mProfilingService.mQueuedTracingResults.put(uid, queue);
+        mSpyProfilingService.mQueuedTracingResults.put(uid, queue);
 
         // Add a profiling result callback
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.mResultCallbacks.put(uid, Arrays.asList(callback));
+        mSpyProfilingService.mResultCallbacks.put(uid, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mProfilingService.handleQueuedResults(uid);
+        mSpyProfilingService.handleQueuedResults(uid);
 
         // Confirm that it verifies for temp profile existence
-        verify(mProfilingService, times(1)).tempProfileExists(any());
+        verify(mSpyProfilingService, times(1)).tempProfileExists(any());
 
         // Confirm that it informs the user of error due to no profile data
         // being written and that an error message is provided.
         assertEquals(ProfilingResult.ERROR_FAILED_EXECUTING, callback.mStatus);
         assertNotNull(callback.mError);
 
-        verify(mProfilingService, times(0)).beginMoveFileToAppStorage(any());
+        verify(mSpyProfilingService, times(0)).beginMoveFileToAppStorage(any());
     }
 
     /**
@@ -2637,7 +2667,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_TraceUnredacted() {
         // Clear all existing queued results.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // Add a in progress session to queue with too many retries
         List<TracingSession> queue = new ArrayList<TracingSession>();
@@ -2655,14 +2685,14 @@ public final class ProfilingServiceTests {
         // Set profiling start time to ensure the session is not cleaned up by being deemed too old.
         session.setProfilingStartTimeMs(System.currentTimeMillis());
         queue.add(session);
-        mProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
 
         // Add a callback directly with fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
+        mSpyProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
 
-        mProfilingService.handleQueuedResults(FAKE_UID);
-        verify(mProfilingService, times(1)).handleRedactionRequiredResult(any());
+        mSpyProfilingService.handleQueuedResults(FAKE_UID);
+        verify(mSpyProfilingService, times(1)).handleRedactionRequiredResult(any());
         // Confirm that the correct path was called. Callback will be for failed post processing
         // because we cannot copy from this context.
         expect.withMessage("callback.mResultSent").that(callback.mResultSent).isTrue();
@@ -2675,7 +2705,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_TraceRedacted() {
         // Clear all existing queued results.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         int uid = Binder.getCallingUid();
 
@@ -2694,18 +2724,19 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.REDACTED);
         session.setProfilingStartTimeMs(System.currentTimeMillis());
         queue.add(session);
-        mProfilingService.mQueuedTracingResults.put(uid, queue);
+        mSpyProfilingService.mQueuedTracingResults.put(uid, queue);
 
         // Add a callback directly
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.mResultCallbacks.put(uid, Arrays.asList(callback));
+        mSpyProfilingService.mResultCallbacks.put(uid, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mProfilingService.handleQueuedResults(uid);
+        mSpyProfilingService.handleQueuedResults(uid);
 
         // Confirm that the correct path was called.
-        verify(mProfilingService, times(1)).beginMoveFileToAppStorage(any());
-        verify(mProfilingService, times(1)).processTracingSessionResultCallback(any(), eq(false));
+        verify(mSpyProfilingService, times(1)).beginMoveFileToAppStorage(any());
+        verify(mSpyProfilingService, times(1))
+                .processTracingSessionResultCallback(any(), eq(false));
         expect.withMessage("callback.mFileRequested").that(callback.mFileRequested).isTrue();
         expect.withMessage("callback.mResultSent").that(callback.mResultSent).isTrue();
         expect.withMessage("callback.mStatus")
@@ -2720,7 +2751,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_StackSampling_RedactionEnabled() {
         // Clear all existing queued results.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         int uid = Binder.getCallingUid();
 
@@ -2739,18 +2770,19 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.REDACTED);
         session.setProfilingStartTimeMs(System.currentTimeMillis());
         queue.add(session);
-        mProfilingService.mQueuedTracingResults.put(uid, queue);
+        mSpyProfilingService.mQueuedTracingResults.put(uid, queue);
 
         // Add a callback directly
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.mResultCallbacks.put(uid, Arrays.asList(callback));
+        mSpyProfilingService.mResultCallbacks.put(uid, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mProfilingService.handleQueuedResults(uid);
+        mSpyProfilingService.handleQueuedResults(uid);
 
         // Confirm that the correct path was called.
-        verify(mProfilingService, times(1)).beginMoveFileToAppStorage(any());
-        verify(mProfilingService, times(1)).processTracingSessionResultCallback(any(), eq(false));
+        verify(mSpyProfilingService, times(1)).beginMoveFileToAppStorage(any());
+        verify(mSpyProfilingService, times(1))
+                .processTracingSessionResultCallback(any(), eq(false));
         expect.withMessage("callback.mFileRequested").that(callback.mFileRequested).isTrue();
         expect.withMessage("callback.mResultSent").that(callback.mResultSent).isTrue();
         expect.withMessage("callback.mStatus")
@@ -2768,7 +2800,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_AlreadyCopied() {
         // Clear all existing queued results.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // Add a in progress session to queue with too many retries
         List<TracingSession> queue = new ArrayList<TracingSession>();
@@ -2785,20 +2817,20 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.COPIED_FILE);
         session.setError(ProfilingResult.ERROR_NONE);
         queue.add(session);
-        mProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
 
         // Add a callback directly with fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
+        mSpyProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mProfilingService.handleQueuedResults(FAKE_UID);
+        mSpyProfilingService.handleQueuedResults(FAKE_UID);
 
         // Confirm that the correct path was called and a success callback was received.
         // And does not advance.
-        verify(mProfilingService, times(1))
+        verify(mSpyProfilingService, times(1))
                 .processTracingSessionResultCallback(any(), eq(false));
-        assertFalse(mProfilingService.mQueuedTracingResults.contains(FAKE_UID));
+        assertFalse(mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID));
     }
 
     /**
@@ -2808,7 +2840,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_ErrorOccurred() {
         // Clear all existing queued results.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // Add a in progress session to queue with state error occurred
         List<TracingSession> queue = new ArrayList<TracingSession>();
@@ -2825,18 +2857,18 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.ERROR_OCCURRED);
         session.setError(ProfilingResult.ERROR_UNKNOWN);
         queue.add(session);
-        mProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
 
         // Add a callback directly with fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
+        mSpyProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mProfilingService.handleQueuedResults(FAKE_UID);
+        mSpyProfilingService.handleQueuedResults(FAKE_UID);
 
         // Confirm that the correct path was called and an error callback was received.
         // And does not advance.
-        verify(mProfilingService, times(1))
+        verify(mSpyProfilingService, times(1))
                 .processTracingSessionResultCallback(any(), eq(false));
         expect.withMessage("callback.mResultSent").that(callback.mResultSent).isTrue();
         expect.withMessage("callback.mStatus")
@@ -2851,7 +2883,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_NotifiedRequester() {
         // Clear all existing queued results.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // Add a in progress session to queue with state notified requester
         List<TracingSession> queue = new ArrayList<TracingSession>();
@@ -2868,19 +2900,19 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.NOTIFIED_REQUESTER);
         session.setError(ProfilingResult.ERROR_NONE);
         queue.add(session);
-        mProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
 
         // Add a callback directly with fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
+        mSpyProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mProfilingService.handleQueuedResults(FAKE_UID);
+        mSpyProfilingService.handleQueuedResults(FAKE_UID);
 
         // Confirm that the correct path was called.
-        verify(mProfilingService, times(1)).cleanupTracingSession(any(), anyBoolean());
-        expect.withMessage("mProfilingService.mQueuedTracingResults.contains(FAKE_UID)")
-                .that(mProfilingService.mQueuedTracingResults.contains(FAKE_UID))
+        verify(mSpyProfilingService, times(1)).cleanupTracingSession(any(), anyBoolean());
+        expect.withMessage("mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID)")
+                .that(mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID))
                 .isFalse();
         expect.withMessage("callback.mResultSent").that(callback.mResultSent).isFalse();
     }
@@ -2892,7 +2924,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_Cleanup() {
         // Clear all existing queued results.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // Add a in progress session to queue that was started more than max duration ago.
         List<TracingSession> queue = new ArrayList<TracingSession>();
@@ -2912,19 +2944,19 @@ public final class ProfilingServiceTests {
                         - 1000
                         - ProfilingService.QUEUED_RESULT_MAX_RETAINED_DURATION_MS);
         queue.add(session);
-        mProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
 
         int fakeUid2 = FAKE_UID + 1;
 
         // Add a callback directly with a different fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.mResultCallbacks.put(fakeUid2, Arrays.asList(callback));
+        mSpyProfilingService.mResultCallbacks.put(fakeUid2, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mProfilingService.handleQueuedResults(fakeUid2);
+        mSpyProfilingService.handleQueuedResults(fakeUid2);
 
         // Confirm the old result was cleaned up.
-        assertEquals(0, mProfilingService.mQueuedTracingResults.size());
+        assertEquals(0, mSpyProfilingService.mQueuedTracingResults.size());
     }
 
     /**
@@ -2934,7 +2966,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_CleanedUpStateRemoved() {
         // Clear all existing queued results.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // Add a session in CLEANED_UP state.
         List<TracingSession> queue = new ArrayList<TracingSession>();
@@ -2950,23 +2982,23 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         session.setState(TracingState.CLEANED_UP);
         queue.add(session);
-        mProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
 
         // Verify it was put in queue.
-        assertEquals(1, mProfilingService.mQueuedTracingResults.size());
+        assertEquals(1, mSpyProfilingService.mQueuedTracingResults.size());
 
         // Trigger handle queued results
-        mProfilingService.handleQueuedResults(FAKE_UID);
+        mSpyProfilingService.handleQueuedResults(FAKE_UID);
 
         // Confirm that the CLEANED_UP result was removed.
-        assertFalse(mProfilingService.mQueuedTracingResults.contains(FAKE_UID));
+        assertFalse(mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID));
     }
 
     /** Test that clearQueue works correctly, clearing queue and deleting files. */
     @Test
     public void testClearQueue() throws Exception {
         // Clear all existing queued results.
-        mProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         int uid = Binder.getCallingUid();
 
@@ -2985,22 +3017,22 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.PROFILING_FINISHED);
 
         queue.add(session);
-        mProfilingService.mQueuedTracingResults.put(uid, queue);
+        mSpyProfilingService.mQueuedTracingResults.put(uid, queue);
 
         // Verify queue is not empty
-        assertEquals(1, mProfilingService.mQueuedTracingResults.size());
+        assertEquals(1, mSpyProfilingService.mQueuedTracingResults.size());
 
         // Trigger clearQueue
-        mProfilingService.clearQueue();
+        mSpyProfilingService.clearQueue();
 
         // Confirm that the queue is empty
-        assertEquals(0, mProfilingService.mQueuedTracingResults.size());
+        assertEquals(0, mSpyProfilingService.mQueuedTracingResults.size());
 
         // Confirm deletePersistQueueFile was called
-        verify(mProfilingService, times(1)).deletePersistQueueFile();
+        verify(mSpyProfilingService, times(1)).deletePersistQueueFile();
     }
 
-    @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingService lock.
+    @SuppressWarnings("GuardedBy") // Suppress warning for mSpyProfilingService lock.
     @Test
     public void testTemporaryDirectoryCleanup_inActiveSession() throws Exception {
         // Setup the temporary directory in app storage so we can access it from this context. Make
@@ -3027,11 +3059,11 @@ public final class ProfilingServiceTests {
                         KEY_MOST_SIG_BITS,
                         TRIGGER_TYPE_NONE);
         session.setFileName(trackedFile.getName());
-        mProfilingService.mActiveTracingSessions.put(session.getKey(), session);
-        assertEquals(1, mProfilingService.mActiveTracingSessions.size());
+        mSpyProfilingService.mActiveTracingSessions.put(session.getKey(), session);
+        assertEquals(1, mSpyProfilingService.mActiveTracingSessions.size());
 
         // Now trigger the cleanup
-        mProfilingService.cleanupTemporaryDirectoryLocked(directory.getPath());
+        mSpyProfilingService.cleanupTemporaryDirectoryLocked(directory.getPath());
 
         // Finally, confirm that the 1 tracked file is still present and that the 2 non-tracked
         // files were deleted.
@@ -3040,7 +3072,7 @@ public final class ProfilingServiceTests {
         expect.withMessage("untrackedFile2.exists()").that(untrackedFile2.exists()).isFalse();
     }
 
-    @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingService lock.
+    @SuppressWarnings("GuardedBy") // Suppress warning for mSpyProfilingService lock.
     @Test
     public void testTemporaryDirectoryCleanup_inQueuedSession() throws Exception {
         // Setup the temporary directory in app storage so we can access it from this context. Make
@@ -3095,18 +3127,19 @@ public final class ProfilingServiceTests {
         session3.setFileName(trackedFile3.getName());
         // Put 1 session in one list.
         List<TracingSession> sessionList1 = new ArrayList<TracingSession>(Arrays.asList(session1));
-        mProfilingService.mQueuedTracingResults.put(FAKE_UID, sessionList1);
+        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, sessionList1);
         // Put 2 sessions in the other list.
         List<TracingSession> sessionList2 =
                 new ArrayList<TracingSession>(Arrays.asList(session2, session3));
-        mProfilingService.mQueuedTracingResults.put(fakeUid2, sessionList2);
+        mSpyProfilingService.mQueuedTracingResults.put(fakeUid2, sessionList2);
         // Add an empty list just for fun.
-        mProfilingService.mQueuedTracingResults.put(fakeUid2 + 1, new ArrayList<TracingSession>());
+        mSpyProfilingService.mQueuedTracingResults.put(
+                fakeUid2 + 1, new ArrayList<TracingSession>());
         // Make sure all lists have been added.
-        assertEquals(3, mProfilingService.mQueuedTracingResults.size());
+        assertEquals(3, mSpyProfilingService.mQueuedTracingResults.size());
 
         // Now trigger the cleanup
-        mProfilingService.cleanupTemporaryDirectoryLocked(directory.getPath());
+        mSpyProfilingService.cleanupTemporaryDirectoryLocked(directory.getPath());
 
         // Finally, confirm that the 3 tracked files are still present and that the 2 non-tracked
         // files were deleted.
@@ -3120,7 +3153,7 @@ public final class ProfilingServiceTests {
     /** Test that result callbacks are correctly cleaned up when new callbacks are added. */
     @Test
     public void testResultCallbacksCleanup() throws Exception {
-        mProfilingService.mResultCallbacks.clear();
+        mSpyProfilingService.mResultCallbacks.clear();
 
         // Create 4 callbacks and mock binder dead in 2 of them.
         ProfilingResultCallback callbackAlive1 = new ProfilingResultCallback();
@@ -3131,23 +3164,23 @@ public final class ProfilingServiceTests {
         doReturn(false).when(callbackDead2).isBinderAlive();
 
         // Register alive callback and confirm it's retained.
-        mProfilingService.registerResultsCallback(true, callbackAlive1);
-        assertEquals(1, mProfilingService.mResultCallbacks.get(Binder.getCallingUid()).size());
+        mSpyProfilingService.registerResultsCallback(true, callbackAlive1);
+        assertEquals(1, mSpyProfilingService.mResultCallbacks.get(Binder.getCallingUid()).size());
 
         // Register dead callback. Cleanup is not performed on just added callback so expect 2
         // callbacks to be present.
-        mProfilingService.registerResultsCallback(true, callbackDead1);
-        assertEquals(2, mProfilingService.mResultCallbacks.get(Binder.getCallingUid()).size());
+        mSpyProfilingService.registerResultsCallback(true, callbackDead1);
+        assertEquals(2, mSpyProfilingService.mResultCallbacks.get(Binder.getCallingUid()).size());
 
         // Register another dead callback. Cleanup is expected to remove the first dead callback and
         // leave the new one so size should still be 2.
-        mProfilingService.registerResultsCallback(true, callbackDead2);
-        assertEquals(2, mProfilingService.mResultCallbacks.get(Binder.getCallingUid()).size());
+        mSpyProfilingService.registerResultsCallback(true, callbackDead2);
+        assertEquals(2, mSpyProfilingService.mResultCallbacks.get(Binder.getCallingUid()).size());
 
         // Register another alive callback. Cleanup should now remove the 2nd dead callback leaving
         // the 2 alive callbacks in place.
-        mProfilingService.registerResultsCallback(true, callbackAlive2);
-        assertEquals(2, mProfilingService.mResultCallbacks.get(Binder.getCallingUid()).size());
+        mSpyProfilingService.registerResultsCallback(true, callbackAlive2);
+        assertEquals(2, mSpyProfilingService.mResultCallbacks.get(Binder.getCallingUid()).size());
     }
 
     /**
@@ -3157,22 +3190,22 @@ public final class ProfilingServiceTests {
     @Test
     public void testAddTriggers() throws Exception {
         // First, clear the data structure.
-        mProfilingService.mAppTriggers.getMap().clear();
+        mSpyProfilingService.mAppTriggers.getMap().clear();
 
         // Now add several triggers:
         // First add 2 different triggers to the same uid/package
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID,
                 APP_PACKAGE_NAME,
                 ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN,
                 RATE_LIMITING_0_HOURS_BETWEEN);
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID,
                 APP_PACKAGE_NAME,
                 ProfilingTrigger.TRIGGER_TYPE_ANR,
                 RATE_LIMITING_0_HOURS_BETWEEN);
         // And add one to another uid with the same package name.
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID_2,
                 APP_PACKAGE_NAME,
                 ProfilingTrigger.TRIGGER_TYPE_ANR,
@@ -3180,9 +3213,9 @@ public final class ProfilingServiceTests {
 
         // Grab the per process arrays.
         SparseArray<ProfilingTriggerData> uid1Triggers =
-                mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID);
+                mSpyProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID);
         SparseArray<ProfilingTriggerData> uid2Triggers =
-                mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID_2);
+                mSpyProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID_2);
 
         // Confirm they are represented correctly.
         assertEquals(2, uid1Triggers.size());
@@ -3207,13 +3240,13 @@ public final class ProfilingServiceTests {
                 0);
 
         // Now add a repeated trigger with 1 field changed.
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_ANR, 100);
 
         // Confirm the new value is set.
         assertEquals(
                 100,
-                mProfilingService
+                mSpyProfilingService
                         .mAppTriggers
                         .get(APP_PACKAGE_NAME, FAKE_UID)
                         .get(ProfilingTrigger.TRIGGER_TYPE_ANR)
@@ -3224,7 +3257,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testProcessTrigger_appLevelRateLimit_allow() throws Exception {
         // First, clear the data structure.
-        mProfilingService.mAppTriggers.getMap().clear();
+        mSpyProfilingService.mAppTriggers.getMap().clear();
 
         // Override the system rate limiter to always pass, we're not testing that here.
         doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)
@@ -3232,9 +3265,9 @@ public final class ProfilingServiceTests {
                 .isProfilingRequestAllowed(anyInt(), anyInt(), eq(true), any());
 
         // And setup some mocks.
-        mProfilingService.mSystemTriggeredTraceUniqueSessionName = "something_non_null";
+        mSpyProfilingService.mSystemTriggeredTraceUniqueSessionName = "something_non_null";
         doReturn(true).when(mActiveTrace).isAlive();
-        mProfilingService.mSystemTriggeredTraceProcess = mActiveTrace;
+        mSpyProfilingService.mSystemTriggeredTraceProcess = mActiveTrace;
 
         // Setup some rate limiting values. Since this is an allow test, set the last run to be 1
         // hour more than the rate limiting period.
@@ -3243,26 +3276,26 @@ public final class ProfilingServiceTests {
                 System.currentTimeMillis() - ((rateLimitingPeriodHours + 1) * 60L * 60L * 1000L);
 
         // Add the trigger we'll use.
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID,
                 APP_PACKAGE_NAME,
                 ProfilingTrigger.TRIGGER_TYPE_ANR,
                 rateLimitingPeriodHours);
 
         // Set the last run time.
-        mProfilingService
+        mSpyProfilingService
                 .mAppTriggers
                 .get(APP_PACKAGE_NAME, FAKE_UID)
                 .get(ProfilingTrigger.TRIGGER_TYPE_ANR)
                 .setLastTriggeredTimeMs(fakeLastTriggerTimeMs);
 
         // Now process the trigger.
-        mProfilingService.processTriggerInternal(
+        mSpyProfilingService.processTriggerInternal(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_ANR, null, null);
 
         // Get the new trigger time and make sure it's later than the fake one, indicating it ran.
         long newTriggerTime =
-                mProfilingService
+                mSpyProfilingService
                         .mAppTriggers
                         .get(APP_PACKAGE_NAME, FAKE_UID)
                         .get(ProfilingTrigger.TRIGGER_TYPE_ANR)
@@ -3274,7 +3307,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testProcessTrigger_appLevelRateLimit_deny() throws Exception {
         // First, clear the data structure.
-        mProfilingService.mAppTriggers.getMap().clear();
+        mSpyProfilingService.mAppTriggers.getMap().clear();
 
         // Override the system rate limiter to always pass, we're not testing that here.
         doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)
@@ -3282,9 +3315,9 @@ public final class ProfilingServiceTests {
                 .isProfilingRequestAllowed(anyInt(), anyInt(), eq(true), any());
 
         // And setup some mocks.
-        mProfilingService.mSystemTriggeredTraceUniqueSessionName = "something_non_null";
+        mSpyProfilingService.mSystemTriggeredTraceUniqueSessionName = "something_non_null";
         doReturn(true).when(mActiveTrace).isAlive();
-        mProfilingService.mSystemTriggeredTraceProcess = mActiveTrace;
+        mSpyProfilingService.mSystemTriggeredTraceProcess = mActiveTrace;
 
         // Setup some rate limiting values. Since this is a deny test, set the last run to be 1 hour
         // less than the rate limiting period.
@@ -3293,27 +3326,27 @@ public final class ProfilingServiceTests {
                 System.currentTimeMillis() - ((rateLimitingPeriodHours - 1) * 60L * 60L * 1000L);
 
         // Add the trigger we'll use,
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID,
                 APP_PACKAGE_NAME,
                 ProfilingTrigger.TRIGGER_TYPE_ANR,
                 rateLimitingPeriodHours);
 
         // Set the last run time.
-        mProfilingService
+        mSpyProfilingService
                 .mAppTriggers
                 .get(APP_PACKAGE_NAME, FAKE_UID)
                 .get(ProfilingTrigger.TRIGGER_TYPE_ANR)
                 .setLastTriggeredTimeMs(fakeLastTriggerTimeMs);
 
         // Now process the trigger.
-        mProfilingService.processTriggerInternal(
+        mSpyProfilingService.processTriggerInternal(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_ANR, null, null);
 
         // Get the new trigger time and make sure it's equal to the fake one, indicating it did not
         // run.
         long newTriggerTime =
-                mProfilingService
+                mSpyProfilingService
                         .mAppTriggers
                         .get(APP_PACKAGE_NAME, FAKE_UID)
                         .get(ProfilingTrigger.TRIGGER_TYPE_ANR)
@@ -3327,15 +3360,15 @@ public final class ProfilingServiceTests {
         overrideRateLimiterDefaults();
 
         // First, clear the data structure.
-        mProfilingService.mAppTriggers.getMap().clear();
+        mSpyProfilingService.mAppTriggers.getMap().clear();
 
         // And setup some mocks.
-        mProfilingService.mSystemTriggeredTraceUniqueSessionName = "something_non_null";
+        mSpyProfilingService.mSystemTriggeredTraceUniqueSessionName = "something_non_null";
         doReturn(true).when(mActiveTrace).isAlive();
-        mProfilingService.mSystemTriggeredTraceProcess = mActiveTrace;
+        mSpyProfilingService.mSystemTriggeredTraceProcess = mActiveTrace;
 
         // Add the trigger we'll use.
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID,
                 APP_PACKAGE_NAME,
                 ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN,
@@ -3343,7 +3376,7 @@ public final class ProfilingServiceTests {
                 RATE_LIMITING_0_HOURS_BETWEEN);
 
         // Now process the trigger.
-        mProfilingService.processTriggerInternal(
+        mSpyProfilingService.processTriggerInternal(
                 FAKE_UID,
                 APP_PACKAGE_NAME,
                 ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN,
@@ -3352,7 +3385,7 @@ public final class ProfilingServiceTests {
 
         // Get the new trigger time and make sure it's later than 0, indicating it ran.
         long newTriggerTime =
-                mProfilingService
+                mSpyProfilingService
                         .mAppTriggers
                         .get(APP_PACKAGE_NAME, FAKE_UID)
                         .get(ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN)
@@ -3366,12 +3399,12 @@ public final class ProfilingServiceTests {
         overrideRateLimiterDefaults();
 
         // First, clear the data structure.
-        mProfilingService.mAppTriggers.getMap().clear();
+        mSpyProfilingService.mAppTriggers.getMap().clear();
 
         // And setup some mocks.
-        mProfilingService.mSystemTriggeredTraceUniqueSessionName = "something_non_null";
+        mSpyProfilingService.mSystemTriggeredTraceUniqueSessionName = "something_non_null";
         doReturn(true).when(mActiveTrace).isAlive();
-        mProfilingService.mSystemTriggeredTraceProcess = mActiveTrace;
+        mSpyProfilingService.mSystemTriggeredTraceProcess = mActiveTrace;
 
         // Add record with high cost to rate limiter so that it won't allow future runs.
         getRateLimiterPastRunsHour().add(FAKE_UID, 1000, System.currentTimeMillis());
@@ -3380,7 +3413,7 @@ public final class ProfilingServiceTests {
         sleep(1);
 
         // Add the trigger we'll use,
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID,
                 APP_PACKAGE_NAME,
                 ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN,
@@ -3388,7 +3421,7 @@ public final class ProfilingServiceTests {
                 RATE_LIMITING_0_HOURS_BETWEEN);
 
         // Now process the trigger.
-        mProfilingService.processTriggerInternal(
+        mSpyProfilingService.processTriggerInternal(
                 FAKE_UID,
                 APP_PACKAGE_NAME,
                 ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN,
@@ -3397,7 +3430,7 @@ public final class ProfilingServiceTests {
 
         // Get the new trigger time and make sure it's equal to 0, indicating it did not run.
         long newTriggerTime =
-                mProfilingService
+                mSpyProfilingService
                         .mAppTriggers
                         .get(APP_PACKAGE_NAME, FAKE_UID)
                         .get(ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN)
@@ -3424,33 +3457,33 @@ public final class ProfilingServiceTests {
                 4);
 
         // Cancel the already scheduled future and set to null, if applicable.
-        if (mProfilingService.mStartSystemTriggeredTraceScheduledFuture != null) {
-            mProfilingService.mStartSystemTriggeredTraceScheduledFuture.cancel(true);
-            mProfilingService.mStartSystemTriggeredTraceScheduledFuture = null;
+        if (mSpyProfilingService.mStartSystemTriggeredTraceScheduledFuture != null) {
+            mSpyProfilingService.mStartSystemTriggeredTraceScheduledFuture.cancel(true);
+            mSpyProfilingService.mStartSystemTriggeredTraceScheduledFuture = null;
         }
 
         // Schedule a start of system triggered trace.
-        mProfilingService.scheduleNextSystemTriggeredTraceStart();
+        mSpyProfilingService.scheduleNextSystemTriggeredTraceStart();
 
         // Confirm the future is scheduled and that an attempt to start the trace has not occurred
         // yet.
-        assertNotNull(mProfilingService.mStartSystemTriggeredTraceScheduledFuture);
-        assertFalse(mProfilingService.mStartSystemTriggeredTraceScheduledFuture.isDone());
-        verify(mProfilingService, times(0)).startSystemTriggeredTrace();
+        assertNotNull(mSpyProfilingService.mStartSystemTriggeredTraceScheduledFuture);
+        assertFalse(mSpyProfilingService.mStartSystemTriggeredTraceScheduledFuture.isDone());
+        verify(mSpyProfilingService, times(0)).startSystemTriggeredTrace();
 
         // Wait for 2 seconds longer than the scheduled future delay so that the future can execute
         // once, but not twice. 2 seconds is selected as the extra delay because it is less than 3
         // which is set as min for period above, but also the highest value possible to give time to
         // execute.
         long delay =
-                mProfilingService.mStartSystemTriggeredTraceScheduledFuture.getDelay(
+                mSpyProfilingService.mStartSystemTriggeredTraceScheduledFuture.getDelay(
                         TimeUnit.SECONDS);
         sleep((delay + 2L) * 1000L);
 
         // Finally, confirm that the future ran by confirming that an attempt to start the trace was
         // made. We don't confirm that it actually started as we can't actually start the trace from
         // this context.
-        verify(mProfilingService, times(1)).startSystemTriggeredTrace();
+        verify(mSpyProfilingService, times(1)).startSystemTriggeredTrace();
     }
 
     /**
@@ -3460,68 +3493,69 @@ public final class ProfilingServiceTests {
     @Test
     public void testSystemTriggeredProfiling_AddTriggerAll() throws Exception {
         // First, clear the data structure.
-        mProfilingService.mAppTriggers.getMap().clear();
+        mSpyProfilingService.mAppTriggers.getMap().clear();
 
         // Add a trigger.
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_KILL_RECENTS, 0);
 
         // Verify that the trigger is added.
         assertTrue(
-                mProfilingService
+                mSpyProfilingService
                         .mAppTriggers
                         .get(APP_PACKAGE_NAME, FAKE_UID)
                         .contains(ProfilingTrigger.TRIGGER_TYPE_KILL_RECENTS));
 
         // Add all profiling triggers.
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTriggerData.TRIGGER_ALL, 0);
 
         // Verify that the all trigger was added and that previously registered one remained.
-        assertEquals(2, mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID).size());
+        assertEquals(2, mSpyProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID).size());
         assertTrue(
-                mProfilingService
+                mSpyProfilingService
                         .mAppTriggers
                         .get(APP_PACKAGE_NAME, FAKE_UID)
                         .contains(ProfilingTriggerData.TRIGGER_ALL));
         assertTrue(
-                mProfilingService
+                mSpyProfilingService
                         .mAppTriggers
                         .get(APP_PACKAGE_NAME, FAKE_UID)
                         .contains(ProfilingTrigger.TRIGGER_TYPE_KILL_RECENTS));
 
         // Add another trigger.
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_KILL_TASK_MANAGER, 0);
 
         // Verify that the new trigger was added, and that the previously present all and specific
         // triggers remain.
-        expect.withMessage("mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID).size()")
-                .that(mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID).size())
+        expect.withMessage(
+                        "mSpyProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID).size()")
+                .that(mSpyProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID).size())
                 .isEqualTo(3);
         expect.withMessage(
-                        "mProfilingService .mAppTriggers .get(APP_PACKAGE_NAME, FAKE_UID)"
+                        "mSpyProfilingService .mAppTriggers .get(APP_PACKAGE_NAME, FAKE_UID)"
                                 + " .contains(ProfilingTriggerData.TRIGGER_ALL)")
                 .that(
-                        mProfilingService
+                        mSpyProfilingService
                                 .mAppTriggers
                                 .get(APP_PACKAGE_NAME, FAKE_UID)
                                 .contains(ProfilingTriggerData.TRIGGER_ALL))
                 .isTrue();
         expect.withMessage(
-                        "mProfilingService .mAppTriggers .get(APP_PACKAGE_NAME, FAKE_UID)"
+                        "mSpyProfilingService .mAppTriggers .get(APP_PACKAGE_NAME, FAKE_UID)"
                                 + " .contains(ProfilingTrigger.TRIGGER_TYPE_KILL_TASK_MANAGER)")
                 .that(
-                        mProfilingService
+                        mSpyProfilingService
                                 .mAppTriggers
                                 .get(APP_PACKAGE_NAME, FAKE_UID)
                                 .contains(ProfilingTrigger.TRIGGER_TYPE_KILL_TASK_MANAGER))
                 .isTrue();
         expect.withMessage(
-                        "mProfilingService .mAppTriggers .get(APP_PACKAGE_NAME, FAKE_UID)"
+                        "mSpyProfilingService .mAppTriggers .get(APP_PACKAGE_NAME, FAKE_UID)"
                                 + " .contains(ProfilingTrigger.TRIGGER_TYPE_KILL_RECENTS)")
                 .that(
-                        mProfilingService
+                        mSpyProfilingService
                                 .mAppTriggers
                                 .get(APP_PACKAGE_NAME, FAKE_UID)
                                 .contains(ProfilingTrigger.TRIGGER_TYPE_KILL_RECENTS))
@@ -3535,35 +3569,35 @@ public final class ProfilingServiceTests {
     @Test
     public void testSystemTriggeredProfiling_GetTriggerDataObject() throws Exception {
         // First, clear the data structure.
-        mProfilingService.mAppTriggers.getMap().clear();
+        mSpyProfilingService.mAppTriggers.getMap().clear();
 
         // Get the trigger object for any trigger type.
         ProfilingTriggerData trigger =
-                mProfilingService.getTriggerDataObject(
+                mSpyProfilingService.getTriggerDataObject(
                         FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_KILL_FORCE_STOP);
 
         // Verify that the trigger object is null.
         assertNull(trigger);
 
         // Add all profiling triggers.
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTriggerData.TRIGGER_ALL, 0);
 
         // Get the trigger object for any trigger type.
         trigger =
-                mProfilingService.getTriggerDataObject(
+                mSpyProfilingService.getTriggerDataObject(
                         FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_KILL_FORCE_STOP);
 
         // Verify that the all triggers object is returned.
         assertEquals(ProfilingTriggerData.TRIGGER_ALL, trigger.getTriggerType());
 
         // Now add a specific trigger.
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_KILL_FORCE_STOP, 0);
 
         // Get the trigger object for the added trigger type.
         trigger =
-                mProfilingService.getTriggerDataObject(
+                mSpyProfilingService.getTriggerDataObject(
                         FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_KILL_FORCE_STOP);
 
         // Verify that the correct specific trigger type object is returned, and not the all
@@ -3573,7 +3607,7 @@ public final class ProfilingServiceTests {
 
         // Get the trigger object for a different not added trigger type.
         trigger =
-                mProfilingService.getTriggerDataObject(
+                mSpyProfilingService.getTriggerDataObject(
                         FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_KILL_RECENTS);
 
         // Verify that the all triggers object is returned.
@@ -3583,42 +3617,42 @@ public final class ProfilingServiceTests {
     @Test
     public void testStartSystemTriggeredTrace_debugPackageName() {
         // First, clear any existing triggers.
-        mProfilingService.mAppTriggers.getMap().clear();
-        assertWithMessage("mProfilingService.mAppTriggers.getMap()")
-                .that(mProfilingService.mAppTriggers.getMap())
+        mSpyProfilingService.mAppTriggers.getMap().clear();
+        assertWithMessage("mSpyProfilingService.mAppTriggers.getMap()")
+                .that(mSpyProfilingService.mAppTriggers.getMap())
                 .isEmpty();
 
         // Set the debug package name directly.
-        mProfilingService.handleDebugPackageChangeLocked(APP_PACKAGE_NAME);
+        mSpyProfilingService.handleDebugPackageChangeLocked(APP_PACKAGE_NAME);
 
         // Confirm the startSystemTriggeredTrace was called and started the actual profiling
         // process.
-        verify(mProfilingService, times(1)).startSystemTriggeredTrace();
-        verify(mProfilingService, times(1)).startProfilingProcess(any(), anyString());
+        verify(mSpyProfilingService, times(1)).startSystemTriggeredTrace();
+        verify(mSpyProfilingService, times(1)).startProfilingProcess(any(), anyString());
     }
 
     @Test
     public void testStartSystemTriggeredTrace_nullDebugPackageName() {
         // First, clear any existing triggers.
-        mProfilingService.mAppTriggers.getMap().clear();
-        assertWithMessage("mProfilingService.mAppTriggers.getMap()")
-                .that(mProfilingService.mAppTriggers.getMap())
+        mSpyProfilingService.mAppTriggers.getMap().clear();
+        assertWithMessage("mSpyProfilingService.mAppTriggers.getMap()")
+                .that(mSpyProfilingService.mAppTriggers.getMap())
                 .isEmpty();
 
         // Set the null debug package name directly.
-        mProfilingService.handleDebugPackageChangeLocked(/* newDebugPackageName */ null);
+        mSpyProfilingService.handleDebugPackageChangeLocked(/* newDebugPackageName */ null);
 
         // Confirm the startSystemTriggeredTrace and startProfilingProcess were not called.
-        verify(mProfilingService, never()).startSystemTriggeredTrace();
-        verify(mProfilingService, never()).startProfilingProcess(any(), anyString());
+        verify(mSpyProfilingService, never()).startSystemTriggeredTrace();
+        verify(mSpyProfilingService, never()).startProfilingProcess(any(), anyString());
     }
 
     @Test
     public void testStartSystemTriggeredTrace_OnlyNonTraceTriggers_NotStarted() {
         // First, clear any existing triggers.
-        mProfilingService.mAppTriggers.getMap().clear();
-        assertWithMessage("mProfilingService.mAppTriggers.getMap()")
-                .that(mProfilingService.mAppTriggers.getMap())
+        mSpyProfilingService.mAppTriggers.getMap().clear();
+        assertWithMessage("mSpyProfilingService.mAppTriggers.getMap()")
+                .that(mSpyProfilingService.mAppTriggers.getMap())
                 .isEmpty();
 
         // Add a trigger that does NOT use background system trace (e.g., OOM).
@@ -3628,13 +3662,13 @@ public final class ProfilingServiceTests {
                         APP_PACKAGE_NAME,
                         ProfilingTrigger.TRIGGER_TYPE_OOM,
                         0 /* rateLimitingPeriodHours */);
-        mProfilingService.addTrigger(triggerData, false /* maybePersist */);
+        mSpyProfilingService.addTrigger(triggerData, false /* maybePersist */);
 
         // Call startSystemTriggeredTrace directly.
-        mProfilingService.startSystemTriggeredTrace();
+        mSpyProfilingService.startSystemTriggeredTrace();
 
         // Confirm that startProfilingProcess was never called.
-        verify(mProfilingService, never()).startProfilingProcess(any(), anyString());
+        verify(mSpyProfilingService, never()).startProfilingProcess(any(), anyString());
 
         // Verify that the expected state was logged.
         verify(
@@ -3648,9 +3682,9 @@ public final class ProfilingServiceTests {
     @Test
     public void testStartSystemTriggeredTrace_MixedTriggers_Started() {
         // First, clear any existing triggers.
-        mProfilingService.mAppTriggers.getMap().clear();
-        assertWithMessage("mProfilingService.mAppTriggers.getMap()")
-                .that(mProfilingService.mAppTriggers.getMap())
+        mSpyProfilingService.mAppTriggers.getMap().clear();
+        assertWithMessage("mSpyProfilingService.mAppTriggers.getMap()")
+                .that(mSpyProfilingService.mAppTriggers.getMap())
                 .isEmpty();
 
         // Add a trigger that does NOT use background system trace (e.g., OOM).
@@ -3667,20 +3701,20 @@ public final class ProfilingServiceTests {
                         APP_PACKAGE_NAME,
                         ProfilingTrigger.TRIGGER_TYPE_ANR,
                         0 /* rateLimitingPeriodHours */);
-        mProfilingService.addTrigger(triggerData1, false /* maybePersist */);
-        mProfilingService.addTrigger(triggerData2, false /* maybePersist */);
+        mSpyProfilingService.addTrigger(triggerData1, false /* maybePersist */);
+        mSpyProfilingService.addTrigger(triggerData2, false /* maybePersist */);
 
         // Call startSystemTriggeredTrace directly.
-        mProfilingService.startSystemTriggeredTrace();
+        mSpyProfilingService.startSystemTriggeredTrace();
 
         // Confirm that startProfilingProcess was called.
-        verify(mProfilingService, times(1)).startProfilingProcess(any(), anyString());
+        verify(mSpyProfilingService, times(1)).startProfilingProcess(any(), anyString());
     }
 
     @Test
     public void testStartSystemTriggeredTrace_AppHasQuota_Started() {
         // First, clear any existing triggers.
-        mProfilingService.mAppTriggers.getMap().clear();
+        mSpyProfilingService.mAppTriggers.getMap().clear();
 
         // Add a trigger that DOES use background system trace (e.g., ANR).
         ProfilingTriggerData triggerData =
@@ -3689,7 +3723,7 @@ public final class ProfilingServiceTests {
                         APP_PACKAGE_NAME,
                         ProfilingTrigger.TRIGGER_TYPE_ANR,
                         0 /* rateLimitingPeriodHours */);
-        mProfilingService.addTrigger(triggerData, false /* maybePersist */);
+        mSpyProfilingService.addTrigger(triggerData, false /* maybePersist */);
 
         // Stub hasQuota to return ALLOWED
         doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)
@@ -3701,16 +3735,16 @@ public final class ProfilingServiceTests {
                         any());
 
         // Call startSystemTriggeredTrace directly.
-        mProfilingService.startSystemTriggeredTrace();
+        mSpyProfilingService.startSystemTriggeredTrace();
 
         // Confirm that startProfilingProcess was called.
-        verify(mProfilingService, times(1)).startProfilingProcess(any(), anyString());
+        verify(mSpyProfilingService, times(1)).startProfilingProcess(any(), anyString());
     }
 
     @Test
     public void testStartSystemTriggeredTrace_NoAppHasQuota_NotStarted() {
         // First, clear any existing triggers.
-        mProfilingService.mAppTriggers.getMap().clear();
+        mSpyProfilingService.mAppTriggers.getMap().clear();
 
         // Add a trigger that DOES use background system trace (e.g., ANR).
         ProfilingTriggerData triggerData =
@@ -3719,7 +3753,7 @@ public final class ProfilingServiceTests {
                         APP_PACKAGE_NAME,
                         ProfilingTrigger.TRIGGER_TYPE_ANR,
                         0 /* rateLimitingPeriodHours */);
-        mProfilingService.addTrigger(triggerData, false /* maybePersist */);
+        mSpyProfilingService.addTrigger(triggerData, false /* maybePersist */);
 
         // Stub hasQuota to return BLOCKED
         doReturn(RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS)
@@ -3731,10 +3765,10 @@ public final class ProfilingServiceTests {
                         any());
 
         // Call startSystemTriggeredTrace directly.
-        mProfilingService.startSystemTriggeredTrace();
+        mSpyProfilingService.startSystemTriggeredTrace();
 
         // Confirm that startProfilingProcess was never called.
-        verify(mProfilingService, never()).startProfilingProcess(any(), anyString());
+        verify(mSpyProfilingService, never()).startProfilingProcess(any(), anyString());
 
         // Verify that the expected state was logged.
         verify(
@@ -3746,23 +3780,23 @@ public final class ProfilingServiceTests {
                                                 .BACKGROUND_TRACE_STATE_NOT_STARTED_NO_RATE_LIMITING_QUOTA)));
     }
 
-    @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingService lock.
+    @SuppressWarnings("GuardedBy") // Suppress warning for mSpyProfilingService lock.
     @Test
     public void testCheckAndEndSystemTriggeredTraceIfNoEligibleApps_NoQuota_Stopped()
             throws Exception {
         // Setup: Start a system triggered trace (mocking the process)
-        mProfilingService.mSystemTriggeredTraceProcess = mActiveTrace;
+        mSpyProfilingService.mSystemTriggeredTraceProcess = mActiveTrace;
         doReturn(true).when(mActiveTrace).isAlive();
 
         // Setup triggers so it has something to check
-        mProfilingService.mAppTriggers.getMap().clear();
+        mSpyProfilingService.mAppTriggers.getMap().clear();
         ProfilingTriggerData triggerData =
                 new ProfilingTriggerData(
                         FAKE_UID,
                         APP_PACKAGE_NAME,
                         ProfilingTrigger.TRIGGER_TYPE_ANR,
                         0 /* rateLimitingPeriodHours */);
-        mProfilingService.addTrigger(triggerData, false /* maybePersist */);
+        mSpyProfilingService.addTrigger(triggerData, false /* maybePersist */);
 
         // Stub hasQuota to return BLOCKED (quota ran out)
         doReturn(RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS)
@@ -3774,7 +3808,7 @@ public final class ProfilingServiceTests {
                         any());
 
         // Ensure debug package is null
-        mProfilingService.handleDebugPackageChangeLocked(null);
+        mSpyProfilingService.handleDebugPackageChangeLocked(null);
 
         // Create a TracingSession to pass to advanceTracingSession
         TracingSession session =
@@ -3789,15 +3823,15 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
 
         // Stub startProfilingProcess to avoid running real perfetto command
-        doReturn(mActiveTrace).when(mProfilingService).startProfilingProcess(any(), anyString());
+        doReturn(mActiveTrace).when(mSpyProfilingService).startProfilingProcess(any(), anyString());
 
         // Call advanceTracingSession with APPROVED state
-        mProfilingService.advanceTracingSession(session, TracingState.APPROVED);
+        mSpyProfilingService.advanceTracingSession(session, TracingState.APPROVED);
 
         // Verify that the trace was stopped (process destroyed and field set to null)
         verify(mActiveTrace, times(1)).destroyForcibly();
-        assertWithMessage("mProfilingService.mSystemTriggeredTraceProcess")
-                .that(mProfilingService.mSystemTriggeredTraceProcess)
+        assertWithMessage("mSpyProfilingService.mSystemTriggeredTraceProcess")
+                .that(mSpyProfilingService.mSystemTriggeredTraceProcess)
                 .isNull();
 
         // Verify that the expected state was logged.
@@ -3815,7 +3849,7 @@ public final class ProfilingServiceTests {
                 assertThrows(
                         SecurityException.class,
                         () ->
-                                mProfilingService.isTriggerRegistered(
+                                mSpyProfilingService.isTriggerRegistered(
                                         FAKE_UID,
                                         APP_PACKAGE_NAME,
                                         ProfilingTrigger.TRIGGER_TYPE_ANOMALY));
@@ -3828,7 +3862,7 @@ public final class ProfilingServiceTests {
                 assertThrows(
                         SecurityException.class,
                         () ->
-                                mProfilingService.isTriggerRegistered(
+                                mSpyProfilingService.isTriggerRegistered(
                                         FAKE_UID,
                                         APP_PACKAGE_NAME,
                                         ProfilingTrigger.TRIGGER_TYPE_APP_COMPAT));
@@ -3844,7 +3878,7 @@ public final class ProfilingServiceTests {
         Throwable throwable =
                 assertThrows(
                         SecurityException.class,
-                        () -> mProfilingService.registerAnomalyCallback(null));
+                        () -> mSpyProfilingService.registerAnomalyCallback(null));
         assertWithMessage("throwable").that(throwable).isNotNull();
         assertWithMessage("throwable.getMessage()")
                 .that(throwable.getMessage())
@@ -3858,7 +3892,7 @@ public final class ProfilingServiceTests {
                 assertThrows(
                         SecurityException.class,
                         () ->
-                                mProfilingService.sendAnomalyProfile(
+                                mSpyProfilingService.sendAnomalyProfile(
                                         0L,
                                         0L,
                                         FAKE_UID,
@@ -3875,7 +3909,7 @@ public final class ProfilingServiceTests {
                 assertThrows(
                         SecurityException.class,
                         () ->
-                                mProfilingService.sendAnomalyProfile(
+                                mSpyProfilingService.sendAnomalyProfile(
                                         0L,
                                         0L,
                                         FAKE_UID,
@@ -3896,16 +3930,16 @@ public final class ProfilingServiceTests {
     @Test
     @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testSendAnomalyProfile_setsStartTime() {
-        doNothing().when(mProfilingService).enforceSystemCaller();
-        mProfilingService.mQueuedTracingResults.clear();
+        doNothing().when(mSpyProfilingService).enforceSystemCaller();
+        mSpyProfilingService.mQueuedTracingResults.clear();
 
         // Set up a TestLooperManager to control the handler thread.
-        mLooperManager = setupTestLooper(mProfilingService);
+        mLooperManager = setupTestLooper(mSpyProfilingService);
 
         String fileName = "some_file_name";
 
         // Call sendAnomalyProfile.
-        mProfilingService.sendAnomalyProfile(
+        mSpyProfilingService.sendAnomalyProfile(
                 KEY_MOST_SIG_BITS,
                 KEY_LEAST_SIG_BITS,
                 FAKE_UID,
@@ -3918,7 +3952,8 @@ public final class ProfilingServiceTests {
         executePendingMessages();
 
         // Verify that the session was added to the queue and has a non-zero start time.
-        List<TracingSession> queuedSessions = mProfilingService.mQueuedTracingResults.get(FAKE_UID);
+        List<TracingSession> queuedSessions =
+                mSpyProfilingService.mQueuedTracingResults.get(FAKE_UID);
         assertWithMessage("queuedSessions").that(queuedSessions).isNotNull();
         assertWithMessage("queuedSessions").that(queuedSessions).hasSize(1);
         TracingSession session = queuedSessions.get(0);
@@ -3935,7 +3970,7 @@ public final class ProfilingServiceTests {
                 assertThrows(
                         SecurityException.class,
                         () ->
-                                mProfilingService.collectAnomalyProfile(
+                                mSpyProfilingService.collectAnomalyProfile(
                                         0L,
                                         0L,
                                         FAKE_UID,
@@ -3954,7 +3989,7 @@ public final class ProfilingServiceTests {
                 assertThrows(
                         SecurityException.class,
                         () ->
-                                mProfilingService.collectAnomalyProfile(
+                                mSpyProfilingService.collectAnomalyProfile(
                                         0L,
                                         0L,
                                         FAKE_UID,
@@ -3977,12 +4012,12 @@ public final class ProfilingServiceTests {
     @Test
     @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testBinderSpamAnomaly_correctlyTagged() {
-        doNothing().when(mProfilingService).enforceSystemCaller();
+        doNothing().when(mSpyProfilingService).enforceSystemCaller();
 
-        mProfilingService.mQueuedTracingResults.clear();
-        mLooperManager = setupTestLooper(mProfilingService);
+        mSpyProfilingService.mQueuedTracingResults.clear();
+        mLooperManager = setupTestLooper(mSpyProfilingService);
 
-        mProfilingService.collectAnomalyProfile(
+        mSpyProfilingService.collectAnomalyProfile(
                 KEY_MOST_SIG_BITS,
                 KEY_LEAST_SIG_BITS,
                 FAKE_UID,
@@ -4013,11 +4048,11 @@ public final class ProfilingServiceTests {
     @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testMemoryLimiterAnomaly_execution() {
         // Register for anomaly trigger.
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_ANOMALY, 0);
 
         // Call processTriggerInternal with anomaly trigger type and null tag.
-        mProfilingService.processTriggerInternal(
+        mSpyProfilingService.processTriggerInternal(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_ANOMALY, null, null);
 
         // Verify that the correct rate limiter was called.
@@ -4029,7 +4064,7 @@ public final class ProfilingServiceTests {
         // verify that the session was approved for processing and that the tag was correctly set.
         ArgumentCaptor<TracingSession> sessionCaptor =
                 ArgumentCaptor.forClass(TracingSession.class);
-        verify(mProfilingService, times(1))
+        verify(mSpyProfilingService, times(1))
                 .advanceTracingSession(sessionCaptor.capture(), eq(TracingState.APPROVED));
         assertEquals("memory_limit", sessionCaptor.getValue().getTag());
     }
@@ -4107,10 +4142,10 @@ public final class ProfilingServiceTests {
 
         // Add callback.
         ProfilingResultCallback callback = new ProfilingResultCallback();
-        mProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
+        mSpyProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
 
         // Advance session to PROFILING_FINISHED.
-        mProfilingService.advanceTracingSession(session, TracingState.PROFILING_FINISHED);
+        mSpyProfilingService.advanceTracingSession(session, TracingState.PROFILING_FINISHED);
 
         // Verify that the file was bundled.
         String expectedZipName = fileName + PerfettoMetadata.ZIP_FILE_SUFFIX;
@@ -4166,7 +4201,7 @@ public final class ProfilingServiceTests {
      * Test that cleanupTemporaryDirectoryLocked respects mKeepResultInTempDir when cleaning up
      * temporary files.
      */
-    @SuppressWarnings("GuardedBy") // Suppress warning for mProfilingService lock.
+    @SuppressWarnings("GuardedBy") // Suppress warning for mSpyProfilingService lock.
     @Test
     public void testCleanupTemporaryDirectory_keepResultInTempDir() throws Exception {
         // Setup a temporary directory and file
@@ -4176,25 +4211,25 @@ public final class ProfilingServiceTests {
         expect.withMessage("File existence").that(file.exists()).isTrue();
 
         // Enable keeping results in temp dir directly
-        mProfilingService.mKeepResultInTempDir = true;
+        mSpyProfilingService.mKeepResultInTempDir = true;
 
         // Now call cleanup, file should NOT be deleted because mKeepResultInTempDir is true
-        mProfilingService.cleanupTemporaryDirectoryLocked(directory.getPath());
+        mSpyProfilingService.cleanupTemporaryDirectoryLocked(directory.getPath());
         expect.withMessage("File should be retained").that(file.exists()).isTrue();
 
         // Disable keeping results in temp dir directly
-        mProfilingService.mKeepResultInTempDir = false;
+        mSpyProfilingService.mKeepResultInTempDir = false;
 
         // Now call cleanup, file SHOULD be deleted
-        mProfilingService.cleanupTemporaryDirectoryLocked(directory.getPath());
+        mSpyProfilingService.cleanupTemporaryDirectoryLocked(directory.getPath());
         expect.withMessage("File should be deleted").that(file.exists()).isFalse();
     }
 
     @Test
     public void testAddAllProfilingTriggers_Success() {
-        mProfilingService.addAllProfilingTriggers(APP_PACKAGE_NAME);
+        mSpyProfilingService.addAllProfilingTriggers(APP_PACKAGE_NAME);
         SparseArray<ProfilingTriggerData> triggers =
-                mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, Binder.getCallingUid());
+                mSpyProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, Binder.getCallingUid());
         expect.withMessage("Triggers should be registered").that(triggers).isNotNull();
         expect.withMessage("TRIGGER_ALL should be present")
                 .that(triggers.get(ProfilingTriggerData.TRIGGER_ALL))
@@ -4204,39 +4239,39 @@ public final class ProfilingServiceTests {
     @Test
     public void testRemoveProfilingTriggers_Success() {
         // First add some triggers
-        mProfilingService.addAllProfilingTriggers(APP_PACKAGE_NAME);
+        mSpyProfilingService.addAllProfilingTriggers(APP_PACKAGE_NAME);
         // Remove it
-        mProfilingService.removeProfilingTriggers(
+        mSpyProfilingService.removeProfilingTriggers(
                 new int[] {ProfilingTriggerData.TRIGGER_ALL}, APP_PACKAGE_NAME);
         SparseArray<ProfilingTriggerData> triggers =
-                mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, Binder.getCallingUid());
+                mSpyProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, Binder.getCallingUid());
         expect.withMessage("Triggers should be removed").that(triggers).isNull();
     }
 
     @Test
     public void testClearProfilingTriggers_Success() {
-        mProfilingService.addAllProfilingTriggers(APP_PACKAGE_NAME);
-        mProfilingService.clearProfilingTriggers(APP_PACKAGE_NAME);
+        mSpyProfilingService.addAllProfilingTriggers(APP_PACKAGE_NAME);
+        mSpyProfilingService.clearProfilingTriggers(APP_PACKAGE_NAME);
         SparseArray<ProfilingTriggerData> triggers =
-                mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, Binder.getCallingUid());
+                mSpyProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, Binder.getCallingUid());
         expect.withMessage("Triggers should be cleared").that(triggers).isNull();
     }
 
     @Test
     @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testIsTriggerRegistered_Success() {
-        doNothing().when(mProfilingService).enforceSystemCaller();
+        doNothing().when(mSpyProfilingService).enforceSystemCaller();
         // Add a trigger first
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_ANR, 0);
         expect.withMessage("Trigger should be registered")
                 .that(
-                        mProfilingService.isTriggerRegistered(
+                        mSpyProfilingService.isTriggerRegistered(
                                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_ANR))
                 .isTrue();
         expect.withMessage("Different trigger should not be registered")
                 .that(
-                        mProfilingService.isTriggerRegistered(
+                        mSpyProfilingService.isTriggerRegistered(
                                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_OOM))
                 .isFalse();
     }
@@ -4244,14 +4279,14 @@ public final class ProfilingServiceTests {
     @Test
     @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testAnomalyDetectorCallbackIntegration_NoRedaction() throws Exception {
-        doNothing().when(mProfilingService).enforceSystemCaller();
+        doNothing().when(mSpyProfilingService).enforceSystemCaller();
 
         IProfilingAnomalyCallback mockCallback = mock(IProfilingAnomalyCallback.class);
         IBinder mockBinder = mock(IBinder.class);
         doReturn(mockBinder).when(mockCallback).asBinder();
         doReturn(true).when(mockBinder).isBinderAlive();
 
-        mProfilingService.registerAnomalyCallback(mockCallback);
+        mSpyProfilingService.registerAnomalyCallback(mockCallback);
 
         // JAVA_HEAP_DUMP does not need redaction
         TracingSession session =
@@ -4268,7 +4303,7 @@ public final class ProfilingServiceTests {
         session.setFileName("test.perfetto-java-heap-dump");
 
         // Advance to PROFILING_FINISHED
-        mProfilingService.advanceTracingSession(session, TracingState.PROFILING_FINISHED);
+        mSpyProfilingService.advanceTracingSession(session, TracingState.PROFILING_FINISHED);
 
         // Verify callback was called
         verify(mockCallback)
@@ -4285,14 +4320,14 @@ public final class ProfilingServiceTests {
     @Test
     @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testAnomalyDetectorCallbackIntegration_RedactionRequired() throws Exception {
-        doNothing().when(mProfilingService).enforceSystemCaller();
+        doNothing().when(mSpyProfilingService).enforceSystemCaller();
 
         IProfilingAnomalyCallback mockCallback = mock(IProfilingAnomalyCallback.class);
         IBinder mockBinder = mock(IBinder.class);
         doReturn(mockBinder).when(mockCallback).asBinder();
         doReturn(true).when(mockBinder).isBinderAlive();
 
-        mProfilingService.registerAnomalyCallback(mockCallback);
+        mSpyProfilingService.registerAnomalyCallback(mockCallback);
 
         // SYSTEM_TRACE needs redaction
         TracingSession session =
@@ -4311,7 +4346,7 @@ public final class ProfilingServiceTests {
                 "test.perfetto-trace"); // It will use redacted file name if redaction finished
 
         // Advance to REDACTED
-        mProfilingService.advanceTracingSession(session, TracingState.REDACTED);
+        mSpyProfilingService.advanceTracingSession(session, TracingState.REDACTED);
 
         // Verify callback was called
         verify(mockCallback)
@@ -4339,9 +4374,9 @@ public final class ProfilingServiceTests {
                         ProfilingTrigger.TRIGGER_TYPE_ANOMALY);
 
         // Stub startProfilingProcess to avoid real work
-        doReturn(mActiveTrace).when(mProfilingService).startProfilingProcess(any(), anyString());
+        doReturn(mActiveTrace).when(mSpyProfilingService).startProfilingProcess(any(), anyString());
 
-        mProfilingService.advanceTracingSession(session, TracingState.APPROVED);
+        mSpyProfilingService.advanceTracingSession(session, TracingState.APPROVED);
 
         // Verify redacted file name was set
         expect.withMessage("Redacted file name should be set")
@@ -4379,7 +4414,7 @@ public final class ProfilingServiceTests {
 
         List<TracingSession> queued = new ArrayList<>();
         queued.add(session);
-        mProfilingService.mQueuedTracingResults.put(uid, queued);
+        mSpyProfilingService.mQueuedTracingResults.put(uid, queued);
 
         // Create the file in temp dir so we pass the existence check
         File tempFile = new File(ProfilingService.sTempTracePath + fileName);
@@ -4393,7 +4428,7 @@ public final class ProfilingServiceTests {
         IBinder mockBinder = mock(IBinder.class);
         doReturn(mockBinder).when(mockCallback).asBinder();
         doReturn(true).when(mockBinder).isBinderAlive();
-        mProfilingService.mResultCallbacks.put(uid, Arrays.asList(mockCallback));
+        mSpyProfilingService.mResultCallbacks.put(uid, Arrays.asList(mockCallback));
 
         // Create a broken pipe PFD
         ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
@@ -4402,7 +4437,7 @@ public final class ProfilingServiceTests {
         readEnd.close(); // Close read end to cause write failure in FileUtils.copy
 
         // Call receiveFileDescriptor with writeEnd
-        mProfilingService.receiveFileDescriptor(writeEnd, KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
+        mSpyProfilingService.receiveFileDescriptor(writeEnd, KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
 
         // Verify deleteFile was called on callback
         verify(mockCallback).deleteFile(eq(ProfilingManager.OUTPUT_FILE_RELATIVE_PATH + fileName));
@@ -4670,12 +4705,13 @@ public final class ProfilingServiceTests {
         int uid = Binder.getCallingUid();
         List<TracingSession> sessions = new ArrayList<>();
         sessions.add(session);
-        mProfilingService.mQueuedTracingResults.put(uid, sessions);
+        mSpyProfilingService.mQueuedTracingResults.put(uid, sessions);
 
-        mProfilingService.notifyResultDelivered(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
+        mSpyProfilingService.notifyResultDelivered(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
 
         // Verify state advanced
-        verify(mProfilingService).advanceTracingSession(session, TracingState.NOTIFIED_REQUESTER);
+        verify(mSpyProfilingService)
+                .advanceTracingSession(session, TracingState.NOTIFIED_REQUESTER);
     }
 
     /**
@@ -4698,12 +4734,13 @@ public final class ProfilingServiceTests {
         int uid = Binder.getCallingUid();
         List<TracingSession> sessions = new ArrayList<>();
         sessions.add(session);
-        mProfilingService.mQueuedTracingResults.put(uid, sessions);
+        mSpyProfilingService.mQueuedTracingResults.put(uid, sessions);
 
-        mProfilingService.notifyResultDelivered(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
+        mSpyProfilingService.notifyResultDelivered(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
 
         // Verify state advanced
-        verify(mProfilingService).advanceTracingSession(session, TracingState.NOTIFIED_REQUESTER);
+        verify(mSpyProfilingService)
+                .advanceTracingSession(session, TracingState.NOTIFIED_REQUESTER);
     }
 
     /** Test that notifyResultDelivered does NOT advance the state if not in correct state. */
@@ -4724,12 +4761,12 @@ public final class ProfilingServiceTests {
         int uid = Binder.getCallingUid();
         List<TracingSession> sessions = new ArrayList<>();
         sessions.add(session);
-        mProfilingService.mQueuedTracingResults.put(uid, sessions);
+        mSpyProfilingService.mQueuedTracingResults.put(uid, sessions);
 
-        mProfilingService.notifyResultDelivered(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
+        mSpyProfilingService.notifyResultDelivered(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
 
         // Verify state did NOT advance
-        verify(mProfilingService, never()).advanceTracingSession(any(), any());
+        verify(mSpyProfilingService, never()).advanceTracingSession(any(), any());
     }
 
     @Test
@@ -4740,20 +4777,20 @@ public final class ProfilingServiceTests {
                 .isProfilingRequestAllowed(anyInt(), anyInt(), anyBoolean(), any());
 
         // Mock startProfilingProcess to succeed.
-        doReturn(mActiveTrace).when(mProfilingService).startProfilingProcess(any(), anyString());
+        doReturn(mActiveTrace).when(mSpyProfilingService).startProfilingProcess(any(), anyString());
         doReturn(true).when(mActiveTrace).isAlive();
 
-        mProfilingService.addTrigger(
+        mSpyProfilingService.addTrigger(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_OOM, 0);
 
-        mProfilingService.processTriggerInternal(
+        mSpyProfilingService.processTriggerInternal(
                 FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_OOM, null, null);
 
         // Verify session in active sessions.
-        assertWithMessage("mProfilingService.mActiveTracingSessions.size()")
-                .that(mProfilingService.mActiveTracingSessions.size())
+        assertWithMessage("mSpyProfilingService.mActiveTracingSessions.size()")
+                .that(mSpyProfilingService.mActiveTracingSessions.size())
                 .isEqualTo(1);
-        TracingSession session = mProfilingService.mActiveTracingSessions.valueAt(0);
+        TracingSession session = mSpyProfilingService.mActiveTracingSessions.valueAt(0);
 
         // Verify key is not 0L.
         expect.withMessage("session.getKeyMostSigBits()")
@@ -4766,9 +4803,23 @@ public final class ProfilingServiceTests {
 
     @Test
     public void testPackageFullyRemovedBroadcast_cleansUpResultsAndTriggers() throws Exception {
-        ArgumentCaptor<BroadcastReceiver> captor = ArgumentCaptor.forClass(BroadcastReceiver.class);
-        verify(mContext, times(1)).registerReceiver(captor.capture(), any(), any(), any());
-        BroadcastReceiver receiver = captor.getValue();
+        ArgumentCaptor<BroadcastReceiver> receiverCaptor =
+                ArgumentCaptor.forClass(BroadcastReceiver.class);
+        ArgumentCaptor<IntentFilter> filterCaptor = ArgumentCaptor.forClass(IntentFilter.class);
+        verify(mContext, times(2))
+                .registerReceiver(receiverCaptor.capture(), filterCaptor.capture(), any(), any());
+
+        List<IntentFilter> filters = filterCaptor.getAllValues();
+        List<BroadcastReceiver> receivers = receiverCaptor.getAllValues();
+
+        BroadcastReceiver receiver = null;
+        for (int i = 0; i < filters.size(); i++) {
+            if (filters.get(i).hasAction(Intent.ACTION_PACKAGE_FULLY_REMOVED)) {
+                receiver = receivers.get(i);
+                break;
+            }
+        }
+        assertNotNull(receiver);
 
         TracingSession session =
                 new TracingSession(
@@ -4782,14 +4833,14 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         List<TracingSession> queued = new ArrayList<>();
         queued.add(session);
-        mProfilingService.mQueuedTracingResults.put(FAKE_UID, queued);
+        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queued);
 
         SparseArray<ProfilingTriggerData> triggers = new SparseArray<>();
         triggers.put(1, new ProfilingTriggerData(FAKE_UID, APP_PACKAGE_NAME, 1, 0));
-        mProfilingService.mAppTriggers.put(APP_PACKAGE_NAME, FAKE_UID, triggers);
+        mSpyProfilingService.mAppTriggers.put(APP_PACKAGE_NAME, FAKE_UID, triggers);
 
-        assertWithMessage("Before broadcast: mProfilingService.mQueuedTracingResults.size()")
-                .that(mProfilingService.mQueuedTracingResults.size())
+        assertWithMessage("Before broadcast: mSpyProfilingService.mQueuedTracingResults.size()")
+                .that(mSpyProfilingService.mQueuedTracingResults.size())
                 .isEqualTo(1);
 
         Intent intent = new Intent(Intent.ACTION_PACKAGE_FULLY_REMOVED);
@@ -4797,11 +4848,11 @@ public final class ProfilingServiceTests {
         intent.putExtra(Intent.EXTRA_UID, FAKE_UID);
         receiver.onReceive(mContext, intent);
 
-        expect.withMessage("mProfilingService.mQueuedTracingResults.size()")
-                .that(mProfilingService.mQueuedTracingResults.size())
+        expect.withMessage("mSpyProfilingService.mQueuedTracingResults.size()")
+                .that(mSpyProfilingService.mQueuedTracingResults.size())
                 .isEqualTo(0);
-        expect.withMessage("mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID)")
-                .that(mProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID))
+        expect.withMessage("mSpyProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID)")
+                .that(mSpyProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID))
                 .isNull();
     }
 
@@ -4819,12 +4870,12 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         List<TracingSession> queued = new ArrayList<>();
         queued.add(session);
-        mProfilingService.mQueuedTracingResults.put(Binder.getCallingUid(), queued);
+        mSpyProfilingService.mQueuedTracingResults.put(Binder.getCallingUid(), queued);
 
-        mProfilingService.receiveFileDescriptor(null, KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
+        mSpyProfilingService.receiveFileDescriptor(null, KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
 
         List<TracingSession> remaining =
-                mProfilingService.mQueuedTracingResults.get(Binder.getCallingUid());
+                mSpyProfilingService.mQueuedTracingResults.get(Binder.getCallingUid());
         assertWithMessage("remaining").that(remaining).isNull();
     }
 
@@ -4842,12 +4893,12 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         List<TracingSession> queued = new ArrayList<>();
         queued.add(session);
-        mProfilingService.mQueuedTracingResults.put(Binder.getCallingUid(), queued);
+        mSpyProfilingService.mQueuedTracingResults.put(Binder.getCallingUid(), queued);
 
-        mProfilingService.handleQueuedResults(Binder.getCallingUid());
+        mSpyProfilingService.handleQueuedResults(Binder.getCallingUid());
 
         List<TracingSession> remaining =
-                mProfilingService.mQueuedTracingResults.get(Binder.getCallingUid());
+                mSpyProfilingService.mQueuedTracingResults.get(Binder.getCallingUid());
         assertWithMessage("remaining").that(remaining).isNull();
     }
 
@@ -4864,8 +4915,8 @@ public final class ProfilingServiceTests {
         doReturn(mockBinder).when(mockCallback).asBinder();
 
         // Register the callback which should link a death recipient to the binder
-        mProfilingService.mResultCallbacks.clear();
-        mProfilingService.registerResultsCallback(true, mockCallback);
+        mSpyProfilingService.mResultCallbacks.clear();
+        mSpyProfilingService.registerResultsCallback(true, mockCallback);
 
         // Capture the registered DeathRecipient
         ArgumentCaptor<IBinder.DeathRecipient> deathRecipientCaptor =
@@ -4877,7 +4928,7 @@ public final class ProfilingServiceTests {
 
         // Confirm callback is registered initially
         assertWithMessage("Initial callback count should be 1")
-                .that(mProfilingService.mResultCallbacks.get(uid).size())
+                .that(mSpyProfilingService.mResultCallbacks.get(uid).size())
                 .isEqualTo(1);
 
         // Add an active session for the UID to verify stopProfiling is called
@@ -4891,18 +4942,18 @@ public final class ProfilingServiceTests {
                         KEY_MOST_SIG_BITS,
                         KEY_LEAST_SIG_BITS,
                         TRIGGER_TYPE_NONE);
-        mProfilingService.mActiveTracingSessions.put(session.getKey(), session);
+        mSpyProfilingService.mActiveTracingSessions.put(session.getKey(), session);
 
         // Simulate binder death
         deathRecipient.binderDied(mockBinder);
 
         // Verify callbacks are removed for the UID
         assertWithMessage("Callbacks should be removed for the UID after binder death")
-                .that(mProfilingService.mResultCallbacks.get(uid))
+                .that(mSpyProfilingService.mResultCallbacks.get(uid))
                 .isNull();
 
         // Verify that profiling is stopped for the UID with the correct reason
-        verify(mProfilingService)
+        verify(mSpyProfilingService)
                 .stopProfiling(eq(session), eq(LoggingHelper.PROFILING_STOPPED_REASON_APP_DIED));
     }
 
@@ -4947,7 +4998,7 @@ public final class ProfilingServiceTests {
             mError = error;
             mTriggerType = triggerType;
 
-            mProfilingService.notifyResultDelivered(keyMostSigBits, keyLeastSigBits);
+            mSpyProfilingService.notifyResultDelivered(keyMostSigBits, keyLeastSigBits);
         }
 
         @Override
@@ -4964,7 +5015,7 @@ public final class ProfilingServiceTests {
             // this would be done by creating a real file in {@link ProfilingManager}. If we simply
             // ignored this call then the test flow would not progress past the beginning of copy
             // attempt.
-            mProfilingService.receiveFileDescriptor(null, keyMostSigBits, keyLeastSigBits);
+            mSpyProfilingService.receiveFileDescriptor(null, keyMostSigBits, keyLeastSigBits);
         }
 
         @Override
@@ -4982,7 +5033,7 @@ public final class ProfilingServiceTests {
                 .checkCallingOrSelfPermission(android.Manifest.permission.DUMP);
 
         // Add some dummy events to buffers to verify they print
-        mProfilingService.mTriggersReceivedBuffer.add(
+        mSpyProfilingService.mTriggersReceivedBuffer.add(
                 new android.os.profiling.DumpsysEvents.TriggerEvent(
                         FAKE_UID,
                         APP_PACKAGE_NAME,
@@ -4990,7 +5041,7 @@ public final class ProfilingServiceTests {
                         "APPROVED",
                         "Passed rate limiting"));
 
-        mProfilingService.mProfilingRequestsBuffer.add(
+        mSpyProfilingService.mProfilingRequestsBuffer.add(
                 new android.os.profiling.DumpsysEvents.RequestEvent(
                         FAKE_UID,
                         APP_PACKAGE_NAME,
@@ -5000,7 +5051,7 @@ public final class ProfilingServiceTests {
 
         java.io.StringWriter sw = new java.io.StringWriter();
         java.io.PrintWriter pw = new java.io.PrintWriter(sw);
-        mProfilingService.dump(null, pw, new String[0]);
+        mSpyProfilingService.dump(null, pw, new String[0]);
         pw.flush();
 
         String output = sw.toString();
@@ -5030,7 +5081,7 @@ public final class ProfilingServiceTests {
 
         java.io.StringWriter sw = new java.io.StringWriter();
         java.io.PrintWriter pw = new java.io.PrintWriter(sw);
-        mProfilingService.dump(null, pw, new String[0]);
+        mSpyProfilingService.dump(null, pw, new String[0]);
         pw.flush();
 
         String output = sw.toString();
@@ -5041,5 +5092,76 @@ public final class ProfilingServiceTests {
         assertWithMessage("dumpsys output")
                 .that(output)
                 .doesNotContain("PROFILING SERVICE (dumpsys profiling_service)");
+    }
+
+    @Test
+    public void testShutdownPersistsData() throws Exception {
+        // Populate fake queue data
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        List<TracingSession> sessions = new ArrayList<>();
+        sessions.add(session);
+        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, sessions);
+
+        // Populate fake trigger data
+        ProfilingTriggerData mockTrigger = mock(ProfilingTriggerData.class);
+        doReturn(ProfilingTriggersWrapper.ProfilingTrigger.getDefaultInstance())
+                .when(mockTrigger)
+                .toProto();
+        SparseArray<ProfilingTriggerData> triggerArray = new SparseArray<>();
+        triggerArray.put(ProfilingTrigger.TRIGGER_TYPE_ANR, mockTrigger);
+        mSpyProfilingService.mAppTriggers.put(APP_PACKAGE_NAME, FAKE_UID, triggerArray);
+
+        File queueFile = mSpyProfilingService.mPersistQueueFile;
+        File triggersFile = mSpyProfilingService.mPersistAppTriggersFile;
+
+        queueFile.delete();
+        triggersFile.delete();
+
+        assertFalse(queueFile.exists());
+        assertFalse(triggersFile.exists());
+
+        // Capture the receiver
+        ArgumentCaptor<BroadcastReceiver> receiverCaptor =
+                ArgumentCaptor.forClass(BroadcastReceiver.class);
+        ArgumentCaptor<IntentFilter> filterCaptor = ArgumentCaptor.forClass(IntentFilter.class);
+        verify(mContext, times(2))
+                .registerReceiver(receiverCaptor.capture(), filterCaptor.capture(), any(), any());
+
+        List<IntentFilter> filters = filterCaptor.getAllValues();
+        List<BroadcastReceiver> receivers = receiverCaptor.getAllValues();
+
+        BroadcastReceiver shutdownReceiver = null;
+        for (int i = 0; i < filters.size(); i++) {
+            if (filters.get(i).hasAction(Intent.ACTION_SHUTDOWN)) {
+                shutdownReceiver = receivers.get(i);
+                break;
+            }
+        }
+        assertNotNull(shutdownReceiver);
+
+        // Trigger shutdown
+        Intent shutdownIntent = new Intent(Intent.ACTION_SHUTDOWN);
+        shutdownReceiver.onReceive(mContext, shutdownIntent);
+
+        // Verify files were created
+        assertTrue(queueFile.exists());
+        assertTrue(triggersFile.exists());
+
+        // Verify rate limiters were persisted
+        verify(mRateLimiter, times(1)).persistToDisk();
+        verify(mMemoryAnomalyRateLimiter, times(1)).persistToDisk();
+
+        // Cleanup
+        queueFile.delete();
+        triggersFile.delete();
     }
 }
