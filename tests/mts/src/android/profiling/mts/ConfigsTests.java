@@ -628,6 +628,96 @@ public final class ConfigsTests {
                 .containsAtLeast("am", "dalvik", "bionic", "binder_driver", "view", "input", "gfx");
     }
 
+    /**
+     * Verifies system-triggered trace configuration generation when extraLong duration and multiple
+     * package names are specified.
+     */
+    @Test
+    public void testGenerateSystemTriggeredTraceConfig_extraLongAndMultiplePackages()
+            throws Exception {
+        String sessionName = "test_system_triggered_session";
+        String[] packageNames = new String[] {"com.android.app1", "com.android.app2"};
+
+        // Generate system triggered config with extraLong = true
+        byte[] configBytes =
+                Configs.generateSystemTriggeredTraceConfig(
+                        sessionName, packageNames, /* extraLong= */ true);
+        TraceConfig config = TraceConfig.parseFrom(configBytes);
+
+        // Verify session name and long duration (24 hours)
+        expect.withMessage("config.getUniqueSessionName()")
+                .that(config.getUniqueSessionName())
+                .isEqualTo(sessionName);
+        expect.withMessage("config.getDurationMs()")
+                .that(config.getDurationMs())
+                .isEqualTo(24 * 60 * 60 * 1000);
+
+        // Verify buffer sizes and fill policies
+        expect.withMessage("config.getBuffersCount()").that(config.getBuffersCount()).isEqualTo(2);
+        expect.withMessage("buffer0.getSizeKb()")
+                .that(config.getBuffers(0).getSizeKb())
+                .isEqualTo(4096);
+        expect.withMessage("buffer0.getFillPolicy()")
+                .that(config.getBuffers(0).getFillPolicy())
+                .isEqualTo(TraceConfig.BufferConfig.FillPolicy.DISCARD);
+        expect.withMessage("buffer1.getSizeKb()")
+                .that(config.getBuffers(1).getSizeKb())
+                .isEqualTo(65536);
+        expect.withMessage("buffer1.getFillPolicy()")
+                .that(config.getBuffers(1).getFillPolicy())
+                .isEqualTo(TraceConfig.BufferConfig.FillPolicy.RING_BUFFER);
+
+        // Verify all package names are included in atrace apps filter
+        TraceConfig.DataSource ds =
+                config.getDataSourcesList().stream()
+                        .filter(d -> d.getConfig().getName().equals("linux.ftrace"))
+                        .findFirst()
+                        .orElse(null);
+        assertWithMessage("ds").that(ds).isNotNull();
+
+        FtraceConfig ftraceConfig = ds.getConfig().getFtraceConfig();
+        expect.withMessage("ftraceConfig.getAtraceAppsList()")
+                .that(ftraceConfig.getAtraceAppsList())
+                .containsExactly("com.android.app1", "com.android.app2");
+    }
+
+    /**
+     * Verifies system trace config generation when custom duration, size, and buffer fill policy
+     * parameters are provided in the bundle.
+     */
+    @Test
+    public void testGenerateConfigForRequest_systemTrace_customParams() throws Exception {
+        overrideKillswitch(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, false);
+        Bundle params = new Bundle();
+        int customDurationMs = 10000;
+        int customSizeKb = 8193; // 8193 KB should round up to next 4KB multiple: 8196 KB
+        params.putInt(ProfilingManager.KEY_DURATION_MS, customDurationMs);
+        params.putInt(ProfilingManager.KEY_SIZE_KB, customSizeKb);
+        params.putInt(
+                ProfilingManager.KEY_BUFFER_FILL_POLICY,
+                ProfilingManager.VALUE_BUFFER_FILL_POLICY_DISCARD);
+
+        byte[] configBytes =
+                Configs.generateConfigForRequest(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, params, PACKAGE_NAME);
+
+        TraceConfig config = TraceConfig.parseFrom(configBytes);
+        assertWithMessage("config").that(config).isNotNull();
+
+        // Verify custom duration
+        expect.withMessage("config.getDurationMs()")
+                .that(config.getDurationMs())
+                .isEqualTo(customDurationMs);
+
+        // Trace data buffer is buffer index 1
+        expect.withMessage("config.getBuffers(1).getSizeKb()")
+                .that(config.getBuffers(1).getSizeKb())
+                .isEqualTo(8196);
+        expect.withMessage("config.getBuffers(1).getFillPolicy()")
+                .that(config.getBuffers(1).getFillPolicy())
+                .isEqualTo(TraceConfig.BufferConfig.FillPolicy.DISCARD);
+    }
+
     @Test
     public void testGenerateConfigForRequest_InvalidType() {
         assertThrows(

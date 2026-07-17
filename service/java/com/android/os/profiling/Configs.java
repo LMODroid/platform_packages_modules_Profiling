@@ -1164,53 +1164,21 @@ public final class Configs {
             stackSamplingParams = new StackSamplingParams(params);
         }
 
-        int durationMs =
-                getAndRemoveWithinBounds(
-                        ProfilingManager.KEY_DURATION_MS,
-                        sSystemTraceDurationMsDefault,
-                        sSystemTraceDurationMsMin,
-                        sSystemTraceDurationMsMax,
-                        params);
-        int bufferSizeKb =
-                roundUpForBufferSize(
-                        getAndRemoveWithinBounds(
-                                ProfilingManager.KEY_SIZE_KB,
-                                sSystemTraceSizeKbDefault,
-                                sSystemTraceSizeKbMin,
-                                sSystemTraceSizeKbMax,
-                                params));
-        TraceConfig.BufferConfig.FillPolicy bufferFillPolicy =
-                getBufferFillPolicy(
-                        getAndRemove(
-                                ProfilingManager.KEY_BUFFER_FILL_POLICY,
-                                ProfilingManager.VALUE_BUFFER_FILL_POLICY_RING_BUFFER,
-                                params));
-
-        int[] sources =
-                getAndRemoveIntArray(
-                        ProfilingManager.KEY_SYSTEM_TRACE_SOURCES,
-                        DEFAULT_SYSTEM_TRACE_SOURCES,
-                        params);
+        SystemTraceParams systemTraceParams =
+                new SystemTraceParams(new String[] {packageName}, params);
 
         confirmEmptyOrThrow(params);
 
         TraceConfig.Builder builder = TraceConfig.newBuilder();
 
-        addSystemTraceGeneralConfigs(
-                builder,
-                new String[] {packageName},
-                FOUR_MB,
-                bufferSizeKb,
-                durationMs,
-                bufferFillPolicy,
-                sources);
+        addSystemTraceGeneralConfigs(builder, systemTraceParams);
 
         int clearPeriodMs = DEFAULT_CLEAR_PERIOD_MS;
         if (stackSamplingParams != null) {
             if (Flags.improveCallstackStateInvalidation()) {
                 clearPeriodMs =
                         getClearPeriodMs(
-                                bufferSizeKb,
+                                systemTraceParams.mTraceDataBufferSizeKb,
                                 DeviceConfigHelper.CLEAR_PERIOD_MS_TRACE_WITH_STACKS_SAMPLE_KEY,
                                 DeviceConfigHelper
                                         .DEFAULT_BUFFER_WRITE_SPEED_KBPS_TRACE_WITH_STACKS);
@@ -1222,7 +1190,8 @@ public final class Configs {
         }
 
         if (Flags.improveCallstackStateInvalidation()) {
-            if (bufferFillPolicy == TraceConfig.BufferConfig.FillPolicy.RING_BUFFER) {
+            if (systemTraceParams.mTraceDataBufferFillPolicy
+                    == TraceConfig.BufferConfig.FillPolicy.RING_BUFFER) {
                 // Clear incremental state is only for RING_BUFFER as the buffer can wrap around
                 // clobbering incremental state.
                 TraceConfig.IncrementalStateConfig incrementalStateConfig =
@@ -1257,12 +1226,13 @@ public final class Configs {
 
         addSystemTraceGeneralConfigs(
                 builder,
-                packageNames,
-                sSystemTriggeredSystemTraceDiscardBufferSizeKb,
-                sSystemTriggeredSystemTraceRingBufferSizeKb,
-                extraLong ? ONE_DAY_MS : sSystemTriggeredSystemTraceDurationMs,
-                TraceConfig.BufferConfig.FillPolicy.RING_BUFFER,
-                DEFAULT_SYSTEM_TRACE_SOURCES);
+                new SystemTraceParams(
+                        packageNames,
+                        sSystemTriggeredSystemTraceDiscardBufferSizeKb,
+                        sSystemTriggeredSystemTraceRingBufferSizeKb,
+                        extraLong ? ONE_DAY_MS : sSystemTriggeredSystemTraceDurationMs,
+                        TraceConfig.BufferConfig.FillPolicy.RING_BUFFER,
+                        DEFAULT_SYSTEM_TRACE_SOURCES));
 
         builder.setUniqueSessionName(uniqueSessionName);
 
@@ -1276,25 +1246,19 @@ public final class Configs {
     }
 
     private static void addSystemTraceGeneralConfigs(
-            TraceConfig.Builder builder,
-            String[] packageNames,
-            int persistentBufferSizeKb,
-            int traceDataBufferSizeKb,
-            int durationMs,
-            TraceConfig.BufferConfig.FillPolicy traceDataBufferFillPolicy,
-            int[] sources) {
+            TraceConfig.Builder builder, SystemTraceParams params) {
         // Add 2 buffers, discard for data sources dumped at beginning and caller set for all other
         // data sources.
         TraceConfig.BufferConfig buffer0 =
                 TraceConfig.BufferConfig.newBuilder()
-                        .setSizeKb(persistentBufferSizeKb)
+                        .setSizeKb(params.mPersistentBufferSizeKb)
                         .setFillPolicy(TraceConfig.BufferConfig.FillPolicy.DISCARD)
                         .build();
         builder.addBuffers(buffer0);
         TraceConfig.BufferConfig buffer1 =
                 TraceConfig.BufferConfig.newBuilder()
-                        .setSizeKb(traceDataBufferSizeKb)
-                        .setFillPolicy(traceDataBufferFillPolicy)
+                        .setSizeKb(params.mTraceDataBufferSizeKb)
+                        .setFillPolicy(params.mTraceDataBufferFillPolicy)
                         .build();
         builder.addBuffers(buffer1);
 
@@ -1318,8 +1282,8 @@ public final class Configs {
         PackagesListConfig.Builder packagesListConfigBuilder = PackagesListConfig.newBuilder();
         FtraceConfig.Builder ftraceConfigBuilder = FtraceConfig.newBuilder();
 
-        for (int i = 0; i < packageNames.length; i++) {
-            String packageName = packageNames[i];
+        for (int i = 0; i < params.mPackageNames.length; i++) {
+            String packageName = params.mPackageNames[i];
 
             // Enable atrace events for each app.
             ftraceConfigBuilder.addAtraceApps(packageName);
@@ -1365,8 +1329,8 @@ public final class Configs {
                 .addFtraceEvents("vmscan/mm_vmscan_direct_reclaim_begin")
                 .addFtraceEvents("vmscan/mm_vmscan_direct_reclaim_end");
 
-        for (int i = 0; i < sources.length; i++) {
-            switch (sources[i]) {
+        for (int i = 0; i < params.mSources.length; i++) {
+            switch (params.mSources[i]) {
                 case ProfilingManager.SOURCE_ACTIVITY_MANAGER ->
                         ftraceConfigBuilder.addAtraceCategories("am");
                 case ProfilingManager.SOURCE_ANDROID_RUNTIME ->
@@ -1407,7 +1371,62 @@ public final class Configs {
         builder.addDataSources(dataSourceSurfaceFlinger);
 
         // Add duration
-        builder.setDurationMs(durationMs);
+        builder.setDurationMs(params.mDurationMs);
+    }
+
+    private static final class SystemTraceParams {
+        final String[] mPackageNames;
+        final int mPersistentBufferSizeKb;
+        final int mTraceDataBufferSizeKb;
+        final int mDurationMs;
+        final TraceConfig.BufferConfig.FillPolicy mTraceDataBufferFillPolicy;
+        final int[] mSources;
+
+        SystemTraceParams(String[] packageNames, Bundle params) {
+            mPackageNames = packageNames;
+            mPersistentBufferSizeKb = FOUR_MB;
+            mDurationMs =
+                    getAndRemoveWithinBounds(
+                            ProfilingManager.KEY_DURATION_MS,
+                            sSystemTraceDurationMsDefault,
+                            sSystemTraceDurationMsMin,
+                            sSystemTraceDurationMsMax,
+                            params);
+            mTraceDataBufferSizeKb =
+                    roundUpForBufferSize(
+                            getAndRemoveWithinBounds(
+                                    ProfilingManager.KEY_SIZE_KB,
+                                    sSystemTraceSizeKbDefault,
+                                    sSystemTraceSizeKbMin,
+                                    sSystemTraceSizeKbMax,
+                                    params));
+            mTraceDataBufferFillPolicy =
+                    getBufferFillPolicy(
+                            getAndRemove(
+                                    ProfilingManager.KEY_BUFFER_FILL_POLICY,
+                                    ProfilingManager.VALUE_BUFFER_FILL_POLICY_RING_BUFFER,
+                                    params));
+            mSources =
+                    getAndRemoveIntArray(
+                            ProfilingManager.KEY_SYSTEM_TRACE_SOURCES,
+                            DEFAULT_SYSTEM_TRACE_SOURCES,
+                            params);
+        }
+
+        SystemTraceParams(
+                String[] packageNames,
+                int persistentBufferSizeKb,
+                int traceDataBufferSizeKb,
+                int durationMs,
+                TraceConfig.BufferConfig.FillPolicy traceDataBufferFillPolicy,
+                int[] sources) {
+            mPackageNames = packageNames;
+            mPersistentBufferSizeKb = persistentBufferSizeKb;
+            mTraceDataBufferSizeKb = traceDataBufferSizeKb;
+            mDurationMs = durationMs;
+            mTraceDataBufferFillPolicy = traceDataBufferFillPolicy;
+            mSources = sources;
+        }
     }
 
     private static final class StackSamplingParams {
