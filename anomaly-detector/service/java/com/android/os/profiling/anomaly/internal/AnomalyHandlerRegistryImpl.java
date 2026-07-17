@@ -19,11 +19,14 @@ package com.android.os.profiling.anomaly.internal;
 import android.annotation.Hide;
 import android.os.profiling.anomaly.RuleInternal;
 import android.os.profiling.anomaly.RuleInternal.AnomalyActionTypeInternal;
+import android.os.profiling.anomaly.beta.flags.Flags;
 import android.util.SparseArray;
 
 import com.android.os.profiling.anomaly.config.ProfilingConcurrencyConfig;
 import com.android.os.profiling.anomaly.core.AnomalyHandler;
 import com.android.os.profiling.anomaly.core.AnomalyHandlerRegistry;
+import com.android.os.profiling.anomaly.handler.CrashAnomalyHandler;
+import com.android.os.profiling.anomaly.handler.KillAnomalyHandler;
 import com.android.os.profiling.anomaly.handler.LogAnomalyHandler;
 import com.android.os.profiling.anomaly.handler.ProfileAnomalyHandler;
 import com.android.os.profiling.anomaly.ratelimiter.ProfilingRateLimiter;
@@ -45,6 +48,25 @@ public final class AnomalyHandlerRegistryImpl implements AnomalyHandlerRegistry 
                 RuleInternal.ACTION_TYPE_COLLECT_PROFILE,
                 new ProfileAnomalyHandler(
                         systemServiceFetcher, profilingRateLimiter, profilingConcurrencyConfig));
+        // The registration of {@link RuleInternal#ACTION_TYPE_CRASH} and
+        // {@link RuleInternal#ACTION_TYPE_KILL} handlers is guarded by the mainline module flag
+        // {@link Flags#anomalyDetectorRuleEngine()}.
+        // However, the actual execution of the anomaly treatments within
+        // {@link CrashAnomalyHandler} and {@link KillAnomalyHandler} is additionally guarded by
+        // the platform flag {@link android.app.Flags#anomalyTreatmentsPlatform()}.
+        // This split guarding is intentional to handle potential mainline/platform staging issues.
+        // If {@link Flags#anomalyDetectorRuleEngine()} is true but
+        // {@link android.app.Flags#anomalyTreatmentsPlatform()} is false, the handlers will be
+        // instantiated and invoked, but they will exit immediately after logging a warning,
+        // without performing any actions.
+        if (Flags.anomalyDetectorRuleEngine()) {
+            register(
+                    RuleInternal.ACTION_TYPE_CRASH,
+                    new CrashAnomalyHandler(systemServiceFetcher));
+            register(
+                    RuleInternal.ACTION_TYPE_KILL,
+                    new KillAnomalyHandler(systemServiceFetcher));
+        }
     }
 
     /** Registers a handler for a given action type. */

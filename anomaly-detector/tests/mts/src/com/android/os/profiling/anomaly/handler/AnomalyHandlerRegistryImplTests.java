@@ -20,6 +20,11 @@ import static com.google.common.truth.Truth.assertThat;
 
 import android.os.profiling.anomaly.RuleInternal;
 import android.os.profiling.anomaly.RuleInternal.AnomalyActionTypeInternal;
+import android.os.profiling.anomaly.beta.flags.Flags;
+import android.platform.test.annotations.RequiresFlagsDisabled;
+import android.platform.test.annotations.RequiresFlagsEnabled;
+import android.platform.test.flag.junit.CheckFlagsRule;
+import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 
 import androidx.test.runner.AndroidJUnit4;
 
@@ -40,6 +45,9 @@ import org.mockito.junit.MockitoRule;
 @RunWith(AndroidJUnit4.class)
 public final class AnomalyHandlerRegistryImplTests {
     @Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
+    @Rule public final CheckFlagsRule mCheckFlagsRule =
+            DeviceFlagsValueProvider.createCheckFlagsRule();
+
     @Mock private ProfilingRateLimiter mMockProfilingRateLimiter;
     @Mock private ProfilingConcurrencyConfig mMockProfilingConcurrencyConfig;
 
@@ -64,6 +72,32 @@ public final class AnomalyHandlerRegistryImplTests {
                 .isInstanceOf(LogAnomalyHandler.class);
         assertThat(mRegistry.getHandler(RuleInternal.ACTION_TYPE_COLLECT_PROFILE))
                 .isInstanceOf(ProfileAnomalyHandler.class);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void constructor_withRuleEngineFlag_registersCrashAnomalyHandler() {
+        assertThat(mRegistry.getHandler(RuleInternal.ACTION_TYPE_CRASH))
+                .isInstanceOf(CrashAnomalyHandler.class);
+    }
+
+    @Test
+    @RequiresFlagsDisabled(Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void constructor_withoutRuleEngineFlag_doesNotRegisterCrashAnomalyHandler() {
+        assertThat(mRegistry.getHandler(RuleInternal.ACTION_TYPE_CRASH)).isNull();
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void constructor_withRuleEngineFlag_registersKillAnomalyHandler() {
+        assertThat(mRegistry.getHandler(RuleInternal.ACTION_TYPE_KILL))
+                .isInstanceOf(KillAnomalyHandler.class);
+    }
+
+    @Test
+    @RequiresFlagsDisabled(Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void constructor_withoutRuleEngineFlag_doesNotRegisterKillAnomalyHandler() {
+        assertThat(mRegistry.getHandler(RuleInternal.ACTION_TYPE_KILL)).isNull();
     }
 
     @Test

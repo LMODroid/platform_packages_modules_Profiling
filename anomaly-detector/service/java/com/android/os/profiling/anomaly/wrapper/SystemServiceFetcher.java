@@ -17,8 +17,11 @@
 package com.android.os.profiling.anomaly.wrapper;
 
 import android.annotation.Hide;
+import android.annotation.Nullable;
 import android.app.ActivityManager;
 import android.content.pm.PackageManager;
+
+import com.android.server.am.ActivityManagerLocal;
 
 /**
  * Interface to abstract system service access.
@@ -34,4 +37,10 @@ public interface SystemServiceFetcher {
      * @return The {@link PackageManager} system service.
      */
     PackageManager getPackageManager();
+
+    /**
+     * @return The {@link ActivityManagerLocal} in-process system service.
+     */
+    @Nullable
+    ActivityManagerLocal getActivityManagerLocal();
 }
