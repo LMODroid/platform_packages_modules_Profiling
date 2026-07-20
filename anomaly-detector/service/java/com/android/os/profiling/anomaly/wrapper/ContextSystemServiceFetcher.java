@@ -17,9 +17,13 @@
 package com.android.os.profiling.anomaly.wrapper;
 
 import android.annotation.Hide;
+import android.annotation.Nullable;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.pm.PackageManager;
+
+import com.android.server.LocalManagerRegistry;
+import com.android.server.am.ActivityManagerLocal;
 
 import java.util.Objects;
 
@@ -43,5 +47,11 @@ public final class ContextSystemServiceFetcher implements SystemServiceFetcher {
     @Override
     public PackageManager getPackageManager() {
         return mContext.getPackageManager();
+    }
+
+    @Override
+    @Nullable
+    public ActivityManagerLocal getActivityManagerLocal() {
+        return LocalManagerRegistry.getManager(ActivityManagerLocal.class);
     }
 }
