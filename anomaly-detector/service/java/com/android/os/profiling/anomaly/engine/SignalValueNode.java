@@ -20,6 +20,7 @@ import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Bundle;
+import android.os.profiling.anomaly.AstNodeInternal;
 
 import java.util.Map;
 import java.util.Objects;
@@ -31,13 +32,29 @@ public class SignalValueNode extends EvaluationNode {
     private final String mFieldName;
     private final Map<String, String> mQueryParamTemplates;
 
-    public SignalValueNode(
+    private SignalValueNode(
             @NonNull String sourceAlias,
             @NonNull String fieldName,
             @Nullable Map<String, String> queryParamTemplates) {
         mSourceAlias = Objects.requireNonNull(sourceAlias);
         mFieldName = Objects.requireNonNull(fieldName);
         mQueryParamTemplates = queryParamTemplates != null ? Map.copyOf(queryParamTemplates) : null;
+    }
+
+    static SignalValueNode from(@NonNull AstNodeInternal astNode) {
+        EvaluationNodeFactory.validateChildCount(astNode, 0);
+        String source =
+                EvaluationNodeFactory.getParamString(
+                        astNode, EvaluationNodeFactory.PARAM_KEY_SOURCE);
+        String field =
+                EvaluationNodeFactory.getParamString(
+                        astNode, EvaluationNodeFactory.PARAM_KEY_FIELD);
+        if (source == null || field == null) {
+            throw new IllegalArgumentException(
+                    "SIGNAL_VALUE node requires 'source' and 'field' parameters");
+        }
+        return new SignalValueNode(
+                source, field, EvaluationNodeFactory.extractQueryParams(astNode));
     }
 
     @Override
