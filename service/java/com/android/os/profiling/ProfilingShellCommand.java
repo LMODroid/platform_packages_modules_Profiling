@@ -29,6 +29,9 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.modules.utils.BasicShellCommandHandler;
 
 import java.io.PrintWriter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /** Shell command handler for ProfilingService. */
@@ -37,6 +40,7 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
 
     private static final int KEY_USER = 1;
     private static final int KEY_DURATION = 2;
+    private static final int KEY_SOURCES = 3;
 
     private final ProfilingService mService;
 
@@ -201,6 +205,16 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
             params.putInt("KEY_DURATION_MS", durationMs);
         }
 
+        String sourcesString = optionalArgs.get(KEY_SOURCES);
+        if (sourcesString != null
+                && profilingType == ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE) {
+            int[] sources = parseSystemTraceSources(sourcesString, pw);
+            if (sources == null) {
+                return -1;
+            }
+            params.putIntArray(ProfilingManager.KEY_SYSTEM_TRACE_SOURCES, sources);
+        }
+
         String durationLog =
                 params.containsKey("KEY_DURATION_MS")
                         ? " with duration " + params.getInt("KEY_DURATION_MS") + " ms"
@@ -230,6 +244,43 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         return 0;
     }
 
+    @Nullable
+    private static int[] parseSystemTraceSources(String sourcesString, PrintWriter pw) {
+        String[] parts = sourcesString.split(",");
+        List<Integer> sourceList = new ArrayList<>();
+        for (String part : parts) {
+            String trimmed = part.trim().toLowerCase(Locale.ROOT);
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            Integer sourceId = parseSystemTraceSource(trimmed);
+            if (sourceId == null) {
+                pw.println("Error: Unknown source '" + part.trim() + "'.");
+                return null;
+            }
+            sourceList.add(sourceId);
+        }
+        int[] sources = new int[sourceList.size()];
+        for (int i = 0; i < sourceList.size(); i++) {
+            sources[i] = sourceList.get(i);
+        }
+        return sources;
+    }
+
+    @Nullable
+    private static Integer parseSystemTraceSource(String s) {
+        return switch (s) {
+            case "activity_manager" -> ProfilingManager.SOURCE_ACTIVITY_MANAGER;
+            case "android_runtime" -> ProfilingManager.SOURCE_ANDROID_RUNTIME;
+            case "bionic_library" -> ProfilingManager.SOURCE_BIONIC_LIBRARY;
+            case "binder_ipc" -> ProfilingManager.SOURCE_BINDER_IPC;
+            case "view_system" -> ProfilingManager.SOURCE_VIEW_SYSTEM;
+            case "input" -> ProfilingManager.SOURCE_INPUT;
+            case "graphics" -> ProfilingManager.SOURCE_GRAPHICS;
+            default -> null;
+        };
+    }
+
     private SparseArray<String> readOptionalArgsFromShell() {
         SparseArray<String> args = new SparseArray<String>();
         String arg = null;
@@ -242,6 +293,10 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
                 case "--duration":
                 case "-d":
                     args.put(KEY_DURATION, getNextArgRequired());
+                    break;
+                case "--sources":
+                case "-s":
+                    args.put(KEY_SOURCES, getNextArgRequired());
                     break;
                 default:
                     getErrPrintWriter().println("Error: Unknown argument " + arg);
@@ -330,7 +385,7 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         pw.println("    Trigger a profiling session using \"shell\" as the tag.");
         pw.println(
                 "  request-profiling <profiling_type> <package_name> [--user user_id] [--duration"
-                        + " duration_ms]");
+                        + " duration_ms] [--sources sources]");
         pw.println("    Request a profiling session using \"shell\" as the tag.");
         pw.println("    Supported profiling_type values:");
         pw.println("      1: Java Heap Dump (duration not supported)");
@@ -341,6 +396,15 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         pw.println("          types supporting duration. You can customize this with --duration.");
         pw.println("          Setting a duration is recommended as there is no ability to stop");
         pw.println("          the session manually when using this flow.");
+        pw.println("    --sources (System Trace only): Comma-separated list of trace sources.");
+        pw.println("      Supported values:");
+        pw.println("        activity_manager: Activity Manager events");
+        pw.println("        android_runtime: Android Runtime events");
+        pw.println("        bionic_library: Bionic C library events");
+        pw.println("        binder_ipc: Binder IPC events");
+        pw.println("        view_system: View system events");
+        pw.println("        input: Input events");
+        pw.println("        graphics: Graphics / rendering events");
         pw.println("  clear-queue");
         pw.println(
                 "    Clear the store of profiling results which are completed and pending"

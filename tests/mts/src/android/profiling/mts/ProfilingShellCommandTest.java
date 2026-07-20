@@ -39,6 +39,7 @@ import android.content.pm.PackageManager;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Process;
+import android.os.ProfilingManager;
 import android.os.UserHandle;
 import android.os.profiling.ProfilingService;
 import android.os.profiling.ProfilingShellCommand;
@@ -272,6 +273,157 @@ public final class ProfilingShellCommandTest {
         assertWithMessage("bundle contains KEY_DURATION_MS")
                 .that(bundle.containsKey("KEY_DURATION_MS"))
                 .isFalse();
+    }
+
+    @Test
+    public void testRequestProfiling_withSources_stringNames() throws Exception {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+        when(mPackageManager.getPackageUid(eq("com.example.app"), anyInt())).thenReturn(12345);
+
+        assertWithMessage("request-profiling command exit code")
+                .that(
+                        executeCommand(
+                                new String[] {
+                                    "request-profiling",
+                                    "4",
+                                    "com.example.app",
+                                    "--sources",
+                                    "activity_manager,view_system,graphics"
+                                }))
+                .isEqualTo(0);
+
+        verify(mShellCommand).onCommand(eq("request-profiling"));
+        verify(mShellCommand).requestProfiling(any());
+
+        ArgumentCaptor<Bundle> bundleCaptor = ArgumentCaptor.forClass(Bundle.class);
+        verify(mService)
+                .requestProfilingInternal(
+                        eq(4),
+                        bundleCaptor.capture(),
+                        eq("shell"),
+                        anyLong(),
+                        anyLong(),
+                        eq("com.example.app"),
+                        eq(12345),
+                        anyLong());
+
+        Bundle bundle = bundleCaptor.getValue();
+        assertWithMessage("bundle contains KEY_SYSTEM_TRACE_SOURCES")
+                .that(bundle.containsKey(ProfilingManager.KEY_SYSTEM_TRACE_SOURCES))
+                .isTrue();
+        assertWithMessage("KEY_SYSTEM_TRACE_SOURCES value")
+                .that(bundle.getIntArray(ProfilingManager.KEY_SYSTEM_TRACE_SOURCES))
+                .isEqualTo(
+                        new int[] {
+                            ProfilingManager.SOURCE_ACTIVITY_MANAGER,
+                            ProfilingManager.SOURCE_VIEW_SYSTEM,
+                            ProfilingManager.SOURCE_GRAPHICS
+                        });
+    }
+
+    @Test
+    public void testRequestProfiling_withSources_allStringNames() throws Exception {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+        when(mPackageManager.getPackageUid(eq("com.example.app"), anyInt())).thenReturn(12345);
+
+        assertWithMessage("request-profiling command exit code")
+                .that(
+                        executeCommand(
+                                new String[] {
+                                    "request-profiling",
+                                    "4",
+                                    "com.example.app",
+                                    "-s",
+                                    "android_runtime,bionic_library,binder_ipc,input"
+                                }))
+                .isEqualTo(0);
+
+        verify(mShellCommand).onCommand(eq("request-profiling"));
+        verify(mShellCommand).requestProfiling(any());
+
+        ArgumentCaptor<Bundle> bundleCaptor = ArgumentCaptor.forClass(Bundle.class);
+        verify(mService)
+                .requestProfilingInternal(
+                        eq(4),
+                        bundleCaptor.capture(),
+                        eq("shell"),
+                        anyLong(),
+                        anyLong(),
+                        eq("com.example.app"),
+                        eq(12345),
+                        anyLong());
+
+        Bundle bundle = bundleCaptor.getValue();
+        assertWithMessage("bundle contains KEY_SYSTEM_TRACE_SOURCES")
+                .that(bundle.containsKey(ProfilingManager.KEY_SYSTEM_TRACE_SOURCES))
+                .isTrue();
+        assertWithMessage("KEY_SYSTEM_TRACE_SOURCES value")
+                .that(bundle.getIntArray(ProfilingManager.KEY_SYSTEM_TRACE_SOURCES))
+                .isEqualTo(
+                        new int[] {
+                            ProfilingManager.SOURCE_ANDROID_RUNTIME,
+                            ProfilingManager.SOURCE_BIONIC_LIBRARY,
+                            ProfilingManager.SOURCE_BINDER_IPC,
+                            ProfilingManager.SOURCE_INPUT
+                        });
+    }
+
+    @Test
+    public void testRequestProfiling_withSources_numericIdRejected() throws Exception {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+        when(mPackageManager.getPackageUid(eq("com.example.app"), anyInt())).thenReturn(12345);
+
+        assertWithMessage("request-profiling command exit code with numeric id")
+                .that(
+                        executeCommand(
+                                new String[] {
+                                    "request-profiling", "4", "com.example.app", "--sources", "1,2"
+                                }))
+                .isEqualTo(-1);
+
+        verify(mShellCommand).onCommand(eq("request-profiling"));
+        verify(mShellCommand).requestProfiling(any());
+        verify(mService, never())
+                .requestProfilingInternal(
+                        anyInt(),
+                        any(),
+                        anyString(),
+                        anyLong(),
+                        anyLong(),
+                        anyString(),
+                        anyInt(),
+                        anyLong());
+    }
+
+    @Test
+    public void testRequestProfiling_withSources_invalidSource() throws Exception {
+        doReturn(Process.ROOT_UID).when(mShellCommand).getCallingUid();
+        when(mPackageManager.getPackageUid(eq("com.example.app"), anyInt())).thenReturn(12345);
+
+        assertWithMessage("request-profiling command exit code with invalid source")
+                .that(
+                        executeCommand(
+                                new String[] {
+                                    "request-profiling",
+                                    "4",
+                                    "com.example.app",
+                                    "--sources",
+                                    "invalid_source"
+                                }))
+                .isEqualTo(-1);
+
+        verify(mShellCommand).onCommand(eq("request-profiling"));
+        verify(mShellCommand).requestProfiling(any());
+        verify(mService, never())
+                .requestProfilingInternal(
+                        anyInt(),
+                        any(),
+                        anyString(),
+                        anyLong(),
+                        anyLong(),
+                        anyString(),
+                        anyInt(),
+                        anyLong());
     }
 
     @Test
