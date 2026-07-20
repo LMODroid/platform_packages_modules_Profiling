@@ -19,28 +19,29 @@ package com.android.os.profiling.anomaly.engine;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.os.Bundle;
+import android.os.profiling.anomaly.AstNodeInternal;
 
-import java.util.Map;
-import java.util.Objects;
-
-/** Leaf node that extracts the timestamp from a signal source. */
+/**
+ * Leaf AST node that extracts the trigger event timestamp.
+ *
+ * <p>Anomaly evaluation cycles are initiated by a push trigger event at timestamp t0. Timestamps
+ * evaluated in rules or condition expressions are strictly anchored to this trigger event.
+ * Secondary pull collectors do not expose independent timestamps to AST evaluation to maintain
+ * temporal consistency across asynchronous data sources.
+ */
 @Hide
 public class SignalTimestampNode extends EvaluationNode {
-    private final String mSourceAlias;
-    private final Map<String, String> mQueryParamTemplates;
 
-    public SignalTimestampNode(
-            @NonNull String sourceAlias, @Nullable Map<String, String> queryParamTemplates) {
-        mSourceAlias = Objects.requireNonNull(sourceAlias);
-        mQueryParamTemplates = queryParamTemplates != null ? Map.copyOf(queryParamTemplates) : null;
+    private SignalTimestampNode() {}
+
+    static SignalTimestampNode from(@NonNull AstNodeInternal astNode) {
+        EvaluationNodeFactory.validateChildCount(astNode, 0);
+        return new SignalTimestampNode();
     }
 
     @Override
     @Nullable
     public Object evaluate(@NonNull EvaluationContext ctx) {
-        Bundle queryParams = resolveQueryParams(ctx, mQueryParamTemplates);
-
-        return ctx.getSignalTimestamp(mSourceAlias, queryParams);
+        return ctx.getTriggerTimestamp();
     }
 }
