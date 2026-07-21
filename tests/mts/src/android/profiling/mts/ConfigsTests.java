@@ -23,8 +23,11 @@ import static org.junit.Assert.assertThrows;
 import android.os.Bundle;
 import android.os.ProfilingManager;
 import android.os.profiling.Configs;
+import android.os.profiling.Flags;
+import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+import android.profiling.cts.ProfilingTestUtils;
 import android.provider.DeviceConfig;
 
 import androidx.test.runner.AndroidJUnit4;
@@ -33,6 +36,7 @@ import com.android.profiling.utils.DeviceConfigHelper;
 
 import com.google.common.truth.Expect;
 
+import org.junit.After;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -58,6 +62,11 @@ public final class ConfigsTests {
     private static final int PROFILING_TYPE_INVALID = 999;
     private static final int MAX_PROFILING_TIME_BUFFER_MS = 10 * 1000;
     public static final int INVALID_POLICY = 999;
+
+    @After
+    public void tearDown() {
+        ProfilingTestUtils.resetOverriddenConfigs();
+    }
 
     @Test
     public void testGetInitialProfilingTimeMs_JavaHeapDump() {
@@ -286,6 +295,225 @@ public final class ConfigsTests {
                                                 .getName()
                                                 .equals("android.surfaceflinger.frametimeline"));
         expect.withMessage("hasSurfaceFlinger").that(hasSurfaceFlinger).isTrue();
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_IMPROVE_CALLSTACK_STATE_INVALIDATION)
+    public void testGenerateConfigForRequest_systemTraceWithStackSampling() throws Exception {
+        overrideKillswitch(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, false);
+        Bundle params = new Bundle();
+        params.putBoolean(ProfilingManager.KEY_COLLECT_STACK_SAMPLING, true);
+        int bufferSizeKb = 30000;
+        params.putInt(ProfilingManager.KEY_SIZE_KB, bufferSizeKb);
+        params.putInt(
+                ProfilingManager.KEY_BUFFER_FILL_POLICY,
+                ProfilingManager.VALUE_BUFFER_FILL_POLICY_RING_BUFFER);
+        byte[] configBytes =
+                Configs.generateConfigForRequest(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, params, PACKAGE_NAME);
+
+        TraceConfig config = TraceConfig.parseFrom(configBytes);
+        assertWithMessage("config").that(config).isNotNull();
+        expect.withMessage("config.getDurationMs()")
+                .that(config.getDurationMs())
+                .isEqualTo(DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_DURATION_MS_DEFAULT);
+        // A system trace with stack sampling adds 5 data sources:
+        // process_stats, packages_list, ftrace, surfaceflinger, perf
+        expect.withMessage("config.getDataSourcesCount()")
+                .that(config.getDataSourcesCount())
+                .isEqualTo(5);
+
+        // Check for linux.ftrace
+        TraceConfig.DataSource ds =
+                config.getDataSourcesList().stream()
+                        .filter(d -> d.getConfig().getName().equals("linux.ftrace"))
+                        .findFirst()
+                        .orElse(null);
+        assertWithMessage("ds").that(ds).isNotNull();
+
+        FtraceConfig ftraceConfig = ds.getConfig().getFtraceConfig();
+        expect.withMessage("ftraceConfig.getAtraceAppsList()")
+                .that(ftraceConfig.getAtraceAppsList())
+                .contains(PACKAGE_NAME);
+
+        // Verify all expected ftrace events are present
+        expect.withMessage("ftraceConfig.getFtraceEventsList()")
+                .that(ftraceConfig.getFtraceEventsList())
+                .containsAtLeast(
+                        "gpu_mem/gpu_mem_total",
+                        "power/suspend_resume",
+                        "sched/sched_process_free",
+                        "sched/sched_switch",
+                        "task/task_newtask",
+                        "task/task_rename",
+                        "sched/sched_waking",
+                        "sched/sched_wakeup_new",
+                        "vmscan/mm_vmscan_direct_reclaim_begin",
+                        "vmscan/mm_vmscan_direct_reclaim_end");
+
+        // Verify all expected atrace categories are present
+        expect.withMessage("ftraceConfig.getAtraceCategoriesList()")
+                .that(ftraceConfig.getAtraceCategoriesList())
+                .containsAtLeast("am", "dalvik", "bionic", "binder_driver", "view", "input", "gfx");
+
+        // Check for android.packages_list.
+        assertPackagesListDataSource(config);
+
+        // Check for linux.process_stats
+        boolean hasProcessStats =
+                config.getDataSourcesList().stream()
+                        .anyMatch(d -> d.getConfig().getName().equals("linux.process_stats"));
+        expect.withMessage("hasProcessStats").that(hasProcessStats).isTrue();
+
+        // Check for android.surfaceflinger.frametimeline
+        boolean hasSurfaceFlinger =
+                config.getDataSourcesList().stream()
+                        .anyMatch(
+                                d ->
+                                        d.getConfig()
+                                                .getName()
+                                                .equals("android.surfaceflinger.frametimeline"));
+        expect.withMessage("hasSurfaceFlinger").that(hasSurfaceFlinger).isTrue();
+
+        // Check for linux.perf
+        TraceConfig.DataSource dsPerf =
+                config.getDataSourcesList().stream()
+                        .filter(d -> d.getConfig().getName().equals("linux.perf"))
+                        .findFirst()
+                        .orElse(null);
+        assertWithMessage("dsPerf").that(dsPerf).isNotNull();
+
+        PerfEventConfig perfConfig = dsPerf.getConfig().getPerfEventConfig();
+        expect.withMessage("perfConfig.getTimebase().getFrequency()")
+                .that(perfConfig.getTimebase().getFrequency())
+                .isEqualTo(DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FREQUENCY_DEFAULT);
+        expect.withMessage("perfConfig.getTimebase().getCounter()")
+                .that(perfConfig.getTimebase().getCounter())
+                .isEqualTo(PerfEvents.Counter.SW_CPU_CLOCK);
+        expect.withMessage("perfConfig.getCallstackSampling().getScope().getTargetCmdlineList()")
+                .that(perfConfig.getCallstackSampling().getScope().getTargetCmdlineList())
+                .contains(PACKAGE_NAME);
+
+        // Verify incremental state clear period is set.
+        // Clear period = Math.max(1000, bufferSizeKb * 1000 / writeSpeedKbps).
+        int calculatedClearPeriodMs =
+                Math.max(
+                        1000,
+                        bufferSizeKb
+                                * 1000
+                                / DeviceConfigHelper
+                                        .DEFAULT_BUFFER_WRITE_SPEED_KBPS_TRACE_WITH_STACKS);
+
+        expect.withMessage("config.getIncrementalStateConfig().getClearPeriodMs()")
+                .that(config.getIncrementalStateConfig().getClearPeriodMs())
+                .isEqualTo(calculatedClearPeriodMs);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_IMPROVE_CALLSTACK_STATE_INVALIDATION)
+    public void testGenerateConfigForRequest_systemTraceWithStackSampling_cappedAtMinClearPeriod()
+            throws Exception {
+        overrideKillswitch(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, false);
+
+        // Test with 1MB size.
+        // Clear period is Math.max(1000, 1024 * 1000 / 15000) = 1000 ms.
+        Bundle params = new Bundle();
+        params.putBoolean(ProfilingManager.KEY_COLLECT_STACK_SAMPLING, true);
+        params.putInt(ProfilingManager.KEY_SIZE_KB, 1024);
+        params.putInt(
+                ProfilingManager.KEY_BUFFER_FILL_POLICY,
+                ProfilingManager.VALUE_BUFFER_FILL_POLICY_RING_BUFFER);
+        byte[] configBytes =
+                Configs.generateConfigForRequest(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, params, PACKAGE_NAME);
+
+        TraceConfig config = TraceConfig.parseFrom(configBytes);
+        expect.withMessage("config.getIncrementalStateConfig().getClearPeriodMs()")
+                .that(config.getIncrementalStateConfig().getClearPeriodMs())
+                .isEqualTo(1000);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_IMPROVE_CALLSTACK_STATE_INVALIDATION)
+    public void testGenerateConfigForRequest_clearPeriod_existsOnlyForRingBufferPolicy()
+            throws Exception {
+        overrideKillswitch(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, false);
+
+        // Test with DISCARD policy
+        Bundle params = new Bundle();
+        params.putBoolean(ProfilingManager.KEY_COLLECT_STACK_SAMPLING, true);
+        params.putInt(ProfilingManager.KEY_SIZE_KB, 1024);
+        params.putInt(
+                ProfilingManager.KEY_BUFFER_FILL_POLICY,
+                ProfilingManager.VALUE_BUFFER_FILL_POLICY_DISCARD);
+        byte[] configBytes =
+                Configs.generateConfigForRequest(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, params, PACKAGE_NAME);
+
+        TraceConfig config = TraceConfig.parseFrom(configBytes);
+        expect.withMessage("config.getIncrementalStateConfig().getClearPeriodMs()")
+                .that(config.getIncrementalStateConfig().getClearPeriodMs())
+                .isEqualTo(0);
+
+        // Test with RING_BUFFER policy
+        params.putInt(
+                ProfilingManager.KEY_BUFFER_FILL_POLICY,
+                ProfilingManager.VALUE_BUFFER_FILL_POLICY_RING_BUFFER);
+        configBytes =
+                Configs.generateConfigForRequest(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, params, PACKAGE_NAME);
+
+        config = TraceConfig.parseFrom(configBytes);
+        expect.withMessage("config.getIncrementalStateConfig().getClearPeriodMs()")
+                .that(config.getIncrementalStateConfig().getClearPeriodMs())
+                .isEqualTo(1000);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_IMPROVE_CALLSTACK_STATE_INVALIDATION)
+    public void testGenerateConfigForRequest_overrideClearPeriodMs() throws Exception {
+        overrideKillswitch(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, false);
+
+        int customClearPeriodMs = 300;
+        ProfilingTestUtils.overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE_TESTING,
+                DeviceConfigHelper.CLEAR_PERIOD_MS_TRACE_WITH_STACKS_SAMPLE_KEY,
+                customClearPeriodMs);
+
+        Bundle params = new Bundle();
+        params.putBoolean(ProfilingManager.KEY_COLLECT_STACK_SAMPLING, true);
+        params.putInt(
+                ProfilingManager.KEY_BUFFER_FILL_POLICY,
+                ProfilingManager.VALUE_BUFFER_FILL_POLICY_RING_BUFFER);
+
+        byte[] configBytes =
+                Configs.generateConfigForRequest(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, params, PACKAGE_NAME);
+
+        TraceConfig config = TraceConfig.parseFrom(configBytes);
+        expect.withMessage("config.getIncrementalStateConfig().getClearPeriodMs()")
+                .that(config.getIncrementalStateConfig().getClearPeriodMs())
+                .isEqualTo(customClearPeriodMs);
+
+        customClearPeriodMs = 80;
+        ProfilingTestUtils.overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE_TESTING,
+                DeviceConfigHelper.CLEAR_PERIOD_MS_STACK_SAMPLE_KEY,
+                customClearPeriodMs);
+
+        params = new Bundle();
+        params.putInt(
+                ProfilingManager.KEY_BUFFER_FILL_POLICY,
+                ProfilingManager.VALUE_BUFFER_FILL_POLICY_RING_BUFFER);
+
+        configBytes =
+                Configs.generateConfigForRequest(
+                        ProfilingManager.PROFILING_TYPE_STACK_SAMPLING, params, PACKAGE_NAME);
+
+        config = TraceConfig.parseFrom(configBytes);
+        expect.withMessage("config.getIncrementalStateConfig().getClearPeriodMs()")
+                .that(config.getIncrementalStateConfig().getClearPeriodMs())
+                .isEqualTo(customClearPeriodMs);
     }
 
     @Test

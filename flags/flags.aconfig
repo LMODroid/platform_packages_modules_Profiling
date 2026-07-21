@@ -112,3 +112,14 @@ flag {
      description: "Enables new non-api functionality for 26q4."
      bug: "522363036"
 }
+
+flag {
+     name: "improve_callstack_state_invalidation"
+     namespace: "system_performance"
+     is_exported: false
+     description: "Improve callstack incremental state invalidation based on buffer size."
+     bug: "529902259"
+     metadata {
+        purpose: PURPOSE_BUGFIX
+     }
+}

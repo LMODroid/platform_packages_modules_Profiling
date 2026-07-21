@@ -47,6 +47,7 @@ java_defaults {
     ],
     jni_uses_platform_apis: true,
     libs: [
+        "android.app.flags-aconfig-java-export",
         "android.test.runner.stubs.system",
         "android.test.base.stubs.system",
         "android.test.mock.stubs.system",

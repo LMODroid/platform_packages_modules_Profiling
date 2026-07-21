@@ -22,7 +22,7 @@ import android.provider.DeviceConfig;
 public final class DeviceConfigHelper {
 
     // Begin section: Testing specific constants
-    // Values here can only be accessed with {@link #getTestBoolean}.
+    // Values here can only be accessed with {@link #getTestBoolean} or {@link #getTestInt}.
 
     // Namespace for testing only that is not registered on the server side
     public static final String NAMESPACE_TESTING = "profiling_testing";
@@ -45,6 +45,32 @@ public final class DeviceConfigHelper {
     public static final String DISABLE_SYSTEM_CALLER_ENFORCEMENT =
             "system_caller_enforcement.disabled";
     public static final boolean DEFAULT_DISABLE_SYSTEM_CALLER_ENFORCEMENT = false;
+
+    // Override for the incremental state buffer clear period when using RING_BUFFER policy for
+    // stack sampling profiles.
+    public static final String CLEAR_PERIOD_MS_STACK_SAMPLE_KEY = "clear_period_ms_stack_sample";
+
+    /**
+     * Default stack sampling trace buffer write speed used to compute state invalidation periods
+     * for the ring buffer fill policy. Will be used when no override is set for {@link
+     * #CLEAR_PERIOD_MS_STACK_SAMPLE_KEY}.
+     */
+    public static final int DEFAULT_BUFFER_WRITE_SPEED_KBPS_STACK_SAMPLING = 17;
+
+    // Override for the incremental state buffer clear period when using RING_BUFFER policy for
+    // trace with stacks profiles.
+    public static final String CLEAR_PERIOD_MS_TRACE_WITH_STACKS_SAMPLE_KEY =
+            "clear_period_ms_trace_with_stacks";
+
+    /**
+     * Default buffer write speed for trace with stacks collection, used to compute state
+     * invalidation periods for the ring buffer fill policy. Will be used when no override is set
+     * for {@link #CLEAR_PERIOD_MS_TRACE_WITH_STACKS_SAMPLE_KEY}.
+     */
+    public static final int DEFAULT_BUFFER_WRITE_SPEED_KBPS_TRACE_WITH_STACKS = 15000;
+
+    /** Value used to indicate that no override is set for a config. */
+    public static final int NO_OVERRIDE_INT = -1;
 
     // End section: Testing specific constants
 
@@ -239,6 +265,14 @@ public final class DeviceConfigHelper {
      */
     public static boolean getTestBoolean(String name, boolean defaultValue) {
         return DeviceConfig.getBoolean(NAMESPACE_TESTING, name, defaultValue);
+    }
+
+    /**
+     * Get int param for provided device config name from test only device config namespace or
+     * return default if unavailable for any reason.
+     */
+    public static int getTestInt(String name, int defaultValue) {
+        return DeviceConfig.getInt(NAMESPACE_TESTING, name, defaultValue);
     }
 
     /** Get all properties related to Java Heap Dump configuration. */

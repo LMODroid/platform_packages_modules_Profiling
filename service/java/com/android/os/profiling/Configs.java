@@ -48,6 +48,7 @@ public final class Configs {
     private static final int FOUR_MB = 4096;
 
     private static final int ONE_DAY_MS = 24 * 60 * 60 * 1000;
+    private static final int DEFAULT_CLEAR_PERIOD_MS = 10000;
 
     private static boolean sSystemTriggeredSystemTraceConfigsInitialized = false;
     private static boolean sSystemTraceConfigsInitialized = false;
@@ -646,6 +647,47 @@ public final class Configs {
         return duration + FILE_PROCESSING_DELAY_MS;
     }
 
+    /**
+     * Compute the incremental state clear period for a profile in milliseconds.
+     *
+     * @param bufferSizeKb The total buffer size in Kilobytes.
+     * @param overridePeriodKey The key to use when checking for an override in DeviceConfig.
+     * @param defaultBufferWriteSpeed The default buffer write speed in Kilobytes per second that
+     *     will be used if no override is set for {@code overridePeriodKey}
+     * @return The incremental state clear period in milliseconds.
+     */
+    private static int getClearPeriodMs(
+            int bufferSizeKb, String overridePeriodKey, int defaultBufferWriteSpeed) {
+        int overrideVal =
+                DeviceConfigHelper.getTestInt(
+                        overridePeriodKey, DeviceConfigHelper.NO_OVERRIDE_INT);
+        if (overrideVal != DeviceConfigHelper.NO_OVERRIDE_INT) {
+            return overrideVal;
+        }
+        return computeIncrementalStateClearingPeriodMs(defaultBufferWriteSpeed, bufferSizeKb);
+    }
+
+    /**
+     * Computes the incremental state clearing period in milliseconds for a trace buffer.
+     *
+     * <p>The clearing period is calculated based on the estimated buffer write speed and the target
+     * threshold size for the buffer before clearing. The period is capped to a minimum of 1000 ms
+     * (1 second) to prevent excessive state invalidations.
+     *
+     * @param bufferWriteSpeedKbps the estimated maximum buffer write speed in Kilobytes per second.
+     * @param bufferSizeKb the total buffer size in Kilobytes.
+     * @return the calculated incremental state clearing period in milliseconds.
+     */
+    public static int computeIncrementalStateClearingPeriodMs(
+            int bufferWriteSpeedKbps, int bufferSizeKb) {
+        return Math.max(
+                1000, // Make min period 1 second to avoid excessive invalidations
+                (int)
+                        (bufferSizeKb
+                                * 1000 // Convert to milliseconds
+                                / bufferWriteSpeedKbps));
+    }
+
     /** This method returns the maximum profiling time allowed for the different profiling types. */
     public static int getMaxProfilingTimeAllowedMs(int profilingType, @Nullable Bundle params) {
         // Get the initial delay
@@ -997,6 +1039,23 @@ public final class Configs {
         // Add duration
         builder.setDurationMs(durationMs);
 
+        if (Flags.improveCallstackStateInvalidation()) {
+            if (bufferFillPolicy == TraceConfig.BufferConfig.FillPolicy.RING_BUFFER) {
+                // Clear incremental state is only for RING_BUFFER as the buffer can wrap around
+                // clobbering incremental state.
+                int clearPeriodMs =
+                        getClearPeriodMs(
+                                bufferSizeKb,
+                                DeviceConfigHelper.CLEAR_PERIOD_MS_STACK_SAMPLE_KEY,
+                                DeviceConfigHelper.DEFAULT_BUFFER_WRITE_SPEED_KBPS_STACK_SAMPLING);
+                TraceConfig.IncrementalStateConfig incrementalStateConfig =
+                        TraceConfig.IncrementalStateConfig.newBuilder()
+                                .setClearPeriodMs(clearPeriodMs)
+                                .build();
+                builder.setIncrementalStateConfig(incrementalStateConfig);
+            }
+        }
+
         return builder.build().toByteArray();
     }
 
@@ -1109,11 +1168,38 @@ public final class Configs {
                 durationMs,
                 bufferFillPolicy);
 
+        int clearPeriodMs = DEFAULT_CLEAR_PERIOD_MS;
         if (stackSamplingParams != null) {
+            if (Flags.improveCallstackStateInvalidation()) {
+                clearPeriodMs =
+                        getClearPeriodMs(
+                                bufferSizeKb,
+                                DeviceConfigHelper.CLEAR_PERIOD_MS_TRACE_WITH_STACKS_SAMPLE_KEY,
+                                DeviceConfigHelper
+                                        .DEFAULT_BUFFER_WRITE_SPEED_KBPS_TRACE_WITH_STACKS);
+            }
             // Use target buffer 1 as addSystemTraceGeneralConfigs will create 2 buffers: buffer 0
             // for one time collections on start, and buffer 1 for everything else.
             addStackSamplingGeneralConfigs(
                     builder, 1 /* targetBuffer */, packageName, stackSamplingParams);
+        }
+
+        if (Flags.improveCallstackStateInvalidation()) {
+            if (bufferFillPolicy == TraceConfig.BufferConfig.FillPolicy.RING_BUFFER) {
+                // Clear incremental state is only for RING_BUFFER as the buffer can wrap around
+                // clobbering incremental state.
+                TraceConfig.IncrementalStateConfig incrementalStateConfig =
+                        TraceConfig.IncrementalStateConfig.newBuilder()
+                                .setClearPeriodMs(clearPeriodMs)
+                                .build();
+                builder.setIncrementalStateConfig(incrementalStateConfig);
+            }
+        } else {
+            TraceConfig.IncrementalStateConfig incrementalStateConfig =
+                    TraceConfig.IncrementalStateConfig.newBuilder()
+                            .setClearPeriodMs(clearPeriodMs)
+                            .build();
+            builder.setIncrementalStateConfig(incrementalStateConfig);
         }
 
         return builder.build().toByteArray();
@@ -1142,28 +1228,34 @@ public final class Configs {
 
         builder.setUniqueSessionName(uniqueSessionName);
 
+        TraceConfig.IncrementalStateConfig incrementalStateConfig =
+                TraceConfig.IncrementalStateConfig.newBuilder()
+                        .setClearPeriodMs(DEFAULT_CLEAR_PERIOD_MS)
+                        .build();
+        builder.setIncrementalStateConfig(incrementalStateConfig);
+
         return builder.build().toByteArray();
     }
 
     private static void addSystemTraceGeneralConfigs(
             TraceConfig.Builder builder,
             String[] packageNames,
-            int bufferOneSizeKb,
-            int bufferTwoSizeKb,
+            int persistentBufferSizeKb,
+            int traceDataBufferSizeKb,
             int durationMs,
-            TraceConfig.BufferConfig.FillPolicy bufferTwoFillPolicy) {
+            TraceConfig.BufferConfig.FillPolicy traceDataBufferFillPolicy) {
         // Add 2 buffers, discard for data sources dumped at beginning and caller set for all other
         // data sources.
         TraceConfig.BufferConfig buffer0 =
                 TraceConfig.BufferConfig.newBuilder()
-                        .setSizeKb(bufferOneSizeKb)
+                        .setSizeKb(persistentBufferSizeKb)
                         .setFillPolicy(TraceConfig.BufferConfig.FillPolicy.DISCARD)
                         .build();
         builder.addBuffers(buffer0);
         TraceConfig.BufferConfig buffer1 =
                 TraceConfig.BufferConfig.newBuilder()
-                        .setSizeKb(bufferTwoSizeKb)
-                        .setFillPolicy(bufferTwoFillPolicy)
+                        .setSizeKb(traceDataBufferSizeKb)
+                        .setFillPolicy(traceDataBufferFillPolicy)
                         .build();
         builder.addBuffers(buffer1);
 
@@ -1269,11 +1361,6 @@ public final class Configs {
                         .setConfig(dataSourceConfigSurfaceFlinger)
                         .build();
         builder.addDataSources(dataSourceSurfaceFlinger);
-
-        // Clear incremental state
-        TraceConfig.IncrementalStateConfig incrementalStateConfig =
-                TraceConfig.IncrementalStateConfig.newBuilder().setClearPeriodMs(10000).build();
-        builder.setIncrementalStateConfig(incrementalStateConfig);
 
         // Add duration
         builder.setDurationMs(durationMs);

@@ -47,6 +47,7 @@ java_defaults {
         "framework-profiling.impl",
     ],
     static_libs: [
+        "android.app.flags-aconfig-java-export",
         "anomaly-detector-aconfig-flags-lib",
         "anomaly-detector-beta-aconfig-flags-lib",
         "anomaly-detector-rules-proto-lite",
