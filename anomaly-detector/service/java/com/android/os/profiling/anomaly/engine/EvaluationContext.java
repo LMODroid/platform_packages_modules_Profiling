@@ -27,18 +27,28 @@ import com.android.os.profiling.anomaly.collector.SignalCollectorData;
 @Hide
 public interface EvaluationContext {
     /**
-     * Interpolates a template string using the available context variables.
+     * Interpolates a placeholder expression using the available context variables.
      *
-     * @param template The template string (e.g. "{trigger.uid}").
-     * @return The interpolated value.
+     * <p><b>Note:</b> Only single placeholder expressions enclosed in braces (e.g., {@code
+     * "{trigger_alias.uid}"}) are evaluated. Plain literal strings (without {@code {}} braces) or
+     * complex text templates are not supported and return {@code null}.
+     *
+     * @param template The template placeholder expression (e.g. {@code "{trigger_alias.uid}"}).
+     * @return The resolved object value, or {@code null} if the template is a literal string or
+     *     resolution fails.
      */
     @Nullable
     Object interpolate(@NonNull String template);
 
     /**
-     * Puts a value into a Bundle handling correct types.
+     * Puts a value into a Bundle handling supported primitive scalar types.
      *
-     * @param b The Bundle.
+     * <p><b>Note:</b> Only primitive scalar types ({@link Integer}, {@link Long}, {@link Float},
+     * {@link Double}, {@link Short}, {@link Byte}, {@link Character}, {@link Boolean}, and {@link
+     * String}) are supported. Complex types (arrays, {@link Bundle}, custom objects) or {@code
+     * null} values are skipped without mutating the target bundle.
+     *
+     * @param b The target bundle.
      * @param k The key.
      * @param v The value to put.
      */
