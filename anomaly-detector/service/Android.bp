@@ -34,7 +34,6 @@ java_defaults {
     ],
     srcs: [
         ":service-anomaly-detector-sources",
-        ":anomaly-statslog-java-gen",
     ],
     sdk_version: "system_server_current",
     libs: [
@@ -57,6 +56,7 @@ java_defaults {
         "modules-utils-build",
         "modules-utils-shell-command-handler",
         "util-profiling",
+        "anomaly-statslog",
     ],
     lint: {
         strict_updatability_linting: true,
@@ -87,9 +87,9 @@ java_sdk_library {
     installable: true,
 }
 
-java_stats_log_library {
+java_atomslog_library {
     name: "anomaly-statslog",
-    module_name: "anomalystats",
+    atoms_module: "anomalystats",
     package_name: "com.android.os.profiling.anomaly.core",
     class_name: "AnomalyStatsAtomsLog",
     sdk_version: "module_current",
