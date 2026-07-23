@@ -184,7 +184,6 @@ public final class ProfilingResult implements Parcelable {
 
     // LINT.IfChange(equals)
 
-    @Hide
     @Override
     public boolean equals(@Nullable Object other) {
         if (other == null || !(other instanceof ProfilingResult)) {
@@ -203,7 +202,6 @@ public final class ProfilingResult implements Parcelable {
                 && TextUtils.equals(mErrorMessage, o.getErrorMessage());
     }
 
-    @Hide
     @Override
     public int hashCode() {
         return Objects.hash(mErrorCode, mResultFilePath, mTag, mErrorMessage, mTriggerType);
