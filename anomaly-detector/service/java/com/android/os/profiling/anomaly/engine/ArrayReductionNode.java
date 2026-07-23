@@ -25,14 +25,14 @@ import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.os.profiling.anomaly.core.AstNode;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
-import java.util.List;
 import java.util.Objects;
 
-/** Evaluation node that reduces a collection of numbers to a single scalar Double. */
+/** Evaluation node that reduces a collection of numbers to a single double scalar. */
 @Hide
 public final class ArrayReductionNode extends EvaluationNode {
     @Retention(RetentionPolicy.SOURCE)
@@ -46,7 +46,8 @@ public final class ArrayReductionNode extends EvaluationNode {
     private final @Op int mOp;
     private final EvaluationNode mCollectionNode;
 
-    private ArrayReductionNode(@Op int op, @NonNull EvaluationNode collectionNode) {
+    @VisibleForTesting
+    ArrayReductionNode(@Op int op, @NonNull EvaluationNode collectionNode) {
         mOp = op;
         mCollectionNode = Objects.requireNonNull(collectionNode);
     }
@@ -76,15 +77,15 @@ public final class ArrayReductionNode extends EvaluationNode {
             return null;
         }
 
-        List<?> list = CollectionUtils.asList(collection);
-        if (list == null || list.isEmpty()) {
+        Iterable<?> iterable = CollectionUtils.toIterable(collection);
+        if (iterable == null) {
             return null;
         }
 
         double result = 0;
         boolean first = true;
 
-        for (Object obj : list) {
+        for (Object obj : iterable) {
             if (obj instanceof Number num) {
                 double val = num.doubleValue();
                 if (first) {
@@ -99,7 +100,7 @@ public final class ArrayReductionNode extends EvaluationNode {
         return first ? null : result;
     }
 
-    private double reduce(@Op int op, double current, double next) {
+    private static double reduce(@Op int op, double current, double next) {
         return switch (op) {
             case OP_MAX -> Math.max(current, next);
             case OP_MIN -> Math.min(current, next);

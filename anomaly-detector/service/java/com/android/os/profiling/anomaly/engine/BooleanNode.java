@@ -21,6 +21,7 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.PersistableBundle;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.os.profiling.anomaly.core.AstNode;
 
 /** Leaf node that represents a boolean value. */
@@ -28,7 +29,8 @@ import com.android.os.profiling.anomaly.core.AstNode;
 public final class BooleanNode extends EvaluationNode {
     private final boolean mValue;
 
-    private BooleanNode(boolean value) {
+    @VisibleForTesting
+    BooleanNode(boolean value) {
         mValue = value;
     }
 

@@ -21,7 +21,7 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Bundle;
 
-import com.android.os.profiling.anomaly.collector.SignalCollectorData;
+import com.android.os.profiling.anomaly.collector.FlexibleData;
 
 /** Minimal evaluation context for AST evaluation. */
 @Hide
@@ -70,7 +70,7 @@ public interface EvaluationContext {
      * @return The trigger data or null.
      */
     @Nullable
-    SignalCollectorData getTriggerData();
+    FlexibleData getTriggerData();
 
     /**
      * Gets the trigger timestamp in milliseconds for this evaluation cycle.

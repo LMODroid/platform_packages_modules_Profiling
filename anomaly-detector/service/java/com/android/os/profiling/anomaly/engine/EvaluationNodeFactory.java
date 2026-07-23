@@ -47,7 +47,6 @@ public final class EvaluationNodeFactory {
     // Internal node types for collection and set operations not yet in public AstNode API
     static final int NODE_TYPE_COLLECTION = 100;
     static final int NODE_TYPE_IN = 101;
-    static final int NODE_TYPE_NOT_IN = 102;
     static final int NODE_TYPE_CONTAINS_ANY = 103;
     static final int NODE_TYPE_CONTAINS_ALL = 104;
     static final int NODE_TYPE_SIZE = 105;
@@ -105,7 +104,6 @@ public final class EvaluationNodeFactory {
 
         // Set Operators
         map.put(NODE_TYPE_IN, InNode::from);
-        map.put(NODE_TYPE_NOT_IN, NotInNode::from);
         map.put(NODE_TYPE_CONTAINS_ANY, ContainsAnyNode::from);
         map.put(NODE_TYPE_CONTAINS_ALL, ContainsAllNode::from);
         map.put(NODE_TYPE_SIZE, SizeNode::from);
