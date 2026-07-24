@@ -19,14 +19,28 @@ package com.android.os.profiling.anomaly.engine;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.os.PersistableBundle;
+import android.os.profiling.anomaly.AstNodeInternal;
+
+import com.android.internal.annotations.VisibleForTesting;
 
 /** Leaf node that represents a boolean value. */
 @Hide
 public class BooleanNode extends EvaluationNode {
     private final boolean mValue;
 
-    public BooleanNode(boolean value) {
+    @VisibleForTesting
+    BooleanNode(boolean value) {
         mValue = value;
+    }
+
+    static BooleanNode from(@NonNull AstNodeInternal astNode) {
+        EvaluationNodeFactory.validateChildCount(astNode, 0);
+        PersistableBundle params = astNode.getParams();
+        if (params == null || !params.containsKey(EvaluationNodeFactory.PARAM_KEY_VALUE)) {
+            throw new IllegalArgumentException("BOOLEAN node requires 'value' parameter");
+        }
+        return new BooleanNode(params.getBoolean(EvaluationNodeFactory.PARAM_KEY_VALUE));
     }
 
     @Override

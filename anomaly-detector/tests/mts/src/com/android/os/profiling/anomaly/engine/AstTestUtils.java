@@ -16,11 +16,15 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_BOOLEAN;
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_CONST;
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_NULL;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_SIGNAL_TIMESTAMP;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_SIGNAL_VALUE;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_FIELD;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_QUERY_PARAMS;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_SOURCE;
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_VALUE;
 
 import android.os.PersistableBundle;
 import android.os.profiling.anomaly.AstNode;
@@ -33,6 +37,40 @@ final class AstTestUtils {
 
     private AstTestUtils() {
         // Utility class
+    }
+
+    static AstNode constNode(int value) {
+        PersistableBundle params = new PersistableBundle();
+        params.putInt(PARAM_KEY_VALUE, value);
+        return new AstNode.Builder(NODE_TYPE_CONST).setParams(params).build();
+    }
+
+    static AstNode constNode(long value) {
+        PersistableBundle params = new PersistableBundle();
+        params.putLong(PARAM_KEY_VALUE, value);
+        return new AstNode.Builder(NODE_TYPE_CONST).setParams(params).build();
+    }
+
+    static AstNode constNode(double value) {
+        PersistableBundle params = new PersistableBundle();
+        params.putDouble(PARAM_KEY_VALUE, value);
+        return new AstNode.Builder(NODE_TYPE_CONST).setParams(params).build();
+    }
+
+    static AstNode constNode(String value) {
+        PersistableBundle params = new PersistableBundle();
+        params.putString(PARAM_KEY_VALUE, value);
+        return new AstNode.Builder(NODE_TYPE_CONST).setParams(params).build();
+    }
+
+    static AstNode booleanNode(boolean value) {
+        PersistableBundle params = new PersistableBundle();
+        params.putBoolean(PARAM_KEY_VALUE, value);
+        return new AstNode.Builder(NODE_TYPE_BOOLEAN).setParams(params).build();
+    }
+
+    static AstNode nullNode() {
+        return new AstNode.Builder(NODE_TYPE_NULL).build();
     }
 
     static AstNode signalValueNode(String source, String field) {
