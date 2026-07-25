@@ -33,6 +33,14 @@
       ]
     },
     {
+      "name": "E2eAnomalyDetectorTests",
+      "options": [
+        {
+          "exclude-annotation": "androidx.test.filters.LargeTest"
+        }
+      ]
+    },
+    {
       "name": "ProfilingTraceValidationHostTest"
     }
   ],
@@ -70,6 +78,14 @@
       ]
     },
     {
+      "name": "E2eAnomalyDetectorTests",
+      "options": [
+        {
+          "exclude-annotation": "androidx.test.filters.LargeTest"
+        }
+      ]
+    },
+    {
       "name": "ProfilingTraceValidationHostTest"
     }
   ],
@@ -85,6 +101,9 @@
     },
     {
       "name": "MtsAnomalyDetectorTests"
+    },
+    {
+      "name": "E2eAnomalyDetectorTests"
     },
     {
       "name": "ProfilingTraceValidationHostTest"
