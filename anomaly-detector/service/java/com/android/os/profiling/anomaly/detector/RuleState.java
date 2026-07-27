@@ -44,10 +44,13 @@ record RuleState(
     RuleState {
         Objects.requireNonNull(rule, "rule cannot be null");
         Objects.requireNonNull(evaluationRoot, "evaluationRoot cannot be null");
+        Objects.requireNonNull(dataSources, "dataSources cannot be null");
+        Objects.requireNonNull(subscriptionIds, "subscriptionIds cannot be null");
+        Objects.requireNonNull(collectors, "collectors cannot be null");
+        Objects.requireNonNull(active, "active cannot be null");
         dataSources = Map.copyOf(dataSources);
         subscriptionIds = Map.copyOf(subscriptionIds);
         collectors = Map.copyOf(collectors);
-        Objects.requireNonNull(active, "active cannot be null");
     }
 
     RuleState(
