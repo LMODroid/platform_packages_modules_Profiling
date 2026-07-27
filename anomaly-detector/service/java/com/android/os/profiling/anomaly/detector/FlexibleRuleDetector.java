@@ -1,0 +1,251 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.android.os.profiling.anomaly.detector;
+
+import android.annotation.Hide;
+import android.annotation.NonNull;
+import android.annotation.Nullable;
+import android.annotation.RequiresFlag;
+import android.os.Bundle;
+import android.os.profiling.anomaly.AstNodeInternal;
+import android.os.profiling.anomaly.RuleDataSourceInternal;
+import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.beta.flags.Flags;
+import android.util.LongSparseArray;
+
+import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
+import com.android.os.profiling.anomaly.collector.FlexibleConfig;
+import com.android.os.profiling.anomaly.collector.FlexibleData;
+import com.android.os.profiling.anomaly.collector.SignalCollector;
+import com.android.os.profiling.anomaly.collector.SubscriptionId;
+import com.android.os.profiling.anomaly.core.AnomalyDetector;
+import com.android.os.profiling.anomaly.core.SignalCollectorRegistry;
+import com.android.os.profiling.anomaly.core.SignalTypeId;
+import com.android.os.profiling.anomaly.engine.EvaluationNode;
+import com.android.os.profiling.anomaly.engine.EvaluationNodeFactory;
+import com.android.os.profiling.anomaly.util.LogUtil;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Anomaly detector engine for rules evaluating AST condition trees over push and pull signals.
+ *
+ * <p>Supports partial rule activation: A rule will activate as long as its push trigger collector
+ * is registered. If any pull signal collectors referenced by the rule are not currently registered,
+ * the rule still activates and subscribes to available collectors; missing pull collectors evaluate
+ * to {@code null} during rule evaluation.
+ */
+@Hide
+@RequiresFlag(Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+public final class FlexibleRuleDetector extends AnomalyDetector {
+    private static final LogUtil sLog = new LogUtil("FlexibleRuleDetector");
+
+    private final SignalCollectorRegistry mRegistry;
+    // Guards all write operations to mActiveRules. This serializes setRules() against asynchronous
+    // SignalCollector registration callbacks (to be implemented) to prevent lost updates during
+    // copy-on-write data structure modification. Reads are lock-free.
+    private final Object mWriteLock = new Object();
+
+    // Copy-on-write references allowing lock-free reads during high-frequency trigger evaluations
+    private volatile LongSparseArray<RuleState> mActiveRules = new LongSparseArray<>();
+
+    /**
+     * Constructs a new {@link FlexibleRuleDetector}. Package-private for testing.
+     *
+     * @param registry The signal collector registry to look up collectors.
+     */
+    @VisibleForTesting
+    FlexibleRuleDetector(@NonNull SignalCollectorRegistry registry) {
+        mRegistry = Objects.requireNonNull(registry, "registry cannot be null");
+    }
+
+    @Override
+    public void setRules(@Nullable Set<RuleInternal> rules) {
+        synchronized (mWriteLock) {
+            LongSparseArray<RuleState> currentActive = mActiveRules;
+
+            Iterable<RuleInternal> newAllRules = rules != null ? rules : Collections.emptySet();
+
+            LongSparseArray<RuleState> newActiveMap = new LongSparseArray<>();
+            for (RuleInternal rule : newAllRules) {
+                // Rule IDs are unique identifiers assigned upon creation. Since a rule's
+                // internal condition or config cannot change after creation, matching rule ID
+                // is sufficient to reuse existing active rule state.
+                RuleState existing = currentActive.get(rule.getRuleId());
+                if (existing != null) {
+                    newActiveMap.put(rule.getRuleId(), existing);
+                } else {
+                    tryActivateRuleLocked(rule, newActiveMap);
+                }
+            }
+
+            mActiveRules = newActiveMap;
+
+            // Unsubscribe rules that are no longer active
+            for (int i = 0; i < currentActive.size(); i++) {
+                long ruleId = currentActive.keyAt(i);
+                RuleState oldState = currentActive.valueAt(i);
+                if (newActiveMap.get(ruleId) == null) {
+                    unsubscribeState(oldState);
+                }
+            }
+        }
+    }
+
+    private static void unsubscribeState(@NonNull RuleState state) {
+        state.deactivate();
+        // TODO(b/528358346): Implemented in descendant change: unsubscribe collectors.
+    }
+
+
+    /**
+     * Attempts to activate a rule if its required push trigger signal collector is registered.
+     *
+     * <p>Supports partial rule activation: As long as the push trigger collector is available, the
+     * rule is activated. Missing pull signal collectors are skipped during subscription and
+     * evaluate to {@code null} during rule condition evaluation.
+     *
+     * @param rule The rule to activate.
+     * @param activeRulesMap The destination map of active rules.
+     */
+    @GuardedBy("mWriteLock")
+    private void tryActivateRuleLocked(
+            @NonNull RuleInternal rule, @NonNull LongSparseArray<RuleState> activeRulesMap) {
+        if (activeRulesMap.indexOfKey(rule.getRuleId()) >= 0) {
+            return;
+        }
+
+        Set<RuleDataSourceInternal> sources = rule.getDataSourcesInternal();
+        if (sources == null || sources.isEmpty()) {
+            return;
+        }
+
+        Map<String, RuleDataSourceInternal> dataSourcesMap = new HashMap<>();
+        Map<String, SignalCollector<FlexibleConfig, FlexibleData>> collectorsMap = new HashMap<>();
+
+        if (!validateAndCollectDataSources(
+                mRegistry, rule, sources, dataSourcesMap, collectorsMap)) {
+            return;
+        }
+
+        AstNodeInternal conditionTree = rule.getConditionTreeInternal();
+        if (conditionTree == null) {
+            sLog.w("Rule ID " + rule.getRuleId() + " has null condition tree");
+            return;
+        }
+
+        EvaluationNode rootNode = EvaluationNodeFactory.create(conditionTree);
+        Map<String, SubscriptionId> subscriptionIdsMap = new HashMap<>();
+
+        try {
+            for (RuleDataSourceInternal source : sources) {
+                String alias = source.getAlias();
+                SignalCollector<FlexibleConfig, FlexibleData> collector = collectorsMap.get(alias);
+                if (collector != null) {
+                    subscribeSingleCollector(rule, source, collector, subscriptionIdsMap);
+                }
+            }
+        } catch (Exception e) {
+            sLog.e("Error subscribing signal collectors for rule ID " + rule.getRuleId(), e);
+            unsubscribeState(
+                    new RuleState(
+                            rule, rootNode, dataSourcesMap, subscriptionIdsMap, collectorsMap));
+            return;
+        }
+
+        RuleState finalState =
+                new RuleState(rule, rootNode, dataSourcesMap, subscriptionIdsMap, collectorsMap);
+        activeRulesMap.put(rule.getRuleId(), finalState);
+    }
+
+    private static boolean validateAndCollectDataSources(
+            @NonNull SignalCollectorRegistry registry,
+            @NonNull RuleInternal rule,
+            @NonNull Set<RuleDataSourceInternal> sources,
+            @NonNull Map<String, RuleDataSourceInternal> dataSourcesMap,
+            @NonNull Map<String, SignalCollector<FlexibleConfig, FlexibleData>> collectorsMap) {
+        boolean hasTrigger = false;
+        for (RuleDataSourceInternal source : sources) {
+            String alias = source.getAlias();
+            if (dataSourcesMap.containsKey(alias)) {
+                sLog.w(
+                        "Duplicate data source alias '"
+                                + alias
+                                + "' in rule ID "
+                                + rule.getRuleId());
+                return false;
+            }
+
+            if (source.isTrigger()) {
+                hasTrigger = true;
+            }
+
+            String collectorName = source.getCollectorName();
+            SignalCollector<FlexibleConfig, FlexibleData> collector =
+                    registry.getSignalCollector(collectorName);
+            if (source.isTrigger() && collector == null) {
+                sLog.i(
+                        "Trigger collector '"
+                                + collectorName
+                                + "' not registered for rule ID "
+                                + rule.getRuleId());
+                return false;
+            }
+            if (collector == null) {
+                sLog.i(
+                        "Pull collector '"
+                                + collectorName
+                                + "' not registered for rule ID "
+                                + rule.getRuleId()
+                                + ". Activating rule with partial collectors.");
+            } else {
+                collectorsMap.put(alias, collector);
+            }
+            dataSourcesMap.put(alias, source);
+        }
+
+        if (!hasTrigger) {
+            sLog.w("Rule ID " + rule.getRuleId() + " has no trigger data source");
+            return false;
+        }
+
+        return true;
+    }
+
+    // TODO(b/528358346): Unused parameters will be used in a follow-up change
+    // when collector subscription is implemented.
+    @SuppressWarnings("UnusedVariable")
+    private void subscribeSingleCollector(
+            @NonNull RuleInternal rule,
+            @NonNull RuleDataSourceInternal source,
+            @NonNull SignalCollector<FlexibleConfig, FlexibleData> collector,
+            @NonNull Map<String, SubscriptionId> outSubscriptionIdsMap) {
+        // TODO(b/528358346): Implemented in descendant change: subscribe signal collectors.
+    }
+
+
+    @Override
+    public void onSignalCollectorUnregistered(@NonNull SignalTypeId signalTypeId) {
+        // TODO(b/528358346): Implemented in descendant change: dynamic collector
+        // unregistration handling.
+    }
+}
