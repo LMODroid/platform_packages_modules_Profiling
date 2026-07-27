@@ -54,6 +54,10 @@ public final class EvaluationNodeFactory {
         NODE_TYPE_AND,
         NODE_TYPE_OR,
         NODE_TYPE_NOT,
+        NODE_TYPE_ADD,
+        NODE_TYPE_SUB,
+        NODE_TYPE_MUL,
+        NODE_TYPE_DIV,
         NODE_TYPE_REGEX_MATCH,
     })
     public @interface NodeType {}
@@ -72,6 +76,12 @@ public final class EvaluationNodeFactory {
     @NodeType public static final String NODE_TYPE_AND = "AND";
     @NodeType public static final String NODE_TYPE_OR = "OR";
     @NodeType public static final String NODE_TYPE_NOT = "NOT";
+
+    // Arithmetic Operators
+    @NodeType public static final String NODE_TYPE_ADD = "ADD";
+    @NodeType public static final String NODE_TYPE_SUB = "SUB";
+    @NodeType public static final String NODE_TYPE_MUL = "MUL";
+    @NodeType public static final String NODE_TYPE_DIV = "DIV";
 
     // Pattern & Collection Operators
     @NodeType public static final String NODE_TYPE_REGEX_MATCH = "REGEX_MATCH";
@@ -108,6 +118,12 @@ public final class EvaluationNodeFactory {
         map.put(NODE_TYPE_AND, LogicNode::from);
         map.put(NODE_TYPE_OR, LogicNode::from);
         map.put(NODE_TYPE_NOT, LogicNode::from);
+
+        // Arithmetic Operators
+        map.put(NODE_TYPE_ADD, MathNode::from);
+        map.put(NODE_TYPE_SUB, MathNode::from);
+        map.put(NODE_TYPE_MUL, MathNode::from);
+        map.put(NODE_TYPE_DIV, MathNode::from);
 
         // Pattern & Collection Operators
         map.put(NODE_TYPE_REGEX_MATCH, RegexMatchNode::from);
