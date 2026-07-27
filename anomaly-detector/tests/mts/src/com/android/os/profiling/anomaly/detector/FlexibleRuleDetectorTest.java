@@ -16,7 +16,6 @@
 
 package com.android.os.profiling.anomaly.detector;
 
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_SIGNAL_VALUE;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -28,9 +27,8 @@ import static org.mockito.Mockito.when;
 import android.os.OutcomeReceiver;
 import android.os.PersistableBundle;
 import android.os.profiling.anomaly.AstNode;
-import android.os.profiling.anomaly.AstNodeInternal;
-import android.os.profiling.anomaly.RuleDataSourceInternal;
-import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.Rule;
+import android.os.profiling.anomaly.RuleDataSource;
 
 import androidx.test.runner.AndroidJUnit4;
 
@@ -40,7 +38,6 @@ import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SubscriptionId;
 import com.android.os.profiling.anomaly.core.AnomalyDetector;
 import com.android.os.profiling.anomaly.core.SignalCollectorRegistry;
-import com.android.os.profiling.anomaly.core.SignalTypeId;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -92,11 +89,13 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void setRules_validRuleWithTriggerCollector_activatesRuleAndSubscribesTrigger() {
-        RuleDataSourceInternal triggerSource =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME, true, new PersistableBundle());
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        RuleInternal rule =
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
 
@@ -107,14 +106,18 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void setRules_validRuleWithTriggerAndPullCollector_subscribesBoth() {
-        RuleDataSourceInternal triggerSource =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME, true, new PersistableBundle());
-        RuleDataSourceInternal pullSource =
-                new RuleDataSourceInternal(
-                        PULL_ALIAS, PULL_COLLECTOR_NAME, false, new PersistableBundle());
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        RuleInternal rule =
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        RuleDataSource pullSource =
+                new RuleDataSource.Builder(PULL_ALIAS, PULL_COLLECTOR_NAME)
+                        .setTrigger(false)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID,
                         TEST_RULE_NAME,
@@ -130,11 +133,13 @@ public final class FlexibleRuleDetectorTest {
     @Test
     public void setRules_triggerCollectorNotRegistered_rejectsActivation() {
         String unregisteredTrigger = "unregistered_trigger";
-        RuleDataSourceInternal triggerSource =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, unregisteredTrigger, true, new PersistableBundle());
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        RuleInternal rule =
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, unregisteredTrigger)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
 
@@ -148,14 +153,18 @@ public final class FlexibleRuleDetectorTest {
     @Test
     public void setRules_pullCollectorNotRegistered_activatesPartialRule() {
         String unregisteredPull = "unregistered_pull";
-        RuleDataSourceInternal triggerSource =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME, true, new PersistableBundle());
-        RuleDataSourceInternal pullSource =
-                new RuleDataSourceInternal(
-                        PULL_ALIAS, unregisteredPull, false, new PersistableBundle());
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        RuleInternal rule =
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        RuleDataSource pullSource =
+                new RuleDataSource.Builder(PULL_ALIAS, unregisteredPull)
+                        .setTrigger(false)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID,
                         TEST_RULE_NAME,
@@ -172,11 +181,13 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void setRules_nullOrEmptyRulesSet_unsubscribesActiveRules() {
-        RuleDataSourceInternal triggerSource =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME, true, new PersistableBundle());
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        RuleInternal rule =
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
 
@@ -191,11 +202,13 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void setRules_nullRulesSet_unsubscribesActiveRules() {
-        RuleDataSourceInternal triggerSource =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME, true, new PersistableBundle());
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        RuleInternal rule =
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
 
@@ -210,15 +223,19 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void tryActivateRule_duplicateAlias_rejectsActivation() {
-        RuleDataSourceInternal src1 =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME, true, new PersistableBundle());
-        RuleDataSourceInternal src2 =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, PULL_COLLECTOR_NAME, false, new PersistableBundle());
+        RuleDataSource src1 =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        RuleDataSource src2 =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, PULL_COLLECTOR_NAME)
+                        .setTrigger(false)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
 
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "val");
-        RuleInternal rule =
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "val");
+        Rule rule =
                 createFlexibleRule(TEST_RULE_ID, TEST_RULE_NAME, Set.of(src1, src2), conditionTree);
 
         mDetector.setRules(Set.of(rule));
@@ -231,11 +248,13 @@ public final class FlexibleRuleDetectorTest {
         String unregisteredCollectorName = "unregistered_trigger_collector";
         when(mMockRegistry.getSignalCollector(unregisteredCollectorName)).thenReturn(null);
 
-        RuleDataSourceInternal triggerSource =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, unregisteredCollectorName, true, new PersistableBundle());
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        RuleInternal rule =
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, unregisteredCollectorName)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
 
@@ -246,11 +265,13 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void tryActivateRule_noTriggerSource_rejectsActivation() {
-        RuleDataSourceInternal pullOnlySource =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, PULL_COLLECTOR_NAME, false, new PersistableBundle());
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        RuleInternal rule =
+        RuleDataSource pullOnlySource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, PULL_COLLECTOR_NAME)
+                        .setTrigger(false)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID, TEST_RULE_NAME, Set.of(pullOnlySource), conditionTree);
 
@@ -261,17 +282,16 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void tryActivateRule_subscriptionFailure_rejectsActivation() {
-        RuleDataSourceInternal mockSource = mock(RuleDataSourceInternal.class);
+        RuleDataSource mockSource = mock(RuleDataSource.class);
         when(mockSource.getAlias())
                 .thenReturn(TRIGGER_ALIAS)
                 .thenThrow(new RuntimeException("Subscription failure"));
         when(mockSource.getCollectorName()).thenReturn(TRIGGER_COLLECTOR_NAME);
         when(mockSource.isTrigger()).thenReturn(true);
 
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        RuleInternal rule =
-                createFlexibleRule(
-                        TEST_RULE_ID, TEST_RULE_NAME, Set.of(mockSource), conditionTree);
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
+                createFlexibleRule(TEST_RULE_ID, TEST_RULE_NAME, Set.of(mockSource), conditionTree);
 
         mDetector.setRules(Set.of(rule));
 
@@ -280,8 +300,8 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void tryActivateRule_emptyDataSources_rejectsActivation() {
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "val");
-        RuleInternal rule =
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "val");
+        Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID, TEST_RULE_NAME, Collections.emptySet(), conditionTree);
 
@@ -292,15 +312,19 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void tryActivateRule_subscribeThrowsException_unsubscribesCreatedSubscriptions() {
-        RuleDataSourceInternal triggerSource =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME, true, new PersistableBundle());
-        RuleDataSourceInternal pullSource =
-                new RuleDataSourceInternal(
-                        PULL_ALIAS, PULL_COLLECTOR_NAME, false, new PersistableBundle());
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        RuleDataSource pullSource =
+                new RuleDataSource.Builder(PULL_ALIAS, PULL_COLLECTOR_NAME)
+                        .setTrigger(false)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
 
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        RuleInternal rule =
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID,
                         TEST_RULE_NAME,
@@ -321,11 +345,13 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void triggerReceiver_onResult_nullData_handlesSafely() {
-        RuleDataSourceInternal triggerSource =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME, true, new PersistableBundle());
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        RuleInternal rule =
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
 
@@ -341,11 +367,13 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void triggerReceiver_onError_handlesSafely() {
-        RuleDataSourceInternal triggerSource =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME, true, new PersistableBundle());
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        RuleInternal rule =
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
 
@@ -361,11 +389,13 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void setRules_reapplyingExistingRules_keepsExistingSubscriptions() {
-        RuleDataSourceInternal triggerSource =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME, true, new PersistableBundle());
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        RuleInternal rule =
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
 
@@ -388,19 +418,21 @@ public final class FlexibleRuleDetectorTest {
         long ruleId1 = 101L;
         long ruleId2 = 102L;
 
-        RuleDataSourceInternal triggerSource1 =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME, true, new PersistableBundle());
-        RuleDataSourceInternal triggerSource2 =
-                new RuleDataSourceInternal(
-                        "alias2", PULL_COLLECTOR_NAME, true, new PersistableBundle());
+        RuleDataSource triggerSource1 =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        RuleDataSource triggerSource2 =
+                new RuleDataSource.Builder("alias2", PULL_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
 
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
 
-        RuleInternal rule1 =
-                createFlexibleRule(ruleId1, "Rule1", Set.of(triggerSource1), conditionTree);
-        RuleInternal rule2 =
-                createFlexibleRule(ruleId2, "Rule2", Set.of(triggerSource2), conditionTree);
+        Rule rule1 = createFlexibleRule(ruleId1, "Rule1", Set.of(triggerSource1), conditionTree);
+        Rule rule2 = createFlexibleRule(ruleId2, "Rule2", Set.of(triggerSource2), conditionTree);
 
         SubscriptionId subId1 = SubscriptionId.generateNew();
         SubscriptionId subId2 = SubscriptionId.generateNew();
@@ -421,11 +453,13 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void setRules_collectorUnsubscribeThrowsException_swallowsException() {
-        RuleDataSourceInternal triggerSource =
-                new RuleDataSourceInternal(
-                        TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME, true, new PersistableBundle());
-        AstNodeInternal conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        RuleInternal rule =
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
 
@@ -440,25 +474,25 @@ public final class FlexibleRuleDetectorTest {
 
         verify(mMockTriggerCollector).unsubscribe(subId);
     }
-    private static AstNodeInternal buildBooleanSignalValueTree(String source, String field) {
+
+    private static AstNode buildBooleanSignalValueTree(String source, String field) {
         PersistableBundle signalParams = new PersistableBundle();
         signalParams.putString("source", source);
         signalParams.putString("field", field);
-        return new AstNode.Builder(NODE_TYPE_SIGNAL_VALUE).setParams(signalParams).build();
+        return new AstNode.Builder(AstNode.NODE_TYPE_SIGNAL_VALUE)
+                .setParamsInternal(signalParams)
+                .build();
     }
 
-    private static RuleInternal createFlexibleRule(
-            long ruleId,
-            String name,
-            Set<RuleDataSourceInternal> dataSources,
-            AstNodeInternal conditionTree) {
-        return new RuleInternal.Builder()
+    private static Rule createFlexibleRule(
+            long ruleId, String name, Set<RuleDataSource> dataSources, AstNode conditionTree) {
+        return new Rule.Builder()
                 .setRuleId(ruleId)
                 .setName(name)
-                .setConditionType(RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE)
-                .addDataSourcesInternal(dataSources)
-                .setConditionTreeInternal(conditionTree)
-                .addAnomalyAction(RuleInternal.ACTION_TYPE_LOG)
+                .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
+                .addDataSources(dataSources)
+                .setConditionTree(conditionTree)
+                .addAnomalyAction(Rule.ACTION_TYPE_LOG)
                 .build();
     }
 }

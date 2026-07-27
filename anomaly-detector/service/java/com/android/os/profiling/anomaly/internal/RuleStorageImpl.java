@@ -21,8 +21,7 @@ import android.annotation.Nullable;
 import android.annotation.WorkerThread;
 import android.os.Bundle;
 import android.os.OutcomeReceiver;
-import android.os.profiling.anomaly.RuleInternal;
-import android.os.profiling.anomaly.RuleInternal.AnomalyActionTypeInternal;
+import android.os.profiling.anomaly.Rule;
 import android.util.AtomicFile;
 
 import com.android.os.profiling.anomaly.core.RuleStorage;
@@ -44,8 +43,8 @@ import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
 /**
- * An implementation of {@link RuleStorage} that persists {@link RuleInternal} objects to disk using
- * Java Proto Lite and {@link AtomicFile} for safe, atomic writes.
+ * An implementation of {@link RuleStorage} that persists {@link Rule} objects to disk using Java
+ * Proto Lite and {@link AtomicFile} for safe, atomic writes.
  */
 @Hide
 public final class RuleStorageImpl implements RuleStorage {
@@ -63,11 +62,11 @@ public final class RuleStorageImpl implements RuleStorage {
     }
 
     @Override
-    public void load(Executor executor, OutcomeReceiver<Set<RuleInternal>, Throwable> callback) {
+    public void load(Executor executor, OutcomeReceiver<Set<Rule>, Throwable> callback) {
         mIoExecutor.execute(
                 () -> {
                     try {
-                        Set<RuleInternal> rules = readRulesFromDisk();
+                        Set<Rule> rules = readRulesFromDisk();
                         executor.execute(() -> callback.onResult(rules));
                     } catch (Exception e) {
                         sLog.e("Failed to load rules from proto", e);
@@ -78,7 +77,7 @@ public final class RuleStorageImpl implements RuleStorage {
 
     @Override
     public void save(
-            Set<RuleInternal> rules, Executor executor, OutcomeReceiver<Void, Throwable> callback) {
+            Set<Rule> rules, Executor executor, OutcomeReceiver<Void, Throwable> callback) {
         mIoExecutor.execute(
                 () -> {
                     try {
@@ -92,8 +91,7 @@ public final class RuleStorageImpl implements RuleStorage {
     }
 
     @WorkerThread
-    private Set<RuleInternal> readRulesFromDisk()
-            throws IOException, InvalidProtocolBufferException {
+    private Set<Rule> readRulesFromDisk() throws IOException, InvalidProtocolBufferException {
         synchronized (mLock) {
             if (!mFile.exists()) {
                 return new HashSet<>();
@@ -117,9 +115,9 @@ public final class RuleStorageImpl implements RuleStorage {
     }
 
     @WorkerThread
-    private void writeRulesToDisk(Set<RuleInternal> rules) throws IOException {
+    private void writeRulesToDisk(Set<Rule> rules) throws IOException {
         RuleSetProto.Builder ruleSetBuilder = RuleSetProto.newBuilder();
-        for (RuleInternal rule : rules) {
+        for (Rule rule : rules) {
             RuleProto ruleProto = convertRuleToProto(rule);
             if (ruleProto != null) {
                 ruleSetBuilder.addRules(ruleProto);
@@ -144,15 +142,15 @@ public final class RuleStorageImpl implements RuleStorage {
     }
 
     /**
-     * Converts an {@link android.os.profiling.anomaly.RuleInternal} object into its {@link
-     * RuleProto} equivalent.
+     * Converts an {@link android.os.profiling.anomaly.Rule} object into its {@link RuleProto}
+     * equivalent.
      *
      * @return The converted {@link RuleProto}, or {@code null} if the rule contains an unsupported
      *     value type in its condition bundle.
      */
     @Nullable
-    private RuleProto convertRuleToProto(RuleInternal rule) {
-        if (RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE.equals(rule.getConditionType())) {
+    private RuleProto convertRuleToProto(Rule rule) {
+        if (Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(rule.getConditionType())) {
             // TODO(b/528358473): Flexible rules are not yet supported by the proto.
             return null;
         }
@@ -195,14 +193,14 @@ public final class RuleStorageImpl implements RuleStorage {
     }
 
     /**
-     * Converts a {@link RuleProto} object back into its {@link
-     * android.os.profiling.anomaly.RuleInternal} equivalent.
+     * Converts a {@link RuleProto} object back into its {@link android.os.profiling.anomaly.Rule}
+     * equivalent.
      *
-     * @return The converted {@link RuleInternal}, or {@code null} if the proto is malformed (e.g.
-     *     missing condition type, unrecognized value type).
+     * @return The converted {@link Rule}, or {@code null} if the proto is malformed (e.g. missing
+     *     condition type, unrecognized value type).
      */
     @Nullable
-    private RuleInternal convertProtoToRule(RuleProto proto) {
+    private Rule convertProtoToRule(RuleProto proto) {
         if (!proto.hasConditionType()) {
             sLog.w(
                     "Skipping rule with missing condition type. Actions: "
@@ -244,16 +242,21 @@ public final class RuleStorageImpl implements RuleStorage {
             }
         }
 
-        RuleInternal.Builder builder =
-                new RuleInternal.Builder()
-                        .setName(proto.getName())
+        Rule.Builder builder =
+                new Rule.Builder()
+                        .setNameInternal(proto.getName())
                         .setConditionType(proto.getConditionType())
                         .setRuleCondition(bundle);
 
-        for (@AnomalyActionTypeInternal int action : proto.getAnomalyActionsList()) {
+        for (@Rule.AnomalyActionType int action : proto.getAnomalyActionsList()) {
             builder.addAnomalyAction(action);
         }
 
-        return builder.build();
+        try {
+            return builder.build();
+        } catch (RuntimeException e) {
+            sLog.e("Failed to build rule from proto", e);
+            return null;
+        }
     }
 }

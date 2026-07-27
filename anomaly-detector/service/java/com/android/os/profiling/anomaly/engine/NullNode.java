@@ -19,7 +19,7 @@ package com.android.os.profiling.anomaly.engine;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.os.profiling.anomaly.AstNodeInternal;
+import android.os.profiling.anomaly.AstNode;
 
 /** Leaf node that represents a null value. */
 @Hide
@@ -27,7 +27,7 @@ public class NullNode extends EvaluationNode {
 
     NullNode() {}
 
-    static NullNode from(@NonNull AstNodeInternal astNode) {
+    static NullNode from(@NonNull AstNode astNode) {
         EvaluationNodeFactory.validateChildCount(astNode, 0);
         return new NullNode();
     }

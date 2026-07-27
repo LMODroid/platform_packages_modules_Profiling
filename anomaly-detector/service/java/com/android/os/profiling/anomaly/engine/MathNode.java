@@ -16,16 +16,10 @@
 
 package com.android.os.profiling.anomaly.engine;
 
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_ADD;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_DIV;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_MUL;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_SUB;
-
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.os.profiling.anomaly.AstNodeInternal;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -47,30 +41,10 @@ public class MathNode extends EvaluationNode {
     private final EvaluationNode mLeft;
     private final EvaluationNode mRight;
 
-    private MathNode(@Op int op, @NonNull EvaluationNode left, @NonNull EvaluationNode right) {
+    public MathNode(@Op int op, @NonNull EvaluationNode left, @NonNull EvaluationNode right) {
         mOp = op;
         mLeft = Objects.requireNonNull(left);
         mRight = Objects.requireNonNull(right);
-    }
-
-    static MathNode from(@NonNull AstNodeInternal astNode) {
-        EvaluationNodeFactory.validateChildCount(astNode, 2);
-        int op = parseOp(astNode.getNodeType());
-        return new MathNode(
-                op,
-                EvaluationNodeFactory.createChild(astNode, 0),
-                EvaluationNodeFactory.createChild(astNode, 1));
-    }
-
-    private static int parseOp(String nodeType) {
-        String type = Objects.requireNonNull(nodeType, "nodeType cannot be null");
-        return switch (type) {
-            case NODE_TYPE_ADD -> OP_ADD;
-            case NODE_TYPE_SUB -> OP_SUB;
-            case NODE_TYPE_MUL -> OP_MUL;
-            case NODE_TYPE_DIV -> OP_DIV;
-            default -> throw new IllegalArgumentException("Unknown math node type: " + nodeType);
-        };
     }
 
     @Override

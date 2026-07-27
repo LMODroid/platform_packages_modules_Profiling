@@ -23,7 +23,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.os.Bundle;
-import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.Rule;
 
 import androidx.test.runner.AndroidJUnit4;
 
@@ -65,8 +65,8 @@ public final class AnomalyDetectorControllerImplTests {
     @Captor private ArgumentCaptor<Consumer<SignalTypeId>> mCallbackCaptor;
 
     private AnomalyDetectorControllerImpl mController;
-    private RuleInternal mTestConditionRule;
-    private RuleInternal mUnregisteredConditionRule;
+    private Rule mTestConditionRule;
+    private Rule mUnregisteredConditionRule;
 
     private static final String TEST_CONDITION_TYPE = "test_condition";
     private static final String UNREGISTERED_CONDITION_TYPE = "unregistered_condition";
@@ -86,18 +86,18 @@ public final class AnomalyDetectorControllerImplTests {
                         mMockAnomalyDetectorRegistry,
                         executor);
         mTestConditionRule =
-                new RuleInternal.Builder()
+                new Rule.Builder()
                         .setName("test_rule")
                         .setConditionType(TEST_CONDITION_TYPE)
                         .setRuleCondition(new Bundle())
-                        .addAnomalyAction(RuleInternal.ACTION_TYPE_LOG)
+                        .addAnomalyAction(Rule.ACTION_TYPE_LOG)
                         .build();
         mUnregisteredConditionRule =
-                new RuleInternal.Builder()
+                new Rule.Builder()
                         .setName("unregistered_test_rule")
                         .setConditionType(UNREGISTERED_CONDITION_TYPE)
                         .setRuleCondition(new Bundle())
-                        .addAnomalyAction(RuleInternal.ACTION_TYPE_LOG)
+                        .addAnomalyAction(Rule.ACTION_TYPE_LOG)
                         .build();
     }
 

@@ -25,7 +25,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.os.Bundle;
-import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.Rule;
 
 import androidx.test.runner.AndroidJUnit4;
 
@@ -36,7 +36,6 @@ import com.android.os.profiling.anomaly.collector.SubscriptionId;
 import com.android.os.profiling.anomaly.engine.EvaluationNode;
 
 import org.junit.Before;
-import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
@@ -50,9 +49,9 @@ import java.util.Map;
 @RunWith(AndroidJUnit4.class)
 public final class EvaluationContextImplTest {
 
-    @Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
+    @org.junit.Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
 
-    @Mock private RuleInternal mMockRule;
+    @Mock private Rule mMockRule;
     @Mock private EvaluationNode mMockEvaluationNode;
     @Mock private SignalCollector<FlexibleConfig, FlexibleData> mMockPullCollector;
 

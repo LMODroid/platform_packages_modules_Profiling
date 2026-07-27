@@ -42,7 +42,7 @@ import android.os.AnomalyProfilingClient;
 import android.os.AnomalyRequestResult;
 import android.os.Bundle;
 import android.os.ProfilingResult;
-import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.Rule;
 import android.profiling.utils.PerfettoMetadata;
 
 import androidx.test.runner.AndroidJUnit4;
@@ -51,7 +51,6 @@ import com.android.os.profiling.anomaly.config.ProfilingConcurrencyConfig;
 import com.android.os.profiling.anomaly.ratelimiter.ProfilingRateLimiter;
 
 import org.junit.Before;
-import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.junit.runner.RunWith;
@@ -70,9 +69,10 @@ import java.util.function.Consumer;
 /** Tests for {@link ProfilingSessionHelper} class */
 @RunWith(AndroidJUnit4.class)
 public class ProfilingSessionHelperTests {
-    @Rule(order = 0) public MockitoRule mMockitoRule = MockitoJUnit.rule();
+    @org.junit.Rule(order = 0)
+    public MockitoRule mMockitoRule = MockitoJUnit.rule();
 
-    @Rule(order = 1)
+    @org.junit.Rule(order = 1)
     public TemporaryFolder temporaryFolder = new TemporaryFolder();
 
     @Mock private AnomalyProfilingClient mAnomalyProfilingManager;
@@ -102,9 +102,9 @@ public class ProfilingSessionHelperTests {
     private static final long ANOMALY_DURATION_MS = 1000L;
 
     private static final int ANOMALY_TYPE_INDEX =
-            RuleInternal.CONDITION_TYPE_BINDER_SPAM.lastIndexOf('.') + 1;
+            Rule.CONDITION_TYPE_BINDER_SPAM.lastIndexOf('.') + 1;
     private static final String EXPECTED_ANOMALY_TYPE =
-            RuleInternal.CONDITION_TYPE_BINDER_SPAM.substring(ANOMALY_TYPE_INDEX);
+            Rule.CONDITION_TYPE_BINDER_SPAM.substring(ANOMALY_TYPE_INDEX);
 
     private ProfilingSessionHelper mProfilingSessionHelper;
 
@@ -138,7 +138,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 sessionParams,
                 PROFILING_TYPE_STACK_SAMPLING,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -169,7 +169,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 sessionParams,
                 PROFILING_TYPE_STACK_SAMPLING,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -185,7 +185,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 sessionParams,
                 PROFILING_TYPE_STACK_SAMPLING,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -217,7 +217,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 sessionParams,
                 PROFILING_TYPE_STACK_SAMPLING,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -229,7 +229,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 sessionParams,
                 PROFILING_TYPE_STACK_SAMPLING,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -290,7 +290,7 @@ public class ProfilingSessionHelperTests {
                         sessionId,
                         UID,
                         PACKAGE_NAME,
-                        RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                        Rule.CONDITION_TYPE_BINDER_SPAM,
                         startTime,
                         /* result= */ null,
                         /* shouldAccept= */ false,
@@ -299,7 +299,7 @@ public class ProfilingSessionHelperTests {
 
         mProfilingSessionHelper.updateOngoingSessionInfo(
                 UID,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 PACKAGE_NAME,
                 mAnomalyDetails,
                 ANOMALY_DURATION_MS);
@@ -325,7 +325,7 @@ public class ProfilingSessionHelperTests {
                         sessionId,
                         UID,
                         PACKAGE_NAME,
-                        RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                        Rule.CONDITION_TYPE_BINDER_SPAM,
                         startTime,
                         /* result= */ null,
                         /* shouldAccept= */ false,
@@ -354,7 +354,7 @@ public class ProfilingSessionHelperTests {
     public void updateOngoingSessionInfo_noOngoingSession_doesNothing() {
         mProfilingSessionHelper.updateOngoingSessionInfo(
                 UID,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 PACKAGE_NAME,
                 mAnomalyDetails,
                 ANOMALY_DURATION_MS);
@@ -373,7 +373,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 sessionParams,
                 PROFILING_TYPE_STACK_SAMPLING,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -402,8 +402,8 @@ public class ProfilingSessionHelperTests {
         Bundle sessionParams = new Bundle();
         sessionParams.putBoolean(KEY_SAMPLE_BINDER_ONLY, true);
         String binderSpamConditionType =
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM.substring(
-                        RuleInternal.CONDITION_TYPE_BINDER_SPAM.lastIndexOf('.') + 1);
+                Rule.CONDITION_TYPE_BINDER_SPAM.substring(
+                        Rule.CONDITION_TYPE_BINDER_SPAM.lastIndexOf('.') + 1);
 
         mProfilingSessionHelper.requestProfiling(
                 UID,
@@ -411,7 +411,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 sessionParams,
                 PROFILING_TYPE_STACK_SAMPLING,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -423,7 +423,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 sessionParams,
                 PROFILING_TYPE_STACK_SAMPLING,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -464,7 +464,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 sessionParams,
                 PROFILING_TYPE_STACK_SAMPLING,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -487,7 +487,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 new Bundle(),
                 PROFILING_TYPE_STACK_SAMPLING,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -504,7 +504,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 new Bundle(),
                 PROFILING_TYPE_STACK_SAMPLING,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -586,7 +586,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 new Bundle(),
                 PROFILING_TYPE_STACK_SAMPLING,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM, // shouldAccept = false
+                Rule.CONDITION_TYPE_BINDER_SPAM, // shouldAccept = false
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -623,7 +623,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 new Bundle(),
                 PROFILING_TYPE_STACK_SAMPLING,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -649,7 +649,7 @@ public class ProfilingSessionHelperTests {
                         sessionId,
                         UID,
                         PACKAGE_NAME,
-                        RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                        Rule.CONDITION_TYPE_BINDER_SPAM,
                         startTime,
                         /* result= */ null,
                         /* shouldAccept= */ false,
@@ -659,7 +659,7 @@ public class ProfilingSessionHelperTests {
         // This should catch JSONException, log it, and still proceed to mark the session acceptable
         mProfilingSessionHelper.updateOngoingSessionInfo(
                 UID,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 PACKAGE_NAME,
                 mAnomalyDetails,
                 ANOMALY_DURATION_MS);
@@ -681,7 +681,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 sessionParams,
                 PROFILING_TYPE_JAVA_HEAP_DUMP,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -714,7 +714,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 sessionParams,
                 PROFILING_TYPE_JAVA_HEAP_DUMP,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -744,7 +744,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 /* sessionParams= */ null,
                 PROFILING_TYPE_JAVA_HEAP_DUMP,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
@@ -774,7 +774,7 @@ public class ProfilingSessionHelperTests {
                 MAX_SESSION_DURATION_MS,
                 sessionParams,
                 PROFILING_TYPE_STACK_SAMPLING,
-                RuleInternal.CONDITION_TYPE_BINDER_SPAM,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
                 mMockProfilingRateLimiter,
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,

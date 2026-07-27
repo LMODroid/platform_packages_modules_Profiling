@@ -19,21 +19,34 @@ package android.os.profiling.anomaly;
 import static org.junit.Assert.assertEquals;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.filters.SmallTest;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.time.Duration;
 
+@SmallTest
 @RunWith(AndroidJUnit4.class)
-public class RuleEnablementInternalTest {
+public class RuleEnablementTest {
 
     @Test
-    public void testRuleEnablementInternal() {
-        RuleEnablementInternal enablement =
-                new RuleEnablementInternal(/* ruleId= */ 12345L, /* ttl= */ Duration.ofSeconds(5));
+    public void testRuleEnablementGetters() {
+        RuleEnablement enablement = new RuleEnablement(12345L, Duration.ofSeconds(5));
 
         assertEquals(12345L, enablement.getRuleId());
         assertEquals(5000L, enablement.getTtl().toMillis());
+    }
+
+    @Test
+    public void testRuleEnablement_parceling() {
+        RuleEnablement original = new RuleEnablement(12345L, Duration.ofSeconds(5));
+        android.os.Parcel parcel = android.os.Parcel.obtain();
+        original.writeToParcel(parcel, 0);
+        parcel.setDataPosition(0);
+        RuleEnablement createdFromParcel = RuleEnablement.CREATOR.createFromParcel(parcel);
+        assertEquals(original.getRuleId(), createdFromParcel.getRuleId());
+        assertEquals(original.getTtl(), createdFromParcel.getTtl());
+        parcel.recycle();
     }
 }

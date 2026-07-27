@@ -23,11 +23,11 @@ import static org.junit.Assume.assumeTrue;
 
 import android.content.Context;
 import android.os.Bundle;
-import android.os.profiling.anomaly.AstNodeInternal;
+import android.os.profiling.anomaly.AstNode;
 import android.os.profiling.anomaly.AstNodeParcel;
-import android.os.profiling.anomaly.RuleDataSourceInternal;
+import android.os.profiling.anomaly.Rule;
+import android.os.profiling.anomaly.RuleDataSource;
 import android.os.profiling.anomaly.RuleDataSourceParcel;
-import android.os.profiling.anomaly.RuleInternal;
 import android.os.profiling.anomaly.RuleParcel;
 
 import androidx.test.core.app.ApplicationProvider;
@@ -42,7 +42,6 @@ import com.android.os.profiling.anomaly.collector.statsd.StatsdAtomCollector;
 import com.android.os.profiling.anomaly.collector.statsd.StatsdAtomConfig;
 
 import org.junit.Before;
-import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mock;
@@ -63,7 +62,7 @@ import java.util.Collections;
  */
 @RunWith(AndroidJUnit4.class)
 public final class AnomalyDetectorServiceTests {
-    @Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
+    @org.junit.Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
 
     @Mock private SignalCollector<TestConfig, TestData> mTestCollector;
     @Mock private SignalCollector<TestConfig, TestData> mAnotherTestCollector;
@@ -179,12 +178,11 @@ public final class AnomalyDetectorServiceTests {
     private Bundle createBinderSpamBundle() {
         Bundle bundle = new Bundle();
         bundle.putString(
-                RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME,
+                Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME,
                 "android.app.IActivityManager");
-        bundle.putString(RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME, "startService");
-        bundle.putInt(RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT, 100);
-        bundle.putLong(
-                RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS, 60000L);
+        bundle.putString(Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME, "startService");
+        bundle.putInt(Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT, 100);
+        bundle.putLong(Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS, 60000L);
         return bundle;
     }
 
@@ -192,14 +190,14 @@ public final class AnomalyDetectorServiceTests {
     public void dumpsys_succeeds() {
         Bundle bundle = createBinderSpamBundle();
         bundle.putString(
-                RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME,
+                Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME,
                 "android.app.IActivityManager");
-        RuleInternal rule =
-                new RuleInternal.Builder()
+        Rule rule =
+                new Rule.Builder()
                         .setName("test_dumpsys")
-                        .setConditionType(RuleInternal.CONDITION_TYPE_BINDER_SPAM)
+                        .setConditionType(Rule.CONDITION_TYPE_BINDER_SPAM)
                         .setRuleCondition(bundle)
-                        .addAnomalyAction(RuleInternal.ACTION_TYPE_LOG)
+                        .addAnomalyAction(Rule.ACTION_TYPE_LOG)
                         .build();
         mService.mController.setRules(Collections.singleton(rule));
         final StringWriter stringWriter = new StringWriter();
@@ -223,22 +221,22 @@ public final class AnomalyDetectorServiceTests {
                 .adoptShellPermissionIdentity();
         try {
             AstNodeParcel root = new AstNodeParcel();
-            root.nodeType = "ROOT";
+            root.nodeType = AstNode.NODE_TYPE_AND;
 
             AstNodeParcel current = root;
             // Create levels of nesting exceeding the max depth
-            for (int i = 0; i < AstNodeInternal.MAX_AST_TREE_DEPTH + 1; i++) {
+            for (int i = 0; i < AstNode.MAX_AST_TREE_DEPTH + 1; i++) {
                 AstNodeParcel child = new AstNodeParcel();
-                child.nodeType = "NESTED_" + i;
+                child.nodeType = AstNode.NODE_TYPE_AND;
                 current.children = Collections.singletonList(child);
                 current = child;
             }
 
             RuleParcel ruleParcel = new RuleParcel();
             ruleParcel.name = "too_deep_rule";
-            ruleParcel.conditionType = RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE;
+            ruleParcel.conditionType = Rule.CONDITION_TYPE_FLEXIBLE_RULE;
             ruleParcel.conditionTree = root;
-            ruleParcel.anomalyActions = new int[] {RuleInternal.ACTION_TYPE_LOG};
+            ruleParcel.anomalyActions = new int[] {Rule.ACTION_TYPE_LOG};
 
             assertThrows(
                     IllegalArgumentException.class,
@@ -257,22 +255,20 @@ public final class AnomalyDetectorServiceTests {
                 .adoptShellPermissionIdentity();
         try {
             AstNodeParcel root = new AstNodeParcel();
-            root.nodeType = "ROOT";
+            root.nodeType = AstNode.NODE_TYPE_AND;
 
             RuleParcel ruleParcel = new RuleParcel();
             ruleParcel.name = "flex_rule";
-            ruleParcel.conditionType = RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE;
+            ruleParcel.conditionType = Rule.CONDITION_TYPE_FLEXIBLE_RULE;
             ruleParcel.conditionTree = root;
-            ruleParcel.anomalyActions = new int[] {RuleInternal.ACTION_TYPE_LOG};
+            ruleParcel.anomalyActions = new int[] {Rule.ACTION_TYPE_LOG};
 
             // Should successfully convert from IPC parcels and store the rule
             mService.mBinderService.setRules(Collections.singletonList(ruleParcel));
             assertTrue(mService.mController.getRules().size() == 1);
-            RuleInternal storedRule = mService.mController.getRules().iterator().next();
-            assertTrue(
-                    RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE.equals(
-                            storedRule.getConditionType()));
-            assertTrue("ROOT".equals(storedRule.getConditionTreeInternal().getNodeType()));
+            Rule storedRule = mService.mController.getRules().iterator().next();
+            assertTrue(Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(storedRule.getConditionType()));
+            assertTrue(AstNode.NODE_TYPE_AND == storedRule.getConditionTree().getNodeType());
         } finally {
             InstrumentationRegistry.getInstrumentation()
                     .getUiAutomation()
@@ -293,25 +289,23 @@ public final class AnomalyDetectorServiceTests {
             dsParcel.configParams = StatsdAtomConfig.createPersistableBundle(new int[] {10001});
 
             AstNodeParcel root = new AstNodeParcel();
-            root.nodeType = NODE_TYPE_ROOT;
+            root.nodeType = AstNode.NODE_TYPE_AND;
 
             RuleParcel ruleParcel = new RuleParcel();
             ruleParcel.name = RULE_NAME_SERVICE_ATOM;
-            ruleParcel.conditionType = RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE;
+            ruleParcel.conditionType = Rule.CONDITION_TYPE_FLEXIBLE_RULE;
             ruleParcel.conditionTree = root;
             ruleParcel.dataSources = Collections.singletonList(dsParcel);
-            ruleParcel.anomalyActions = new int[] {RuleInternal.ACTION_TYPE_LOG};
+            ruleParcel.anomalyActions = new int[] {Rule.ACTION_TYPE_LOG};
 
             mService.mBinderService.setRules(Collections.singletonList(ruleParcel));
             assertTrue(mService.mController.getRules().size() == 1);
 
-            RuleInternal storedRule = mService.mController.getRules().iterator().next();
-            assertTrue(
-                    RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE.equals(
-                            storedRule.getConditionType()));
-            assertTrue(NODE_TYPE_ROOT.equals(storedRule.getConditionTreeInternal().getNodeType()));
-            assertTrue(storedRule.getDataSourcesInternal().size() == 1);
-            RuleDataSourceInternal storedDs = storedRule.getDataSourcesInternal().iterator().next();
+            Rule storedRule = mService.mController.getRules().iterator().next();
+            assertTrue(Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(storedRule.getConditionType()));
+            assertTrue(AstNode.NODE_TYPE_AND == storedRule.getConditionTree().getNodeType());
+            assertTrue(storedRule.getDataSources().size() == 1);
+            RuleDataSource storedDs = storedRule.getDataSources().iterator().next();
             assertTrue(StatsdAtomCollector.COLLECTOR_NAME.equals(storedDs.getCollectorName()));
             assertTrue(
                     storedDs.getConfigParams().getIntArray(StatsdAtomConfig.KEY_ATOM_IDS)[0]

@@ -24,7 +24,7 @@ import android.annotation.Nullable;
 import android.os.Bundle;
 import android.os.OutcomeReceiver;
 import android.os.SystemClock;
-import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.Rule;
 import android.profiling.utils.PerfettoMetadata;
 import android.util.ArrayMap;
 import android.util.ArraySet;
@@ -117,12 +117,12 @@ public final class BinderSpamAnomalyDetector extends AnomalyDetector {
 
                 @Override
                 public String getConditionType() {
-                    return RuleInternal.CONDITION_TYPE_BINDER_SPAM;
+                    return Rule.CONDITION_TYPE_BINDER_SPAM;
                 }
             };
 
     @Override
-    public void setRules(Set<RuleInternal> rules) {
+    public void setRules(Set<Rule> rules) {
         synchronized (mLock) {
             if (mSubscriptionId != null && mCollector != null) {
                 mCollector.unsubscribe(mSubscriptionId);
@@ -183,24 +183,21 @@ public final class BinderSpamAnomalyDetector extends AnomalyDetector {
      *
      * @param rules The set of rules to process.
      */
-    private void setupRuleEvaluators(Set<RuleInternal> rules) {
-        for (RuleInternal rule : rules) {
+    private void setupRuleEvaluators(Set<Rule> rules) {
+        for (Rule rule : rules) {
             Bundle condition = rule.getRuleCondition();
             String interfaceName =
-                    condition.getString(
-                            RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME);
+                    condition.getString(Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME);
             String methodName =
-                    condition.getString(RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME);
+                    condition.getString(Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME);
 
             if (interfaceName == null || methodName == null) {
                 continue;
             }
-            int threshold =
-                    condition.getInt(RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT);
+            int threshold = condition.getInt(Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT);
             long intervalMillis =
                     condition.getLong(
-                            RuleInternal
-                                    .BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS);
+                            Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS);
             RuleEvaluator evaluator =
                     new RuleEvaluator(
                             rule, Duration.ofMillis(intervalMillis), threshold, mElapsedRealtime);
@@ -222,14 +219,14 @@ public final class BinderSpamAnomalyDetector extends AnomalyDetector {
     @VisibleForTesting
     static final class RuleEvaluator {
         private final LongSupplier mElapsedRealTime;
-        private final RuleInternal mRule;
+        private final Rule mRule;
         private final Duration mWindowSize;
         private final int mCallCountThreshold;
         private final SparseLongArray mCurrentWindowEndMillis;
         private final SparseIntArray mCallCount;
 
         RuleEvaluator(
-                RuleInternal rule,
+                Rule rule,
                 Duration windowSize,
                 int callCountThreshold,
                 LongSupplier elapsedRealTime) {
@@ -332,7 +329,7 @@ public final class BinderSpamAnomalyDetector extends AnomalyDetector {
             long maxSessionDurationMs =
                     mRule.getRuleCondition()
                             .getLong(
-                                    RuleInternal.BUNDLE_KEY_PROFILING_SESSION_DURATION_MILLIS,
+                                    Rule.BUNDLE_KEY_PROFILING_SESSION_DURATION_MILLIS,
                                     BinderSpamAnomalyDetector
                                             .DEFAULT_PROFILING_SESSION_DURATION_MILLIS);
 

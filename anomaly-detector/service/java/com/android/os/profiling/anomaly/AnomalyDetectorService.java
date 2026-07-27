@@ -33,15 +33,15 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.OutcomeReceiver;
 import android.os.ParcelFileDescriptor;
-import android.os.profiling.anomaly.AstNodeInternal;
+import android.os.PersistableBundle;
+import android.os.profiling.anomaly.AstNode;
 import android.os.profiling.anomaly.AstNodeParcel;
 import android.os.profiling.anomaly.IAnomalyDetectorService;
-import android.os.profiling.anomaly.RuleDataSourceInternal;
+import android.os.profiling.anomaly.Rule;
+import android.os.profiling.anomaly.RuleDataSource;
 import android.os.profiling.anomaly.RuleDataSourceParcel;
-import android.os.profiling.anomaly.RuleEnablementInternal;
+import android.os.profiling.anomaly.RuleEnablement;
 import android.os.profiling.anomaly.RuleEnablementParcel;
-import android.os.profiling.anomaly.RuleInternal;
-import android.os.profiling.anomaly.RuleInternal.AnomalyActionTypeInternal;
 import android.os.profiling.anomaly.RuleParcel;
 import android.os.profiling.anomaly.flags.Flags;
 import android.util.ArraySet;
@@ -154,14 +154,13 @@ public final class AnomalyDetectorService extends SystemService {
                     new RuleStorage() {
                         @Override
                         public void load(
-                                Executor executor,
-                                OutcomeReceiver<Set<RuleInternal>, Throwable> callback) {
+                                Executor executor, OutcomeReceiver<Set<Rule>, Throwable> callback) {
                             executor.execute(() -> callback.onResult(Set.of()));
                         }
 
                         @Override
                         public void save(
-                                Set<RuleInternal> rules,
+                                Set<Rule> rules,
                                 Executor executor,
                                 OutcomeReceiver<Void, Throwable> callback) {
                             executor.execute(() -> callback.onResult(null));
@@ -318,10 +317,10 @@ public final class AnomalyDetectorService extends SystemService {
 
         @VisibleForTesting
         void dump(PrintWriter pw, String[] args) {
-            Set<RuleInternal> rules = mController.getRules();
+            Set<Rule> rules = mController.getRules();
             if (rules != null) {
                 pw.println("Rules:");
-                for (RuleInternal r : rules) {
+                for (Rule r : rules) {
                     pw.println(
                             r.getConditionType()
                                     + " "
@@ -365,15 +364,14 @@ public final class AnomalyDetectorService extends SystemService {
             mController.setRules(convertRuleParcelsToRules(ruleParcelList));
         }
 
-        private static Set<RuleInternal> convertRuleParcelsToRules(
-                List<RuleParcel> ruleParcelList) {
-            Set<RuleInternal> rules = new ArraySet<>();
+        private static Set<Rule> convertRuleParcelsToRules(List<RuleParcel> ruleParcelList) {
+            Set<Rule> rules = new ArraySet<>();
             for (RuleParcel ruleParcel : ruleParcelList) {
-                RuleInternal.Builder ruleBuilder =
-                        new RuleInternal.Builder()
-                                .setName(ruleParcel.name)
+                Rule.Builder ruleBuilder =
+                        new Rule.Builder()
+                                .setNameInternal(ruleParcel.name)
                                 .setConditionType(ruleParcel.conditionType);
-                if (RuleInternal.CONDITION_TYPE_FLEXIBLE_RULE.equals(ruleParcel.conditionType)) {
+                if (Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(ruleParcel.conditionType)) {
                     ruleBuilder.setRuleId(ruleParcel.ruleId);
                     if (ruleParcel.dataSources != null) {
                         for (RuleDataSourceParcel sourceParcel : ruleParcel.dataSources) {
@@ -386,33 +384,39 @@ public final class AnomalyDetectorService extends SystemService {
                                     throw new IllegalArgumentException(
                                             "RuleDataSourceParcel collectorName cannot be null");
                                 }
-                                RuleDataSourceInternal sourceInternal =
-                                        new RuleDataSourceInternal(
-                                                sourceParcel.alias, sourceParcel.collectorName,
-                                                sourceParcel.isTrigger, sourceParcel.configParams);
-                                ruleBuilder.addDataSourceInternal(sourceInternal);
+                                RuleDataSource source =
+                                        new RuleDataSource.Builder(
+                                                        sourceParcel.alias,
+                                                        sourceParcel.collectorName)
+                                                .setTrigger(sourceParcel.isTrigger)
+                                                .setConfigParams(
+                                                        sourceParcel.configParams != null
+                                                                ? sourceParcel.configParams
+                                                                : new PersistableBundle())
+                                                .build();
+                                ruleBuilder.addDataSource(source);
                             }
                         }
                     }
                     if (ruleParcel.conditionTree != null) {
-                        ruleBuilder.setConditionTreeInternal(
+                        ruleBuilder.setConditionTree(
                                 convertAstNodeParcelToInternal(
                                         ruleParcel.conditionTree, /* depth= */ 0));
                     }
                     if (ruleParcel.reportConfig != null) {
-                        ruleBuilder.setReportConfig(ruleParcel.reportConfig);
+                        ruleBuilder.setReportConfigInternal(ruleParcel.reportConfig);
                     }
                     if (ruleParcel.rulesToEnable != null) {
-                        List<RuleEnablementInternal> enablements = new ArrayList<>();
+                        List<RuleEnablement> enablements = new ArrayList<>();
                         for (RuleEnablementParcel enablementParcel : ruleParcel.rulesToEnable) {
                             if (enablementParcel != null) {
                                 enablements.add(
-                                        new RuleEnablementInternal(
+                                        new RuleEnablement(
                                                 enablementParcel.ruleId,
                                                 Duration.ofMillis(enablementParcel.ttlMillis)));
                             }
                         }
-                        ruleBuilder.addRulesToEnableInternal(enablements);
+                        ruleBuilder.addRulesToEnable(enablements);
                     }
                     if (ruleParcel.rulesToDisable != null) {
                         ruleBuilder.addRulesToDisable(ruleParcel.rulesToDisable);
@@ -420,7 +424,7 @@ public final class AnomalyDetectorService extends SystemService {
                 } else {
                     ruleBuilder.setRuleCondition(ruleParcel.ruleCondition);
                 }
-                for (@AnomalyActionTypeInternal int action : ruleParcel.anomalyActions) {
+                for (@Rule.AnomalyActionType int action : ruleParcel.anomalyActions) {
                     ruleBuilder.addAnomalyAction(action);
                 }
                 rules.add(ruleBuilder.build());
@@ -428,15 +432,14 @@ public final class AnomalyDetectorService extends SystemService {
             return rules;
         }
 
-        private static AstNodeInternal convertAstNodeParcelToInternal(
-                AstNodeParcel parcel, int depth) {
-            if (depth > AstNodeInternal.MAX_AST_TREE_DEPTH) {
+        private static AstNode convertAstNodeParcelToInternal(AstNodeParcel parcel, int depth) {
+            if (depth > AstNode.MAX_AST_TREE_DEPTH) {
                 throw new IllegalArgumentException("AST tree depth exceeded maximum limit");
             }
-            if (parcel.nodeType == null) {
-                throw new IllegalArgumentException("AstNodeParcel nodeType cannot be null");
+            if (parcel.nodeType == AstNode.NODE_TYPE_UNKNOWN) {
+                throw new IllegalArgumentException("AstNodeParcel nodeType cannot be unknown");
             }
-            List<AstNodeInternal> children = new ArrayList<>();
+            List<AstNode> children = new ArrayList<>();
             if (parcel.children != null) {
                 for (AstNodeParcel childParcel : parcel.children) {
                     if (childParcel != null) {
@@ -444,7 +447,14 @@ public final class AnomalyDetectorService extends SystemService {
                     }
                 }
             }
-            return new AstNodeInternal(parcel.nodeType, children, parcel.params);
+            AstNode.Builder builder = new AstNode.Builder(parcel.nodeType);
+            if (!children.isEmpty()) {
+                builder.addChildren(children);
+            }
+            if (parcel.params != null) {
+                builder.setParamsInternal(parcel.params);
+            }
+            return builder.build();
         }
     }
 

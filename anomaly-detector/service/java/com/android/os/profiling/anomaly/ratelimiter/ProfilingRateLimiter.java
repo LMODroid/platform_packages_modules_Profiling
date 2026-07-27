@@ -18,7 +18,7 @@ package com.android.os.profiling.anomaly.ratelimiter;
 
 import android.annotation.Hide;
 import android.annotation.Nullable;
-import android.os.profiling.anomaly.RuleInternal.ConditionTypeInternal;
+import android.os.profiling.anomaly.Rule;
 
 import java.util.Map;
 
@@ -50,7 +50,7 @@ public interface ProfilingRateLimiter {
      */
     boolean isRequestAllowed(
             int uid,
-            @ConditionTypeInternal String conditionType,
+            @Rule.ConditionType String conditionType,
             @Nullable Map<String, String> rateLimitSignature);
 
     /** Handles system time changes by adopting a conservative state. */

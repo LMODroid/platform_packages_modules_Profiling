@@ -17,12 +17,10 @@
 package com.android.os.profiling.anomaly.engine;
 
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.astNode;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_SIGNAL_TIMESTAMP;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_SIGNAL_VALUE;
 
 import static com.google.common.truth.Truth.assertThat;
 
-import android.os.profiling.anomaly.AstNodeInternal;
+import android.os.profiling.anomaly.AstNode;
 
 import androidx.test.runner.AndroidJUnit4;
 
@@ -34,21 +32,22 @@ public class EvaluationNodeFactoryTest {
 
     @Test
     public void create_unknownNodeType_returnsNullNode() {
-        AstNodeInternal invalid = astNode("UNKNOWN_TYPE");
+        AstNode invalid = astNode(1000); // Unknown node type
         EvaluationNode result = EvaluationNodeFactory.create(invalid);
         assertThat(result).isInstanceOf(NullNode.class);
     }
 
     @Test
     public void create_invalidChildCount_returnsNullNode() {
-        AstNodeInternal invalidSignal = astNode(NODE_TYPE_SIGNAL_TIMESTAMP, astNode("DUMMY"));
+        AstNode invalidSignal =
+                astNode(AstNode.NODE_TYPE_SIGNAL_TIMESTAMP, astNode(AstNode.NODE_TYPE_UNKNOWN));
         EvaluationNode result = EvaluationNodeFactory.create(invalidSignal);
         assertThat(result).isInstanceOf(NullNode.class);
     }
 
     @Test
     public void create_missingRequiredParams_returnsNullNode() {
-        AstNodeInternal invalidSignal = astNode(NODE_TYPE_SIGNAL_VALUE);
+        AstNode invalidSignal = astNode(AstNode.NODE_TYPE_SIGNAL_VALUE);
         EvaluationNode result = EvaluationNodeFactory.create(invalidSignal);
         assertThat(result).isInstanceOf(NullNode.class);
     }

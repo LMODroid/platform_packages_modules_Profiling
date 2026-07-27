@@ -17,7 +17,7 @@
 package com.android.os.profiling.anomaly.core;
 
 import android.annotation.Hide;
-import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.Rule;
 
 import java.util.Set;
 
@@ -31,14 +31,14 @@ public interface AnomalyDetectorController {
      *
      * @param rules A set of rules to be used for anomaly detection.
      */
-    void setRules(Set<RuleInternal> rules);
+    void setRules(Set<Rule> rules);
 
     /**
      * Return the current set of rules, for dumpsys and testing.
      *
      * @return the current rules.
      */
-    Set<RuleInternal> getRules();
+    Set<Rule> getRules();
 
     /**
      * Called when the system services are ready.

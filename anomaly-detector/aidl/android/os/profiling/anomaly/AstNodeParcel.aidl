@@ -24,7 +24,7 @@ import android.os.PersistableBundle;
  * @hide
  */
 parcelable AstNodeParcel {
-    String nodeType;
+    int nodeType;
     List<AstNodeParcel> children;
     PersistableBundle params;
 }

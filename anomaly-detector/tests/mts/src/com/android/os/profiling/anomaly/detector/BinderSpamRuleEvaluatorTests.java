@@ -22,18 +22,18 @@ import static org.junit.Assert.assertThrows;
 import static org.mockito.Mockito.when;
 
 import android.os.Bundle;
-import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.Rule;
 import android.profiling.utils.PerfettoMetadata;
 
 import androidx.test.runner.AndroidJUnit4;
 
+import com.android.os.profiling.anomaly.attribute.AnomalyDetailsAttribute;
 import com.android.os.profiling.anomaly.attribute.ProfilingParamsAttribute;
 import com.android.os.profiling.anomaly.attribute.SummaryAttribute;
 import com.android.os.profiling.anomaly.attribute.UidAttribute;
 import com.android.os.profiling.anomaly.collector.binder.BinderSpamData;
 import com.android.os.profiling.anomaly.core.AnomalyReport;
 import com.android.os.profiling.anomaly.detector.BinderSpamAnomalyDetector.RuleEvaluator;
-import com.android.os.profiling.anomaly.attribute.AnomalyDetailsAttribute;
 
 import org.junit.After;
 import org.junit.Before;
@@ -57,7 +57,7 @@ public final class BinderSpamRuleEvaluatorTests {
     private static final String TEST_METHOD = "method";
 
     @org.junit.Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
-    @Mock private RuleInternal mMockRule;
+    @Mock private Rule mMockRule;
     @Mock private LongSupplier mMockElapsedRealtime;
     private int mCurrentTimeSeconds;
 
@@ -247,8 +247,7 @@ public final class BinderSpamRuleEvaluatorTests {
     public void evaluate_withCustomProfilingSessionDuration_reportHasCorrectDuration() {
         final long customDurationMs = 5000L;
         Bundle condition = new Bundle();
-        condition.putLong(
-                RuleInternal.BUNDLE_KEY_PROFILING_SESSION_DURATION_MILLIS, customDurationMs);
+        condition.putLong(Rule.BUNDLE_KEY_PROFILING_SESSION_DURATION_MILLIS, customDurationMs);
         when(mMockRule.getRuleCondition()).thenReturn(condition);
 
         RuleEvaluator evaluator =

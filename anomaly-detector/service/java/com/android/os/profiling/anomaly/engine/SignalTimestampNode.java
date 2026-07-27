@@ -19,7 +19,7 @@ package com.android.os.profiling.anomaly.engine;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.os.profiling.anomaly.AstNodeInternal;
+import android.os.profiling.anomaly.AstNode;
 
 /**
  * Leaf AST node that extracts the trigger event timestamp.
@@ -34,7 +34,7 @@ public class SignalTimestampNode extends EvaluationNode {
 
     private SignalTimestampNode() {}
 
-    static SignalTimestampNode from(@NonNull AstNodeInternal astNode) {
+    static SignalTimestampNode from(@NonNull AstNode astNode) {
         EvaluationNodeFactory.validateChildCount(astNode, 0);
         return new SignalTimestampNode();
     }

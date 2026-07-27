@@ -19,8 +19,7 @@ package com.android.os.profiling.anomaly.engine;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-
-import android.os.profiling.anomaly.AstNodeInternal;
+import android.os.profiling.anomaly.AstNode;
 
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -37,7 +36,7 @@ public class RegexMatchNode extends EvaluationNode {
         mPattern = Pattern.compile(Objects.requireNonNull(pattern));
     }
 
-    static RegexMatchNode from(@NonNull AstNodeInternal astNode) {
+    static RegexMatchNode from(@NonNull AstNode astNode) {
         EvaluationNodeFactory.validateChildCount(astNode, 1);
         String pattern =
                 EvaluationNodeFactory.getParamString(

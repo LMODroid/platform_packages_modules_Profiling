@@ -37,7 +37,7 @@ SUPPORTED_CONDITION_TYPES = {
         }
     }
 }
-# LINT.ThenChange(/anomaly-detector/framework/java/android/os/profiling/anomaly/RuleInternal.java:supported_condition_types)
+# LINT.ThenChange(/anomaly-detector/framework/java/android/os/profiling/anomaly/Rule.java:supported_condition_types)
 
 SUPPORTED_OPTIONAL_PARAMS = {
     "profiling_session_duration_millis": "long",
@@ -50,7 +50,7 @@ SUPPORTED_ACTIONS = {
     "ACTION_TYPE_CRASH": 3,
     "ACTION_TYPE_KILL": 4,
 }
-# LINT.ThenChange(/anomaly-detector/framework/java/android/os/profiling/anomaly/RuleInternal.java:supported_actions)
+# LINT.ThenChange(/anomaly-detector/framework/java/android/os/profiling/anomaly/Rule.java:supported_actions)
 
 # --- Text Proto Generation ---
 

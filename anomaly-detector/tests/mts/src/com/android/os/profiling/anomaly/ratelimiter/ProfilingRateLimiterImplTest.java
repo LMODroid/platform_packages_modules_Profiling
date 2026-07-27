@@ -27,13 +27,12 @@ import static org.mockito.Mockito.when;
 
 import android.os.Handler;
 import android.os.OutcomeReceiver;
-import android.os.profiling.anomaly.RuleInternal.ConditionTypeInternal;
+import android.os.profiling.anomaly.Rule;
 
 import com.android.os.profiling.anomaly.ratelimiter.persistence.RateLimiterState;
 import com.android.os.profiling.anomaly.ratelimiter.persistence.RateLimiterStateStore;
 
 import org.junit.Before;
-import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -48,14 +47,15 @@ import java.util.concurrent.TimeUnit;
 @RunWith(JUnit4.class)
 public class ProfilingRateLimiterImplTest {
 
-    @Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
+    @org.junit.Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
 
     @Mock private RateLimiterStateStore mMockStateStore;
     @Mock private RateLimiterClock mMockClock;
     @Mock private RateLimiterConfig mTestConfig;
     @Mock private Handler mMockHandler;
 
-    @ConditionTypeInternal private static final String TEST_CONDITION_TYPE = "test_condition";
+    @Rule.ConditionType private static final String TEST_CONDITION_TYPE = "test_condition";
+
     private static final int TEST_UID = 10001;
     private static final long MOCK_CURRENT_TIME_MS = 1_000_000L;
     private static final long MOCK_DEVICE_FREQUENCY_WINDOW_MILLIS = TimeUnit.HOURS.toMillis(12);

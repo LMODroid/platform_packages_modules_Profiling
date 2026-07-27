@@ -20,7 +20,7 @@ import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.PersistableBundle;
-import android.os.profiling.anomaly.AstNodeInternal;
+import android.os.profiling.anomaly.AstNode;
 
 import com.android.internal.annotations.VisibleForTesting;
 
@@ -34,9 +34,9 @@ public class BooleanNode extends EvaluationNode {
         mValue = value;
     }
 
-    static BooleanNode from(@NonNull AstNodeInternal astNode) {
+    static BooleanNode from(@NonNull AstNode astNode) {
         EvaluationNodeFactory.validateChildCount(astNode, 0);
-        PersistableBundle params = astNode.getParams();
+        PersistableBundle params = astNode.getParamsInternal();
         if (params == null || !params.containsKey(EvaluationNodeFactory.PARAM_KEY_VALUE)) {
             throw new IllegalArgumentException("BOOLEAN node requires 'value' parameter");
         }

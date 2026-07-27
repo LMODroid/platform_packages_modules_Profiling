@@ -16,11 +16,12 @@
 
 package com.android.os.profiling.anomaly.engine;
 
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_BOOLEAN;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_CONST;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_NULL;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_SIGNAL_TIMESTAMP;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_SIGNAL_VALUE;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_BOOLEAN;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_CONST;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_NULL;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_SIGNAL_TIMESTAMP;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_SIGNAL_VALUE;
+
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_FIELD;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_QUERY_PARAMS;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_SOURCE;
@@ -28,11 +29,10 @@ import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARA
 
 import android.os.PersistableBundle;
 import android.os.profiling.anomaly.AstNode;
-import android.os.profiling.anomaly.AstNodeInternal;
 
 import java.util.Map;
 
-/** Helper utilities for building test {@link AstNodeInternal} graphs in unit test suites. */
+/** Helper utilities for building test {@link AstNode} graphs in unit test suites. */
 final class AstTestUtils {
 
     private AstTestUtils() {
@@ -42,31 +42,31 @@ final class AstTestUtils {
     static AstNode constNode(int value) {
         PersistableBundle params = new PersistableBundle();
         params.putInt(PARAM_KEY_VALUE, value);
-        return new AstNode.Builder(NODE_TYPE_CONST).setParams(params).build();
+        return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
     }
 
     static AstNode constNode(long value) {
         PersistableBundle params = new PersistableBundle();
         params.putLong(PARAM_KEY_VALUE, value);
-        return new AstNode.Builder(NODE_TYPE_CONST).setParams(params).build();
+        return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
     }
 
     static AstNode constNode(double value) {
         PersistableBundle params = new PersistableBundle();
         params.putDouble(PARAM_KEY_VALUE, value);
-        return new AstNode.Builder(NODE_TYPE_CONST).setParams(params).build();
+        return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
     }
 
     static AstNode constNode(String value) {
         PersistableBundle params = new PersistableBundle();
         params.putString(PARAM_KEY_VALUE, value);
-        return new AstNode.Builder(NODE_TYPE_CONST).setParams(params).build();
+        return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
     }
 
     static AstNode booleanNode(boolean value) {
         PersistableBundle params = new PersistableBundle();
         params.putBoolean(PARAM_KEY_VALUE, value);
-        return new AstNode.Builder(NODE_TYPE_BOOLEAN).setParams(params).build();
+        return new AstNode.Builder(NODE_TYPE_BOOLEAN).setParamsInternal(params).build();
     }
 
     static AstNode nullNode() {
@@ -86,26 +86,25 @@ final class AstTestUtils {
             queryParams.forEach(qBundle::putString);
             params.putPersistableBundle(PARAM_KEY_QUERY_PARAMS, qBundle);
         }
-        return new AstNode.Builder(NODE_TYPE_SIGNAL_VALUE).setParams(params).build();
+        return new AstNode.Builder(NODE_TYPE_SIGNAL_VALUE).setParamsInternal(params).build();
     }
 
     static AstNode signalTimestampNode() {
         return new AstNode.Builder(NODE_TYPE_SIGNAL_TIMESTAMP).build();
     }
 
-    static AstNode astNode(String nodeType, AstNodeInternal... children) {
+    public static AstNode astNode(int nodeType, AstNode... children) {
         AstNode.Builder builder = new AstNode.Builder(nodeType);
-        for (AstNodeInternal child : children) {
-            builder.addChild((AstNode) child);
+        for (AstNode child : children) {
+            builder.addChild(child);
         }
         return builder.build();
     }
 
-    static AstNode astNodeWithParams(
-            String nodeType, PersistableBundle params, AstNodeInternal... children) {
-        AstNode.Builder builder = new AstNode.Builder(nodeType).setParams(params);
-        for (AstNodeInternal child : children) {
-            builder.addChild((AstNode) child);
+    static AstNode astNodeWithParams(int nodeType, PersistableBundle params, AstNode... children) {
+        AstNode.Builder builder = new AstNode.Builder(nodeType).setParamsInternal(params);
+        for (AstNode child : children) {
+            builder.addChild(child);
         }
         return builder.build();
     }

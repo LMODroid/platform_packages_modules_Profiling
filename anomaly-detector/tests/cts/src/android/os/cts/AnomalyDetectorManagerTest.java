@@ -145,7 +145,7 @@ public final class AnomalyDetectorManagerTest {
                 .getUiAutomation()
                 .adoptShellPermissionIdentity();
         try {
-            AstNode tree = new AstNode.Builder("ROOT").build();
+            AstNode tree = new AstNode.Builder(AstNode.NODE_TYPE_AND).build();
             Rule rule =
                     new Rule.Builder()
                             .setRuleId(12345L)
@@ -171,12 +171,11 @@ public final class AnomalyDetectorManagerTest {
                 .getUiAutomation()
                 .adoptShellPermissionIdentity();
         try {
-            AstNode tree = new AstNode.Builder("LEAF").build();
+            AstNode tree = new AstNode.Builder(AstNode.NODE_TYPE_AND).build();
             // Create a nested tree 5 levels deep
             for (int i = 0; i < 5; i++) {
-                tree = new AstNode.Builder("NODE_" + i).addChild(tree).build();
+                tree = new AstNode.Builder(AstNode.NODE_TYPE_AND).addChild(tree).build();
             }
-
             Rule rule =
                     new Rule.Builder()
                             .setRuleId(12345L)

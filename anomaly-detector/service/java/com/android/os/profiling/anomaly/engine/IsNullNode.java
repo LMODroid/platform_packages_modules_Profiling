@@ -19,8 +19,7 @@ package com.android.os.profiling.anomaly.engine;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-
-import android.os.profiling.anomaly.AstNodeInternal;
+import android.os.profiling.anomaly.AstNode;
 
 import java.util.Objects;
 
@@ -33,7 +32,7 @@ public class IsNullNode extends EvaluationNode {
         mChild = Objects.requireNonNull(child);
     }
 
-    static IsNullNode from(@NonNull AstNodeInternal astNode) {
+    static IsNullNode from(@NonNull AstNode astNode) {
         EvaluationNodeFactory.validateChildCount(astNode, 1);
         return new IsNullNode(EvaluationNodeFactory.createChild(astNode, 0));
     }

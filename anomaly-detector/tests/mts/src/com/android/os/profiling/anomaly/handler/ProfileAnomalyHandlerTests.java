@@ -34,7 +34,7 @@ import static org.mockito.Mockito.when;
 import android.content.pm.PackageManager;
 import android.os.AnomalyProfilingClient;
 import android.os.Bundle;
-import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.Rule;
 import android.profiling.utils.PerfettoMetadata;
 
 import androidx.test.runner.AndroidJUnit4;
@@ -49,7 +49,6 @@ import com.android.os.profiling.anomaly.ratelimiter.ProfilingRateLimiter;
 import com.android.os.profiling.anomaly.wrapper.SystemServiceFetcher;
 
 import org.junit.Before;
-import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mock;
@@ -87,7 +86,7 @@ public class ProfileAnomalyHandlerTests {
 
     private static final long ANOMALY_DURATION_MS = 1000L;
 
-    @Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
+    @org.junit.Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
 
     @Mock private AnomalyReport mMockReport;
 
@@ -102,7 +101,7 @@ public class ProfileAnomalyHandlerTests {
     @Mock private ProfilingRateLimiter mProfilingRateLimiter;
     @Mock private ProfilingConcurrencyConfig mProfilingConcurrencyConfig;
 
-    @Mock private RuleInternal mMockRule;
+    @Mock private Rule mMockRule;
 
     private PerfettoMetadata.AnomalyDetails mMockAnomalyDetails = null;
 
@@ -131,7 +130,7 @@ public class ProfileAnomalyHandlerTests {
     public void execute_normalCondition_shouldStartProfile() {
         when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(mAnomalyDetailsAttribute);
         when(mMockReport.get(UidAttribute.class)).thenReturn(new UidAttribute(UID));
-        when(mMockRule.getConditionType()).thenReturn(RuleInternal.CONDITION_TYPE_BINDER_SPAM);
+        when(mMockRule.getConditionType()).thenReturn(Rule.CONDITION_TYPE_BINDER_SPAM);
         when(mMockReport.getRule()).thenReturn(mMockRule);
         when(mPackageManager.getPackagesForUid(UID)).thenReturn(SINGLE_PACKAGE_NAME_ARRAY);
 
@@ -147,7 +146,7 @@ public class ProfileAnomalyHandlerTests {
                         anyLong(),
                         any(),
                         anyInt(),
-                        eq(RuleInternal.CONDITION_TYPE_BINDER_SPAM),
+                        eq(Rule.CONDITION_TYPE_BINDER_SPAM),
                         eq(mProfilingRateLimiter),
                         eq(null),
                         eq(mProfilingConcurrencyConfig),
@@ -159,7 +158,7 @@ public class ProfileAnomalyHandlerTests {
     public void execute_withRateLimitSignature_shouldPassSignatureToHelper() {
         when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(mAnomalyDetailsAttribute);
         when(mMockReport.get(UidAttribute.class)).thenReturn(new UidAttribute(UID));
-        when(mMockRule.getConditionType()).thenReturn(RuleInternal.CONDITION_TYPE_BINDER_SPAM);
+        when(mMockRule.getConditionType()).thenReturn(Rule.CONDITION_TYPE_BINDER_SPAM);
         when(mMockReport.getRule()).thenReturn(mMockRule);
         when(mPackageManager.getPackagesForUid(UID)).thenReturn(SINGLE_PACKAGE_NAME_ARRAY);
         when(mAnomalyProfilingManager.isTriggerRegistered(UID, PACKAGE_NAME, TRIGGER_TYPE_ANOMALY))
@@ -178,7 +177,7 @@ public class ProfileAnomalyHandlerTests {
                         anyLong(),
                         any(),
                         anyInt(),
-                        eq(RuleInternal.CONDITION_TYPE_BINDER_SPAM),
+                        eq(Rule.CONDITION_TYPE_BINDER_SPAM),
                         eq(mProfilingRateLimiter),
                         eq(testSignature), // Verify the signature is passed correctly
                         eq(mProfilingConcurrencyConfig),
@@ -190,7 +189,7 @@ public class ProfileAnomalyHandlerTests {
     public void execute_multiplePackageName_shouldNotStartProfile() {
         when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(mAnomalyDetailsAttribute);
         when(mMockReport.get(UidAttribute.class)).thenReturn(new UidAttribute(UID));
-        when(mMockRule.getConditionType()).thenReturn(RuleInternal.CONDITION_TYPE_BINDER_SPAM);
+        when(mMockRule.getConditionType()).thenReturn(Rule.CONDITION_TYPE_BINDER_SPAM);
         when(mMockReport.getRule()).thenReturn(mMockRule);
         when(mPackageManager.getPackagesForUid(UID)).thenReturn(MULTIPLE_PACKAGE_NAME_ARRAY);
 
@@ -209,7 +208,7 @@ public class ProfileAnomalyHandlerTests {
                         anyLong(),
                         any(),
                         anyInt(),
-                        eq(RuleInternal.CONDITION_TYPE_BINDER_SPAM),
+                        eq(Rule.CONDITION_TYPE_BINDER_SPAM),
                         any(),
                         any(),
                         any(),
@@ -221,7 +220,7 @@ public class ProfileAnomalyHandlerTests {
     public void execute_noTriggerRegistered_shouldNotStartProfiling() {
         when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(mAnomalyDetailsAttribute);
         when(mMockReport.get(UidAttribute.class)).thenReturn(new UidAttribute(UID));
-        when(mMockRule.getConditionType()).thenReturn(RuleInternal.CONDITION_TYPE_BINDER_SPAM);
+        when(mMockRule.getConditionType()).thenReturn(Rule.CONDITION_TYPE_BINDER_SPAM);
         when(mMockReport.getRule()).thenReturn(mMockRule);
         when(mPackageManager.getPackagesForUid(UID)).thenReturn(MULTIPLE_PACKAGE_NAME_ARRAY);
 
@@ -240,7 +239,7 @@ public class ProfileAnomalyHandlerTests {
                         anyLong(),
                         any(),
                         anyInt(),
-                        eq(RuleInternal.CONDITION_TYPE_BINDER_SPAM),
+                        eq(Rule.CONDITION_TYPE_BINDER_SPAM),
                         any(),
                         any(),
                         any(),
@@ -252,7 +251,7 @@ public class ProfileAnomalyHandlerTests {
     public void execute_noPackageName_shouldNotStartProfiling() {
         when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(mAnomalyDetailsAttribute);
         when(mMockReport.get(UidAttribute.class)).thenReturn(new UidAttribute(UID));
-        when(mMockRule.getConditionType()).thenReturn(RuleInternal.CONDITION_TYPE_BINDER_SPAM);
+        when(mMockRule.getConditionType()).thenReturn(Rule.CONDITION_TYPE_BINDER_SPAM);
         when(mMockReport.getRule()).thenReturn(mMockRule);
         when(mPackageManager.getPackagesForUid(UID)).thenReturn(EMPTY_PACKAGE_NAME_ARRAY);
 
@@ -265,7 +264,7 @@ public class ProfileAnomalyHandlerTests {
                         anyLong(),
                         any(),
                         anyInt(),
-                        eq(RuleInternal.CONDITION_TYPE_BINDER_SPAM),
+                        eq(Rule.CONDITION_TYPE_BINDER_SPAM),
                         any(),
                         any(),
                         any(),
@@ -277,7 +276,7 @@ public class ProfileAnomalyHandlerTests {
     public void execute_noUidAttribute_shouldNotStartProfiling() {
         when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(mAnomalyDetailsAttribute);
         when(mMockReport.get(UidAttribute.class)).thenReturn(null);
-        when(mMockRule.getConditionType()).thenReturn(RuleInternal.CONDITION_TYPE_BINDER_SPAM);
+        when(mMockRule.getConditionType()).thenReturn(Rule.CONDITION_TYPE_BINDER_SPAM);
         when(mMockReport.getRule()).thenReturn(mMockRule);
         when(mPackageManager.getPackagesForUid(UID)).thenReturn(EMPTY_PACKAGE_NAME_ARRAY);
 
@@ -290,7 +289,7 @@ public class ProfileAnomalyHandlerTests {
                         anyLong(),
                         any(),
                         anyInt(),
-                        eq(RuleInternal.CONDITION_TYPE_BINDER_SPAM),
+                        eq(Rule.CONDITION_TYPE_BINDER_SPAM),
                         any(),
                         any(),
                         any(),
@@ -302,7 +301,7 @@ public class ProfileAnomalyHandlerTests {
     public void execute_noAnomalyDetailsAttribute_shouldNotStartProfiling() {
         when(mMockReport.get(UidAttribute.class)).thenReturn(new UidAttribute(UID));
         when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(null);
-        when(mMockRule.getConditionType()).thenReturn(RuleInternal.CONDITION_TYPE_BINDER_SPAM);
+        when(mMockRule.getConditionType()).thenReturn(Rule.CONDITION_TYPE_BINDER_SPAM);
         when(mMockReport.getRule()).thenReturn(mMockRule);
         when(mPackageManager.getPackagesForUid(UID)).thenReturn(SINGLE_PACKAGE_NAME_ARRAY);
 
@@ -318,7 +317,7 @@ public class ProfileAnomalyHandlerTests {
                         anyLong(),
                         any(),
                         anyInt(),
-                        eq(RuleInternal.CONDITION_TYPE_BINDER_SPAM),
+                        eq(Rule.CONDITION_TYPE_BINDER_SPAM),
                         any(),
                         any(),
                         any(),
@@ -342,7 +341,7 @@ public class ProfileAnomalyHandlerTests {
         when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(mAnomalyDetailsAttribute);
         // Explicitly return null for ProfilingParamsAttribute
         when(mMockReport.get(ProfilingParamsAttribute.class)).thenReturn(null);
-        when(mMockRule.getConditionType()).thenReturn(RuleInternal.CONDITION_TYPE_BINDER_SPAM);
+        when(mMockRule.getConditionType()).thenReturn(Rule.CONDITION_TYPE_BINDER_SPAM);
         when(mMockReport.getRule()).thenReturn(mMockRule);
         when(mPackageManager.getPackagesForUid(UID)).thenReturn(SINGLE_PACKAGE_NAME_ARRAY);
 
@@ -367,7 +366,7 @@ public class ProfileAnomalyHandlerTests {
     public void execute_nullPackageNameArray_shouldNotStartProfiling() {
         when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(mAnomalyDetailsAttribute);
         when(mMockReport.get(UidAttribute.class)).thenReturn(new UidAttribute(UID));
-        when(mMockRule.getConditionType()).thenReturn(RuleInternal.CONDITION_TYPE_BINDER_SPAM);
+        when(mMockRule.getConditionType()).thenReturn(Rule.CONDITION_TYPE_BINDER_SPAM);
         when(mMockReport.getRule()).thenReturn(mMockRule);
         // PackageManager returns null instead of empty array
         when(mPackageManager.getPackagesForUid(UID)).thenReturn(null);

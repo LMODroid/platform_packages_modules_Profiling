@@ -28,7 +28,7 @@ import android.os.Bundle;
 import android.os.ProfilingManager;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
-import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.Rule;
 import android.profiling.utils.PerfettoMetadata;
 import android.util.SparseArray;
 
@@ -152,7 +152,7 @@ public class ProfilingSessionHelper {
      * @param profilingType The type of profiling to perform, as defined in {@link
      *     ProfilingManager.ProfilingType}.
      * @param conditionType The type of anomaly that triggered this request, as defined in {@link
-     *     RuleInternal.ConditionTypeInternal}.
+     *     Rule.ConditionType}.
      * @param profilingRateLimiter The rate limiter instance to check if the request is allowed.
      * @param signature A map of key-value pairs representing the specific anomaly signature, used
      *     for fine-grained rate-limiting. May be {@code null}.
@@ -165,7 +165,7 @@ public class ProfilingSessionHelper {
             long maxSessionDurationMillis,
             Bundle sessionParams,
             @ProfilingManager.ProfilingType int profilingType,
-            @RuleInternal.ConditionTypeInternal String conditionType,
+            @Rule.ConditionType String conditionType,
             ProfilingRateLimiter profilingRateLimiter,
             @Nullable Map<String, String> signature,
             ProfilingConcurrencyConfig profilingConcurrencyConfig,
@@ -243,7 +243,7 @@ public class ProfilingSessionHelper {
                             // TODO: b/485962021 - make the accept/reject logic of sessions
                             // configurable
                             /* shouldAccept= */ !conditionType.equals(
-                                    RuleInternal.CONDITION_TYPE_BINDER_SPAM),
+                                    Rule.CONDITION_TYPE_BINDER_SPAM),
                             new PerfettoMetadata());
             mUidSessionInfoSparseArray.put(uid, sessionInfo);
         }
@@ -299,7 +299,7 @@ public class ProfilingSessionHelper {
     @VisibleForTesting
     void updateOngoingSessionInfo(
             int uid,
-            @RuleInternal.ConditionTypeInternal String conditionType,
+            @Rule.ConditionType String conditionType,
             String packageName,
             PerfettoMetadata.AnomalyDetails anomalyDetails,
             long anomalyDurationMillis) {
@@ -337,7 +337,7 @@ public class ProfilingSessionHelper {
             UUID sessionId,
             int uid,
             String packageName,
-            @RuleInternal.ConditionTypeInternal String conditionType,
+            @Rule.ConditionType String conditionType,
             Instant startTime,
             @Nullable AnomalyRequestResult result,
             boolean shouldAccept,

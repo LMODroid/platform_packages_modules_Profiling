@@ -18,7 +18,7 @@ package com.android.os.profiling.anomaly.core;
 
 import android.annotation.Hide;
 import android.annotation.Nullable;
-import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.Rule;
 
 /**
  * A data object representing a single detected anomaly.
@@ -29,7 +29,7 @@ import android.os.profiling.anomaly.RuleInternal;
 @Hide
 public interface AnomalyReport {
     /** Returns the rule that was triggered to generate this report. */
-    RuleInternal getRule();
+    Rule getRule();
 
     /**
      * Retrieves a report attribute of the specified type if it exists.
