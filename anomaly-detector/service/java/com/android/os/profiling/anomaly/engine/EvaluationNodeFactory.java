@@ -51,6 +51,9 @@ public final class EvaluationNodeFactory {
         NODE_TYPE_IS_NULL,
         NODE_TYPE_SIGNAL_VALUE,
         NODE_TYPE_SIGNAL_TIMESTAMP,
+        NODE_TYPE_AND,
+        NODE_TYPE_OR,
+        NODE_TYPE_NOT,
         NODE_TYPE_REGEX_MATCH,
     })
     public @interface NodeType {}
@@ -64,6 +67,11 @@ public final class EvaluationNodeFactory {
     // Signal Sources & Accessors
     @NodeType public static final String NODE_TYPE_SIGNAL_VALUE = "SIGNAL_VALUE";
     @NodeType public static final String NODE_TYPE_SIGNAL_TIMESTAMP = "SIGNAL_TIMESTAMP";
+
+    // Logical Operators
+    @NodeType public static final String NODE_TYPE_AND = "AND";
+    @NodeType public static final String NODE_TYPE_OR = "OR";
+    @NodeType public static final String NODE_TYPE_NOT = "NOT";
 
     // Pattern & Collection Operators
     @NodeType public static final String NODE_TYPE_REGEX_MATCH = "REGEX_MATCH";
@@ -95,6 +103,11 @@ public final class EvaluationNodeFactory {
         // Signal Sources & Accessors
         map.put(NODE_TYPE_SIGNAL_VALUE, SignalValueNode::from);
         map.put(NODE_TYPE_SIGNAL_TIMESTAMP, SignalTimestampNode::from);
+
+        // Logical Operators
+        map.put(NODE_TYPE_AND, LogicNode::from);
+        map.put(NODE_TYPE_OR, LogicNode::from);
+        map.put(NODE_TYPE_NOT, LogicNode::from);
 
         // Pattern & Collection Operators
         map.put(NODE_TYPE_REGEX_MATCH, RegexMatchNode::from);

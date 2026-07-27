@@ -16,9 +16,18 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.astNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.booleanNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.nullNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalValueNode;
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_AND;
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_NOT;
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_OR;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import android.os.Bundle;
+import android.os.profiling.anomaly.AstNodeInternal;
 
 import androidx.test.runner.AndroidJUnit4;
 
@@ -26,8 +35,6 @@ import com.android.os.profiling.anomaly.collector.SignalCollectorData;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
-import java.util.List;
 
 @RunWith(AndroidJUnit4.class)
 public class LogicNodeTest {
@@ -44,6 +51,9 @@ public class LogicNodeTest {
 
                 @Override
                 public Bundle getSignalPayload(String sourceAlias, Bundle queryParams) {
+                    if ("failing".equals(sourceAlias)) {
+                        throw new RuntimeException("Should not be evaluated");
+                    }
                     return null;
                 }
 
@@ -54,90 +64,108 @@ public class LogicNodeTest {
             };
 
     @Test
-    public void evaluate_and() {
-        LogicNode node =
-                new LogicNode(
-                        LogicNode.OP_AND, List.of(new BooleanNode(true), new BooleanNode(true)));
+    public void evaluate_and_bothTrue_returnsTrue() {
+        AstNodeInternal astNode = astNode(NODE_TYPE_AND, booleanNode(true), booleanNode(true));
+        EvaluationNode node = EvaluationNodeFactory.create(astNode);
+        assertThat(node).isInstanceOf(LogicNode.class);
         assertThat(node.evaluate(mCtx)).isEqualTo(true);
+    }
 
-        node =
-                new LogicNode(
-                        LogicNode.OP_AND, List.of(new BooleanNode(true), new BooleanNode(false)));
+    @Test
+    public void evaluate_and_oneFalse_returnsFalse() {
+        AstNodeInternal astNode = astNode(NODE_TYPE_AND, booleanNode(true), booleanNode(false));
+        EvaluationNode node = EvaluationNodeFactory.create(astNode);
+        assertThat(node).isInstanceOf(LogicNode.class);
         assertThat(node.evaluate(mCtx)).isEqualTo(false);
     }
 
     @Test
     public void evaluate_and_shortCircuit() {
-        EvaluationNode failingNode =
-                new EvaluationNode() {
-                    @Override
-                    public Object evaluate(EvaluationContext ctx) {
-                        throw new RuntimeException("Should not be evaluated");
-                    }
-                };
-        LogicNode node =
-                new LogicNode(LogicNode.OP_AND, List.of(new BooleanNode(false), failingNode));
-        // Short circuits after false, does not evaluate failingNode
+        AstNodeInternal astNode =
+                astNode(NODE_TYPE_AND, booleanNode(false), signalValueNode("failing", "field"));
+        EvaluationNode node = EvaluationNodeFactory.create(astNode);
         assertThat(node.evaluate(mCtx)).isEqualTo(false);
     }
 
     @Test
-    public void evaluate_or() {
-        LogicNode node =
-                new LogicNode(
-                        LogicNode.OP_OR, List.of(new BooleanNode(false), new BooleanNode(true)));
+    public void evaluate_or_oneTrue_returnsTrue() {
+        AstNodeInternal astNode = astNode(NODE_TYPE_OR, booleanNode(false), booleanNode(true));
+        EvaluationNode node = EvaluationNodeFactory.create(astNode);
+        assertThat(node).isInstanceOf(LogicNode.class);
         assertThat(node.evaluate(mCtx)).isEqualTo(true);
+    }
 
-        node =
-                new LogicNode(
-                        LogicNode.OP_OR, List.of(new BooleanNode(false), new BooleanNode(false)));
+    @Test
+    public void evaluate_or_bothFalse_returnsFalse() {
+        AstNodeInternal astNode = astNode(NODE_TYPE_OR, booleanNode(false), booleanNode(false));
+        EvaluationNode node = EvaluationNodeFactory.create(astNode);
+        assertThat(node).isInstanceOf(LogicNode.class);
         assertThat(node.evaluate(mCtx)).isEqualTo(false);
     }
 
     @Test
     public void evaluate_or_shortCircuit() {
-        EvaluationNode failingNode =
-                new EvaluationNode() {
-                    @Override
-                    public Object evaluate(EvaluationContext ctx) {
-                        throw new RuntimeException("Should not be evaluated");
-                    }
-                };
-        LogicNode node =
-                new LogicNode(LogicNode.OP_OR, List.of(new BooleanNode(true), failingNode));
-        // Short circuits after true, does not evaluate failingNode
+        AstNodeInternal astNode =
+                astNode(NODE_TYPE_OR, booleanNode(true), signalValueNode("failing", "field"));
+        EvaluationNode node = EvaluationNodeFactory.create(astNode);
         assertThat(node.evaluate(mCtx)).isEqualTo(true);
     }
 
     @Test
-    public void evaluate_not() {
-        LogicNode node = new LogicNode(LogicNode.OP_NOT, List.of(new BooleanNode(true)));
+    public void evaluate_not_true_returnsFalse() {
+        AstNodeInternal astNode = astNode(NODE_TYPE_NOT, booleanNode(true));
+        EvaluationNode node = EvaluationNodeFactory.create(astNode);
+        assertThat(node).isInstanceOf(LogicNode.class);
         assertThat(node.evaluate(mCtx)).isEqualTo(false);
+    }
 
-        node = new LogicNode(LogicNode.OP_NOT, List.of(new BooleanNode(false)));
+    @Test
+    public void evaluate_not_false_returnsTrue() {
+        AstNodeInternal astNode = astNode(NODE_TYPE_NOT, booleanNode(false));
+        EvaluationNode node = EvaluationNodeFactory.create(astNode);
+        assertThat(node).isInstanceOf(LogicNode.class);
         assertThat(node.evaluate(mCtx)).isEqualTo(true);
     }
 
     @Test
-    public void evaluate_nullPropagation() {
-        LogicNode node = new LogicNode(LogicNode.OP_NOT, List.of(new NullNode()));
+    public void evaluate_not_nullChild_returnsNull() {
+        AstNodeInternal astNode = astNode(NODE_TYPE_NOT, nullNode());
+        EvaluationNode node = EvaluationNodeFactory.create(astNode);
         assertThat(node.evaluate(mCtx)).isNull();
+    }
 
-        node = new LogicNode(LogicNode.OP_AND, List.of(new NullNode(), new BooleanNode(true)));
+    @Test
+    public void evaluate_and_nullAndTrue_returnsNull() {
+        AstNodeInternal astNode = astNode(NODE_TYPE_AND, nullNode(), booleanNode(true));
+        EvaluationNode node = EvaluationNodeFactory.create(astNode);
         assertThat(node.evaluate(mCtx)).isNull();
+    }
 
-        // AND short circuits if it finds false, even if there's a null
-        node = new LogicNode(LogicNode.OP_AND, List.of(new NullNode(), new BooleanNode(false)));
+    @Test
+    public void evaluate_and_nullAndFalse_returnsFalse() {
+        AstNodeInternal astNode = astNode(NODE_TYPE_AND, nullNode(), booleanNode(false));
+        EvaluationNode node = EvaluationNodeFactory.create(astNode);
         assertThat(node.evaluate(mCtx)).isEqualTo(false);
+    }
 
-        node = new LogicNode(LogicNode.OP_AND, List.of(new BooleanNode(false), new NullNode()));
+    @Test
+    public void evaluate_and_falseAndNull_returnsFalse() {
+        AstNodeInternal astNode = astNode(NODE_TYPE_AND, booleanNode(false), nullNode());
+        EvaluationNode node = EvaluationNodeFactory.create(astNode);
         assertThat(node.evaluate(mCtx)).isEqualTo(false);
+    }
 
-        node = new LogicNode(LogicNode.OP_OR, List.of(new NullNode(), new BooleanNode(false)));
-        assertThat(node.evaluate(mCtx)).isNull();
-
-        // OR short circuits if it finds true, even if there's a null
-        node = new LogicNode(LogicNode.OP_OR, List.of(new NullNode(), new BooleanNode(true)));
+    @Test
+    public void evaluate_or_nullAndTrue_returnsTrue() {
+        AstNodeInternal astNode = astNode(NODE_TYPE_OR, nullNode(), booleanNode(true));
+        EvaluationNode node = EvaluationNodeFactory.create(astNode);
         assertThat(node.evaluate(mCtx)).isEqualTo(true);
+    }
+
+    @Test
+    public void evaluate_or_nullAndFalse_returnsNull() {
+        AstNodeInternal astNode = astNode(NODE_TYPE_OR, nullNode(), booleanNode(false));
+        EvaluationNode node = EvaluationNodeFactory.create(astNode);
+        assertThat(node.evaluate(mCtx)).isNull();
     }
 }
