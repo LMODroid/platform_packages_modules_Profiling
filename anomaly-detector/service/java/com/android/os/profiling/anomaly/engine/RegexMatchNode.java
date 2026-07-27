@@ -20,8 +20,11 @@ import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
+import android.os.profiling.anomaly.AstNodeInternal;
+
 import java.util.Objects;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 /** Evaluation node that checks if a string matches a regular expression pattern. */
 @Hide
@@ -29,9 +32,24 @@ public class RegexMatchNode extends EvaluationNode {
     private final EvaluationNode mStringNode;
     private final Pattern mPattern;
 
-    public RegexMatchNode(@NonNull EvaluationNode stringNode, @NonNull String pattern) {
+    private RegexMatchNode(@NonNull EvaluationNode stringNode, @NonNull String pattern) {
         mStringNode = Objects.requireNonNull(stringNode);
         mPattern = Pattern.compile(Objects.requireNonNull(pattern));
+    }
+
+    static RegexMatchNode from(@NonNull AstNodeInternal astNode) {
+        EvaluationNodeFactory.validateChildCount(astNode, 1);
+        String pattern =
+                EvaluationNodeFactory.getParamString(
+                        astNode, EvaluationNodeFactory.PARAM_KEY_PATTERN);
+        if (pattern == null) {
+            throw new IllegalArgumentException("REGEX_MATCH node requires 'pattern' parameter");
+        }
+        try {
+            return new RegexMatchNode(EvaluationNodeFactory.createChild(astNode, 0), pattern);
+        } catch (PatternSyntaxException e) {
+            throw new IllegalArgumentException("Invalid regex pattern: " + pattern, e);
+        }
     }
 
     @Override

@@ -20,6 +20,8 @@ import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
+import android.os.profiling.anomaly.AstNodeInternal;
+
 import java.util.Objects;
 
 /** Evaluation node that explicitly checks if its child evaluates to null. */
@@ -27,8 +29,13 @@ import java.util.Objects;
 public class IsNullNode extends EvaluationNode {
     private final EvaluationNode mChild;
 
-    public IsNullNode(@NonNull EvaluationNode child) {
+    private IsNullNode(@NonNull EvaluationNode child) {
         mChild = Objects.requireNonNull(child);
+    }
+
+    static IsNullNode from(@NonNull AstNodeInternal astNode) {
+        EvaluationNodeFactory.validateChildCount(astNode, 1);
+        return new IsNullNode(EvaluationNodeFactory.createChild(astNode, 0));
     }
 
     @Override
