@@ -16,12 +16,20 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.booleanNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.constNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.nullNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalTimestampNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalValueNode;
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_IS_NULL;
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_REGEX_MATCH;
 
 import static com.google.common.truth.Truth.assertThat;
 
 import android.os.Bundle;
+import android.os.PersistableBundle;
+import android.os.profiling.anomaly.AstNode;
+import android.os.profiling.anomaly.AstNodeInternal;
 
 import androidx.test.runner.AndroidJUnit4;
 
@@ -30,6 +38,7 @@ import com.android.os.profiling.anomaly.collector.SignalCollectorData;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.util.List;
 import java.util.Map;
 
 @RunWith(AndroidJUnit4.class)
@@ -83,25 +92,34 @@ public class LeafNodeTest {
 
     @Test
     public void evaluate_constantNode() {
-        ConstNode node = new ConstNode(5);
+        EvaluationNode node = EvaluationNodeFactory.create(constNode(5));
+        assertThat(node).isInstanceOf(ConstNode.class);
         assertThat(node.evaluate(mCtx)).isEqualTo(5);
 
-        ConstNode node2 = new ConstNode("string");
+        EvaluationNode node2 = EvaluationNodeFactory.create(constNode("string"));
+        assertThat(node2).isInstanceOf(ConstNode.class);
         assertThat(node2.evaluate(mCtx)).isEqualTo("string");
     }
 
     @Test
     public void evaluate_isNullNode() {
-        IsNullNode nodeNull = new IsNullNode(new NullNode());
+        AstNodeInternal astNull =
+                new AstNode.Builder(NODE_TYPE_IS_NULL).addChildren(List.of(nullNode())).build();
+        EvaluationNode nodeNull = EvaluationNodeFactory.create(astNull);
+        assertThat(nodeNull).isInstanceOf(IsNullNode.class);
         assertThat(nodeNull.evaluate(mCtx)).isEqualTo(true);
 
-        IsNullNode nodeNotNull = new IsNullNode(new ConstNode(5));
+        AstNodeInternal astNotNull =
+                new AstNode.Builder(NODE_TYPE_IS_NULL).addChildren(List.of(constNode(5))).build();
+        EvaluationNode nodeNotNull = EvaluationNodeFactory.create(astNotNull);
+        assertThat(nodeNotNull).isInstanceOf(IsNullNode.class);
         assertThat(nodeNotNull.evaluate(mCtx)).isEqualTo(false);
     }
 
     @Test
     public void evaluate_booleanNode() {
-        BooleanNode node = new BooleanNode(true);
+        EvaluationNode node = EvaluationNodeFactory.create(booleanNode(true));
+        assertThat(node).isInstanceOf(BooleanNode.class);
         assertThat(node.evaluate(mCtx)).isEqualTo(true);
     }
 
@@ -144,18 +162,42 @@ public class LeafNodeTest {
 
     @Test
     public void evaluate_regexMatchNode() {
-        RegexMatchNode nodeTrue =
-                new RegexMatchNode(new ConstNode("android.app.Activity"), ".*Activity.*");
+        PersistableBundle regexParams = new PersistableBundle();
+        regexParams.putString("pattern", ".*Activity.*");
+
+        AstNodeInternal astTrue =
+                new AstNode.Builder(NODE_TYPE_REGEX_MATCH)
+                        .setParams(regexParams)
+                        .addChildren(List.of(constNode("android.app.Activity")))
+                        .build();
+        EvaluationNode nodeTrue = EvaluationNodeFactory.create(astTrue);
         assertThat(nodeTrue.evaluate(mCtx)).isEqualTo(true);
 
-        RegexMatchNode nodeFalse =
-                new RegexMatchNode(new ConstNode("android.app.Service"), ".*Activity.*");
+        AstNodeInternal astFalse =
+                new AstNode.Builder(NODE_TYPE_REGEX_MATCH)
+                        .setParams(regexParams)
+                        .addChildren(List.of(constNode("android.app.Service")))
+                        .build();
+        EvaluationNode nodeFalse = EvaluationNodeFactory.create(astFalse);
         assertThat(nodeFalse.evaluate(mCtx)).isEqualTo(false);
 
-        RegexMatchNode nodeNull = new RegexMatchNode(new NullNode(), ".*");
+        PersistableBundle anyPatternParams = new PersistableBundle();
+        anyPatternParams.putString("pattern", ".*");
+
+        AstNodeInternal astNull =
+                new AstNode.Builder(NODE_TYPE_REGEX_MATCH)
+                        .setParams(anyPatternParams)
+                        .addChildren(List.of(nullNode()))
+                        .build();
+        EvaluationNode nodeNull = EvaluationNodeFactory.create(astNull);
         assertThat(nodeNull.evaluate(mCtx)).isNull();
 
-        RegexMatchNode nodeNotString = new RegexMatchNode(new ConstNode(123), ".*");
+        AstNodeInternal astNotString =
+                new AstNode.Builder(NODE_TYPE_REGEX_MATCH)
+                        .setParams(anyPatternParams)
+                        .addChildren(List.of(constNode(123)))
+                        .build();
+        EvaluationNode nodeNotString = EvaluationNodeFactory.create(astNotString);
         assertThat(nodeNotString.evaluate(mCtx)).isNull();
     }
 }

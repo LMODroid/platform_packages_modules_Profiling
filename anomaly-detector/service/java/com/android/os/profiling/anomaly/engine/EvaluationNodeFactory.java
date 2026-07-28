@@ -45,17 +45,33 @@ public final class EvaluationNodeFactory {
     // TODO(b/535765942): Move node type definitions and IntDef mapping to AstNodeInternal.
     @Retention(RetentionPolicy.SOURCE)
     @StringDef({
+        NODE_TYPE_CONST,
+        NODE_TYPE_BOOLEAN,
+        NODE_TYPE_NULL,
+        NODE_TYPE_IS_NULL,
         NODE_TYPE_SIGNAL_VALUE,
         NODE_TYPE_SIGNAL_TIMESTAMP,
+        NODE_TYPE_REGEX_MATCH,
     })
     public @interface NodeType {}
+
+    // Literals & Data Structures
+    @NodeType public static final String NODE_TYPE_CONST = "CONST";
+    @NodeType public static final String NODE_TYPE_BOOLEAN = "BOOLEAN";
+    @NodeType public static final String NODE_TYPE_NULL = "NULL";
+    @NodeType public static final String NODE_TYPE_IS_NULL = "IS_NULL";
 
     // Signal Sources & Accessors
     @NodeType public static final String NODE_TYPE_SIGNAL_VALUE = "SIGNAL_VALUE";
     @NodeType public static final String NODE_TYPE_SIGNAL_TIMESTAMP = "SIGNAL_TIMESTAMP";
 
+    // Pattern & Collection Operators
+    @NodeType public static final String NODE_TYPE_REGEX_MATCH = "REGEX_MATCH";
+
+    public static final String PARAM_KEY_VALUE = "value";
     public static final String PARAM_KEY_SOURCE = "source";
     public static final String PARAM_KEY_FIELD = "field";
+    public static final String PARAM_KEY_PATTERN = "pattern";
     public static final String PARAM_KEY_QUERY_PARAMS = "query_params";
 
     private static final Map<String, Function<AstNodeInternal, EvaluationNode>> CREATORS =
@@ -70,9 +86,18 @@ public final class EvaluationNodeFactory {
     private static Map<String, Function<AstNodeInternal, EvaluationNode>> buildCreatorsMap() {
         Map<String, Function<AstNodeInternal, EvaluationNode>> map = new HashMap<>();
 
+        // Literals & Data Structures
+        map.put(NODE_TYPE_CONST, ConstNode::from);
+        map.put(NODE_TYPE_BOOLEAN, BooleanNode::from);
+        map.put(NODE_TYPE_NULL, NullNode::from);
+        map.put(NODE_TYPE_IS_NULL, IsNullNode::from);
+
         // Signal Sources & Accessors
         map.put(NODE_TYPE_SIGNAL_VALUE, SignalValueNode::from);
         map.put(NODE_TYPE_SIGNAL_TIMESTAMP, SignalTimestampNode::from);
+
+        // Pattern & Collection Operators
+        map.put(NODE_TYPE_REGEX_MATCH, RegexMatchNode::from);
 
         return Map.copyOf(map);
     }
