@@ -251,11 +251,11 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         return args;
     }
 
-    /** Clears the queue of completed profiling results. */
+    /** Clears the store of profiling results which are completed and pending delivery. */
     @VisibleForTesting
     public int clearQueue(PrintWriter pw) {
         pw.println("Clearing the queue...");
-        mService.clearQueue();
+        mService.clearPendingProfilingResultStore();
         pw.println("Queue cleared.");
         return 0;
     }
@@ -342,7 +342,9 @@ public class ProfilingShellCommand extends BasicShellCommandHandler {
         pw.println("          Setting a duration is recommended as there is no ability to stop");
         pw.println("          the session manually when using this flow.");
         pw.println("  clear-queue");
-        pw.println("    Clear the queue of completed profiling results.");
+        pw.println(
+                "    Clear the store of profiling results which are completed and pending"
+                        + " delivery.");
         pw.println("  enable-logs <true|false>");
         pw.println("    Enable or disable debug logging.");
         pw.println("  enable-long-dumpsys <true|false>");

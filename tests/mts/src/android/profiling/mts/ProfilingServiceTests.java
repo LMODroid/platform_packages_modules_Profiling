@@ -73,6 +73,7 @@ import android.os.TestLooperManager;
 import android.os.profiling.Flags;
 import android.os.profiling.LoggingHelper;
 import android.os.profiling.MemoryAnomalyRateLimiter;
+import android.os.profiling.PendingProfilingResultStore;
 import android.os.profiling.ProfilingService;
 import android.os.profiling.ProfilingService.TracingState;
 import android.os.profiling.ProfilingStatsLog;
@@ -286,13 +287,17 @@ public final class ProfilingServiceTests {
                         mMemoryAnomalyRateLimiter.mPersistStoreDir,
                         PERSIST_MEMORY_RATE_LIMITER_TEST_FILE);
 
-        doReturn(true).when(mSpyProfilingService).setupPersistQueueFiles();
+        doReturn(true).when(mSpyProfilingService).setupPersistPendingProfilingResultStoreFiles();
         mRealProfilingService.mPersistStoreDir = new File(mContext.getFilesDir(), PERSIST_TEST_DIR);
         mSpyProfilingService.mPersistStoreDir = mRealProfilingService.mPersistStoreDir;
 
-        mRealProfilingService.mPersistQueueFile =
+        mRealProfilingService.mPersistResultsFile =
                 new File(mRealProfilingService.mPersistStoreDir, PERSIST_QUEUE_TEST_FILE);
-        mSpyProfilingService.mPersistQueueFile = mRealProfilingService.mPersistQueueFile;
+        mSpyProfilingService.mPersistResultsFile = mRealProfilingService.mPersistResultsFile;
+        mRealProfilingService.mPendingProfilingResultStore =
+                new PendingProfilingResultStore(mRealProfilingService.mPersistResultsFile);
+        mSpyProfilingService.mPendingProfilingResultStore =
+                mRealProfilingService.mPendingProfilingResultStore;
 
         doReturn(true).when(mSpyProfilingService).setupPersistAppTriggerFiles();
         mRealProfilingService.mPersistAppTriggersFile =
@@ -333,10 +338,10 @@ public final class ProfilingServiceTests {
         if (mMemoryAnomalyRateLimiter != null && mMemoryAnomalyRateLimiter.mPersistFile != null) {
             mMemoryAnomalyRateLimiter.mPersistFile.delete();
         }
-        if (mRateLimiter != null && mSpyProfilingService.mPersistQueueFile != null) {
+        if (mRateLimiter != null && mSpyProfilingService.mPersistResultsFile != null) {
             // This doesn't really do anything as the 2 file objects point to the same actual file
             // on disk, but just in case that changes try the delete here too.
-            mSpyProfilingService.mPersistQueueFile.delete();
+            mSpyProfilingService.mPersistResultsFile.delete();
         }
         if (mLooperManager != null) {
             mLooperManager.release();
@@ -1993,7 +1998,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuePersist_PersistAndRestore() {
         // Clear the queue.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         // A 2nd fake uid so we can have records belonging to multiple uids.
         int fakeUid2 = FAKE_UID + 1;
@@ -2050,38 +2055,40 @@ public final class ProfilingServiceTests {
         sessionListUid2.add(session3);
 
         // Add each of the lists to the queue.
-        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, sessionListUid1);
-        mSpyProfilingService.mQueuedTracingResults.put(fakeUid2, sessionListUid2);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(FAKE_UID, sessionListUid1);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(fakeUid2, sessionListUid2);
 
         // Trigger a persist.
-        mSpyProfilingService.persistQueueToDisk();
+        mSpyProfilingService.mPendingProfilingResultStore.persistToDisk();
 
         // Confirm file was written to
-        confirmNonEmptyFileExists(mSpyProfilingService.mPersistQueueFile);
+        confirmNonEmptyFileExists(mSpyProfilingService.mPersistResultsFile);
 
         // Clear the queue so we can ensure it is reloaded properly.
-        mSpyProfilingService.mQueuedTracingResults.clear();
-        assertEquals(0, mSpyProfilingService.mQueuedTracingResults.size());
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
+        assertEquals(0, mSpyProfilingService.mPendingProfilingResultStore.size());
 
         // Load the queue from disk.
-        mSpyProfilingService.loadQueueFromPersistedData();
+        mSpyProfilingService.mPendingProfilingResultStore.loadFromDisk();
 
         // Finally, verify the loaded contents match the ones that were persisted.
         // First check that the queue contains 2 lists, as added above.
-        assertEquals(2, mSpyProfilingService.mQueuedTracingResults.size());
+        assertEquals(2, mSpyProfilingService.mPendingProfilingResultStore.size());
 
         // Now, confirm that there are 2 queued results belonging to the first uid, and 1 belonging
         // to the 2nd uid, as defined above.
-        assertEquals(2, mSpyProfilingService.mQueuedTracingResults.get(FAKE_UID).size());
-        assertEquals(1, mSpyProfilingService.mQueuedTracingResults.get(fakeUid2).size());
+        assertEquals(2, mSpyProfilingService.mPendingProfilingResultStore.getCopy(FAKE_UID).size());
+        assertEquals(1, mSpyProfilingService.mPendingProfilingResultStore.getCopy(fakeUid2).size());
 
-        // Lastly, check that each loaded session is equal its persisted counterpart.
         confirmTracingSessionsEqual(
-                session1, mSpyProfilingService.mQueuedTracingResults.get(FAKE_UID).get(0));
+                session1,
+                mSpyProfilingService.mPendingProfilingResultStore.getCopy(FAKE_UID).get(0));
         confirmTracingSessionsEqual(
-                session2, mSpyProfilingService.mQueuedTracingResults.get(FAKE_UID).get(1));
+                session2,
+                mSpyProfilingService.mPendingProfilingResultStore.getCopy(FAKE_UID).get(1));
         confirmTracingSessionsEqual(
-                session3, mSpyProfilingService.mQueuedTracingResults.get(fakeUid2).get(0));
+                session3,
+                mSpyProfilingService.mPendingProfilingResultStore.getCopy(fakeUid2).get(0));
     }
 
     /**
@@ -2091,18 +2098,17 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuePersist_NoPersistFile() {
         // Clear the queue.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         // Ensure the file doesn't exist.
-        mSpyProfilingService.mPersistQueueFile.delete();
-        assertFalse(mSpyProfilingService.mPersistQueueFile.exists());
+        mSpyProfilingService.mPersistResultsFile.delete();
+        assertFalse(mSpyProfilingService.mPersistResultsFile.exists());
 
         // Load the queue from disk.
-        mSpyProfilingService.loadQueueFromPersistedData();
+        mSpyProfilingService.mPendingProfilingResultStore.loadFromDisk();
 
         // Ensure queue still empty.
-        assertEquals(0, mSpyProfilingService.mQueuedTracingResults.size());
-        verify(mSpyProfilingService, times(0)).deletePersistQueueFile();
+        assertEquals(0, mSpyProfilingService.mPendingProfilingResultStore.size());
     }
 
     /**
@@ -2112,22 +2118,21 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuePersist_EmptyPersistFile() throws Exception {
         // Clear the queue.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         // Ensure the file exists and is empty.
-        mSpyProfilingService.mPersistQueueFile.delete();
-        assertFalse(mSpyProfilingService.mPersistQueueFile.exists());
-        mSpyProfilingService.mPersistQueueFile.createNewFile();
-        assertTrue(mSpyProfilingService.mPersistQueueFile.exists());
-        assertEquals(0L, mSpyProfilingService.mPersistQueueFile.length());
+        mSpyProfilingService.mPersistResultsFile.delete();
+        assertFalse(mSpyProfilingService.mPersistResultsFile.exists());
+        mSpyProfilingService.mPersistResultsFile.createNewFile();
+        assertTrue(mSpyProfilingService.mPersistResultsFile.exists());
+        assertEquals(0L, mSpyProfilingService.mPersistResultsFile.length());
 
         // Load the queue from disk.
-        mSpyProfilingService.loadQueueFromPersistedData();
+        mSpyProfilingService.mPendingProfilingResultStore.loadFromDisk();
 
-        // Ensure that the queue is still empty and that a delete was attempted as expected for the
-        // bad file state.
-        assertEquals(0, mSpyProfilingService.mQueuedTracingResults.size());
-        verify(mSpyProfilingService, times(1)).deletePersistQueueFile();
+        // Ensure that the queue is still empty and that the file was deleted.
+        assertEquals(0, mSpyProfilingService.mPendingProfilingResultStore.size());
+        assertFalse(mSpyProfilingService.mPersistResultsFile.exists());
     }
 
     /**
@@ -2137,24 +2142,23 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuePersist_BadPersistFile() throws Exception {
         // Clear the queue.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
-        // Ensure the file exists and is empty.
-        mSpyProfilingService.mPersistQueueFile.delete();
-        mSpyProfilingService.mPersistQueueFile.createNewFile();
+        // Ensure the file exists and contains some non proto contents.
+        mSpyProfilingService.mPersistResultsFile.delete();
+        mSpyProfilingService.mPersistResultsFile.createNewFile();
         FileOutputStream fileOutputStream =
-                new FileOutputStream(mSpyProfilingService.mPersistQueueFile);
+                new FileOutputStream(mSpyProfilingService.mPersistResultsFile);
         fileOutputStream.write("some text that is definitely not a proto".getBytes());
         fileOutputStream.close();
-        confirmNonEmptyFileExists(mSpyProfilingService.mPersistQueueFile);
+        confirmNonEmptyFileExists(mSpyProfilingService.mPersistResultsFile);
 
         // Load the queue from disk.
-        mSpyProfilingService.loadQueueFromPersistedData();
+        mSpyProfilingService.mPendingProfilingResultStore.loadFromDisk();
 
-        // Ensure that the queue is still empty and that a delete was attempted as expected for the
-        // bad file state.
-        assertEquals(0, mSpyProfilingService.mQueuedTracingResults.size());
-        verify(mSpyProfilingService, times(1)).deletePersistQueueFile();
+        // Ensure that the queue is still empty and that the file was deleted.
+        assertEquals(0, mSpyProfilingService.mPendingProfilingResultStore.size());
+        assertFalse(mSpyProfilingService.mPersistResultsFile.exists());
     }
 
     /**
@@ -2173,7 +2177,7 @@ public final class ProfilingServiceTests {
                 60 * 60 * 1000);
 
         // Clear the queue.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         // Populate the queue.
         List<TracingSession> sessionList = new ArrayList<TracingSession>();
@@ -2205,25 +2209,22 @@ public final class ProfilingServiceTests {
 
         sessionList.add(session1);
         sessionList.add(session2);
-        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, sessionList);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(FAKE_UID, sessionList);
 
         // Trigger a persist.
         mSpyProfilingService.maybePersistToDisk();
 
         // Confirm that it actually persisted.
-        verify(mSpyProfilingService, times(1)).persistQueueToDisk();
-        assertTrue(mSpyProfilingService.mPersistQueueFile.exists());
+        assertTrue(mSpyProfilingService.mPersistResultsFile.exists());
 
         // Delete the file so we can confirm the next call does nothing.
-        assertTrue(mSpyProfilingService.mPersistQueueFile.delete());
+        assertTrue(mSpyProfilingService.mPersistResultsFile.delete());
 
         // Finally, trigger another persist.
         mSpyProfilingService.maybePersistToDisk();
 
         // And confirm the persist did not immediately run.
-        assertFalse(mSpyProfilingService.mPersistQueueFile.exists());
-        // Verify with same value as earlier so we know it didn't get triggered again.
-        verify(mSpyProfilingService, times(1)).persistQueueToDisk();
+        assertFalse(mSpyProfilingService.mPersistResultsFile.exists());
     }
 
     /**
@@ -2245,7 +2246,7 @@ public final class ProfilingServiceTests {
                 5 * 1000);
 
         // Clear the queue.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         // Populate the queue.
         TracingSession session =
@@ -2263,29 +2264,29 @@ public final class ProfilingServiceTests {
 
         List<TracingSession> sessionList = new ArrayList<TracingSession>();
         sessionList.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, sessionList);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(FAKE_UID, sessionList);
 
         // Trigger a persist.
         mSpyProfilingService.maybePersistToDisk();
 
         // Confirm that it actually persisted.
-        assertTrue(mSpyProfilingService.mPersistQueueFile.exists());
+        assertTrue(mSpyProfilingService.mPersistResultsFile.exists());
 
         // Delete the file so that we can later use its existence to confirm whether the next
         // persist occurred.
-        assertTrue(mSpyProfilingService.mPersistQueueFile.delete());
+        assertTrue(mSpyProfilingService.mPersistResultsFile.delete());
 
         // Trigger another persist.
         mSpyProfilingService.maybePersistToDisk();
 
         // And confirm the persist did not immediately run.
-        assertFalse(mSpyProfilingService.mPersistQueueFile.exists());
+        assertFalse(mSpyProfilingService.mPersistResultsFile.exists());
 
         // Wait 1 second longer than the configured delay to be sure the persist had time to finish.
         sleep(6 * 1000);
 
         // Finally, confirm that the file now exists.
-        assertTrue(mSpyProfilingService.mPersistQueueFile.exists());
+        assertTrue(mSpyProfilingService.mPersistResultsFile.exists());
     }
 
     /**
@@ -2477,7 +2478,7 @@ public final class ProfilingServiceTests {
         mSpyProfilingService.registerResultsCallback(false, callback);
 
         // Confirm handling queued results was not attempted.
-        verify(mSpyProfilingService, times(0)).handleQueuedResults(anyInt());
+        verify(mSpyProfilingService, times(0)).handlePendingResults(anyInt());
     }
 
     /** Test that adding a general listener does trigger handling queued results. */
@@ -2488,7 +2489,7 @@ public final class ProfilingServiceTests {
         mSpyProfilingService.registerResultsCallback(true, callback);
 
         // Confirm handling queued results was attempted.
-        verify(mSpyProfilingService, times(1)).handleQueuedResults(anyInt());
+        verify(mSpyProfilingService, times(1)).handlePendingResults(anyInt());
     }
 
     /**
@@ -2501,18 +2502,18 @@ public final class ProfilingServiceTests {
         mSpyProfilingService.generalListenerAdded();
 
         // Confirm handling queued results was attempted.
-        verify(mSpyProfilingService, times(1)).handleQueuedResults(anyInt());
+        verify(mSpyProfilingService, times(1)).handlePendingResults(anyInt());
     }
 
     /** Test that a queued result with an invalid state is discarded with no callback. */
     @Test
     public void testQueuedResult_InvalidState() {
         // Clear all existing queued results.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
-        // Add a in progress session to queue with invalid state. PROFILING_STARTED is an invalid
-        // state because mQueuedTracingResults should only contain sessions that have completed with
-        // a result.
+        // Add an in-progress session to queue with invalid state. PROFILING_STARTED is an
+        // invalid state because mPendingProfilingResultStore should only contain sessions that
+        // have completed with a result.
         List<TracingSession> queue = new ArrayList<TracingSession>();
         TracingSession session =
                 new TracingSession(
@@ -2526,18 +2527,18 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         session.setState(TracingState.PROFILING_STARTED);
         queue.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(FAKE_UID, queue);
 
         // Add a callback directly with fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
         mSpyProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mSpyProfilingService.handleQueuedResults(FAKE_UID);
+        mSpyProfilingService.handlePendingResults(FAKE_UID);
 
         // Confirm that the in progress result was deleted without triggering the callback
-        expect.withMessage("mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID)")
-                .that(mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID))
+        expect.withMessage("mSpyProfilingService.mPendingProfilingResultStore.contains(FAKE_UID)")
+                .that(mSpyProfilingService.mPendingProfilingResultStore.contains(FAKE_UID))
                 .isFalse();
         expect.withMessage("callback.mResultSent").that(callback.mResultSent).isFalse();
     }
@@ -2548,7 +2549,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_OverMaxRetries() throws Exception {
         // Clear all existing queued results.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         // Override the retry count
         overrideDeviceConfig(
@@ -2569,18 +2570,18 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.PROFILING_FINISHED);
         session.setRetryCount(3);
         queue.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(FAKE_UID, queue);
 
         // Add a callback directly with fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
         mSpyProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mSpyProfilingService.handleQueuedResults(FAKE_UID);
+        mSpyProfilingService.handlePendingResults(FAKE_UID);
 
         // Confirm that the in progress result was deleted without triggering the callback
-        expect.withMessage("mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID)")
-                .that(mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID))
+        expect.withMessage("mSpyProfilingService.mPendingProfilingResultStore.contains(FAKE_UID)")
+                .that(mSpyProfilingService.mPendingProfilingResultStore.contains(FAKE_UID))
                 .isFalse();
         expect.withMessage("callback.mResultSent").that(callback.mResultSent).isFalse();
     }
@@ -2591,7 +2592,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_ProfilingFinished() {
         // Clear all existing queued results.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         int uid = Binder.getCallingUid();
 
@@ -2609,14 +2610,14 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         session.setState(TracingState.PROFILING_FINISHED);
         queue.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(uid, queue);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(uid, queue);
 
         // Add a callback directly with fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
         mSpyProfilingService.mResultCallbacks.put(uid, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mSpyProfilingService.handleQueuedResults(uid);
+        mSpyProfilingService.handlePendingResults(uid);
 
         // Confirm that the correct path was called. Callback will be for failed post processing
         // because we cannot copy from this context.
@@ -2639,7 +2640,7 @@ public final class ProfilingServiceTests {
         doReturn(false).when(mSpyProfilingService).tempProfileExists(any());
 
         // Clear all existing queued results.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         int uid = Binder.getCallingUid();
 
@@ -2657,14 +2658,14 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         session.setState(TracingState.PROFILING_FINISHED);
         queue.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(uid, queue);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(uid, queue);
 
         // Add a profiling result callback
         ProfilingResultCallback callback = new ProfilingResultCallback();
         mSpyProfilingService.mResultCallbacks.put(uid, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mSpyProfilingService.handleQueuedResults(uid);
+        mSpyProfilingService.handlePendingResults(uid);
 
         // Confirm that it verifies for temp profile existence
         verify(mSpyProfilingService, times(1)).tempProfileExists(any());
@@ -2684,7 +2685,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_TraceUnredacted() {
         // Clear all existing queued results.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         // Add a in progress session to queue with too many retries
         List<TracingSession> queue = new ArrayList<TracingSession>();
@@ -2702,13 +2703,13 @@ public final class ProfilingServiceTests {
         // Set profiling start time to ensure the session is not cleaned up by being deemed too old.
         session.setProfilingStartTimeMs(System.currentTimeMillis());
         queue.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(FAKE_UID, queue);
 
         // Add a callback directly with fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
         mSpyProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
 
-        mSpyProfilingService.handleQueuedResults(FAKE_UID);
+        mSpyProfilingService.handlePendingResults(FAKE_UID);
         verify(mSpyProfilingService, times(1)).handleRedactionRequiredResult(any());
         // Confirm that the correct path was called. Callback will be for failed post processing
         // because we cannot copy from this context.
@@ -2722,7 +2723,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_TraceRedacted() {
         // Clear all existing queued results.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         int uid = Binder.getCallingUid();
 
@@ -2741,14 +2742,14 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.REDACTED);
         session.setProfilingStartTimeMs(System.currentTimeMillis());
         queue.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(uid, queue);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(uid, queue);
 
         // Add a callback directly
         ProfilingResultCallback callback = new ProfilingResultCallback();
         mSpyProfilingService.mResultCallbacks.put(uid, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mSpyProfilingService.handleQueuedResults(uid);
+        mSpyProfilingService.handlePendingResults(uid);
 
         // Confirm that the correct path was called.
         verify(mSpyProfilingService, times(1)).beginMoveFileToAppStorage(any());
@@ -2768,7 +2769,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_StackSampling_RedactionEnabled() {
         // Clear all existing queued results.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         int uid = Binder.getCallingUid();
 
@@ -2787,14 +2788,14 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.REDACTED);
         session.setProfilingStartTimeMs(System.currentTimeMillis());
         queue.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(uid, queue);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(uid, queue);
 
         // Add a callback directly
         ProfilingResultCallback callback = new ProfilingResultCallback();
         mSpyProfilingService.mResultCallbacks.put(uid, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mSpyProfilingService.handleQueuedResults(uid);
+        mSpyProfilingService.handlePendingResults(uid);
 
         // Confirm that the correct path was called.
         verify(mSpyProfilingService, times(1)).beginMoveFileToAppStorage(any());
@@ -2817,7 +2818,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_AlreadyCopied() {
         // Clear all existing queued results.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         // Add a in progress session to queue with too many retries
         List<TracingSession> queue = new ArrayList<TracingSession>();
@@ -2834,20 +2835,20 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.COPIED_FILE);
         session.setError(ProfilingResult.ERROR_NONE);
         queue.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(FAKE_UID, queue);
 
         // Add a callback directly with fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
         mSpyProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mSpyProfilingService.handleQueuedResults(FAKE_UID);
+        mSpyProfilingService.handlePendingResults(FAKE_UID);
 
         // Confirm that the correct path was called and a success callback was received.
         // And does not advance.
         verify(mSpyProfilingService, times(1))
                 .processTracingSessionResultCallback(any(), eq(false));
-        assertFalse(mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID));
+        assertFalse(mSpyProfilingService.mPendingProfilingResultStore.contains(FAKE_UID));
     }
 
     /**
@@ -2857,7 +2858,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_ErrorOccurred() {
         // Clear all existing queued results.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         // Add a in progress session to queue with state error occurred
         List<TracingSession> queue = new ArrayList<TracingSession>();
@@ -2874,14 +2875,14 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.ERROR_OCCURRED);
         session.setError(ProfilingResult.ERROR_UNKNOWN);
         queue.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(FAKE_UID, queue);
 
         // Add a callback directly with fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
         mSpyProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mSpyProfilingService.handleQueuedResults(FAKE_UID);
+        mSpyProfilingService.handlePendingResults(FAKE_UID);
 
         // Confirm that the correct path was called and an error callback was received.
         // And does not advance.
@@ -2900,7 +2901,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_NotifiedRequester() {
         // Clear all existing queued results.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         // Add a in progress session to queue with state notified requester
         List<TracingSession> queue = new ArrayList<TracingSession>();
@@ -2917,19 +2918,19 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.NOTIFIED_REQUESTER);
         session.setError(ProfilingResult.ERROR_NONE);
         queue.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(FAKE_UID, queue);
 
         // Add a callback directly with fake uid
         ProfilingResultCallback callback = new ProfilingResultCallback();
         mSpyProfilingService.mResultCallbacks.put(FAKE_UID, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mSpyProfilingService.handleQueuedResults(FAKE_UID);
+        mSpyProfilingService.handlePendingResults(FAKE_UID);
 
         // Confirm that the correct path was called.
         verify(mSpyProfilingService, times(1)).cleanupTracingSession(any(), anyBoolean());
-        expect.withMessage("mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID)")
-                .that(mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID))
+        expect.withMessage("mSpyProfilingService.mPendingProfilingResultStore.contains(FAKE_UID)")
+                .that(mSpyProfilingService.mPendingProfilingResultStore.contains(FAKE_UID))
                 .isFalse();
         expect.withMessage("callback.mResultSent").that(callback.mResultSent).isFalse();
     }
@@ -2941,7 +2942,7 @@ public final class ProfilingServiceTests {
     @Test
     public void testQueuedResult_Cleanup() {
         // Clear all existing queued results.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         // Add a in progress session to queue that was started more than max duration ago.
         List<TracingSession> queue = new ArrayList<TracingSession>();
@@ -2959,9 +2960,9 @@ public final class ProfilingServiceTests {
         session.setProfilingStartTimeMs(
                 System.currentTimeMillis()
                         - 1000
-                        - ProfilingService.QUEUED_RESULT_MAX_RETAINED_DURATION_MS);
+                        - ProfilingService.PROFILING_RESULT_MAX_RETAINED_DURATION_MS);
         queue.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(FAKE_UID, queue);
 
         int fakeUid2 = FAKE_UID + 1;
 
@@ -2970,20 +2971,20 @@ public final class ProfilingServiceTests {
         mSpyProfilingService.mResultCallbacks.put(fakeUid2, Arrays.asList(callback));
 
         // Trigger handle queued results
-        mSpyProfilingService.handleQueuedResults(fakeUid2);
+        mSpyProfilingService.handlePendingResults(fakeUid2);
 
         // Confirm the old result was cleaned up.
-        assertEquals(0, mSpyProfilingService.mQueuedTracingResults.size());
+        assertEquals(0, mSpyProfilingService.mPendingProfilingResultStore.size());
     }
 
     /**
      * Test that a queued result with state of CLEANED_UP is successfully removed from the queue
-     * when handleQueuedResults is called.
+     * when handlePendingResults is called.
      */
     @Test
     public void testQueuedResult_CleanedUpStateRemoved() {
         // Clear all existing queued results.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         // Add a session in CLEANED_UP state.
         List<TracingSession> queue = new ArrayList<TracingSession>();
@@ -2999,23 +3000,26 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         session.setState(TracingState.CLEANED_UP);
         queue.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queue);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(FAKE_UID, queue);
 
         // Verify it was put in queue.
-        assertEquals(1, mSpyProfilingService.mQueuedTracingResults.size());
+        assertEquals(1, mSpyProfilingService.mPendingProfilingResultStore.size());
 
         // Trigger handle queued results
-        mSpyProfilingService.handleQueuedResults(FAKE_UID);
+        mSpyProfilingService.handlePendingResults(FAKE_UID);
 
         // Confirm that the CLEANED_UP result was removed.
-        assertFalse(mSpyProfilingService.mQueuedTracingResults.contains(FAKE_UID));
+        assertFalse(mSpyProfilingService.mPendingProfilingResultStore.contains(FAKE_UID));
     }
 
-    /** Test that clearQueue works correctly, clearing queue and deleting files. */
+    /**
+     * Test that clearPendingProfilingResultStore works correctly, clearing queue and deleting
+     * files.
+     */
     @Test
     public void testClearQueue() throws Exception {
         // Clear all existing queued results.
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         int uid = Binder.getCallingUid();
 
@@ -3034,19 +3038,23 @@ public final class ProfilingServiceTests {
         session.setState(TracingState.PROFILING_FINISHED);
 
         queue.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(uid, queue);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(uid, queue);
 
         // Verify queue is not empty
-        assertEquals(1, mSpyProfilingService.mQueuedTracingResults.size());
+        assertEquals(1, mSpyProfilingService.mPendingProfilingResultStore.size());
 
-        // Trigger clearQueue
-        mSpyProfilingService.clearQueue();
+        // Persist queue to disk first to ensure file exists.
+        mSpyProfilingService.mPendingProfilingResultStore.persistToDisk();
+        assertTrue(mSpyProfilingService.mPersistResultsFile.exists());
+
+        // Trigger clearPendingProfilingResultStore
+        mSpyProfilingService.clearPendingProfilingResultStore();
 
         // Confirm that the queue is empty
-        assertEquals(0, mSpyProfilingService.mQueuedTracingResults.size());
+        assertEquals(0, mSpyProfilingService.mPendingProfilingResultStore.size());
 
-        // Confirm deletePersistQueueFile was called
-        verify(mSpyProfilingService, times(1)).deletePersistQueueFile();
+        // Confirm file was deleted
+        assertFalse(mSpyProfilingService.mPersistResultsFile.exists());
     }
 
     @SuppressWarnings("GuardedBy") // Suppress warning for mSpyProfilingService lock.
@@ -3144,16 +3152,14 @@ public final class ProfilingServiceTests {
         session3.setFileName(trackedFile3.getName());
         // Put 1 session in one list.
         List<TracingSession> sessionList1 = new ArrayList<TracingSession>(Arrays.asList(session1));
-        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, sessionList1);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(FAKE_UID, sessionList1);
         // Put 2 sessions in the other list.
         List<TracingSession> sessionList2 =
                 new ArrayList<TracingSession>(Arrays.asList(session2, session3));
-        mSpyProfilingService.mQueuedTracingResults.put(fakeUid2, sessionList2);
-        // Add an empty list just for fun.
-        mSpyProfilingService.mQueuedTracingResults.put(
-                fakeUid2 + 1, new ArrayList<TracingSession>());
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(fakeUid2, sessionList2);
+
         // Make sure all lists have been added.
-        assertEquals(3, mSpyProfilingService.mQueuedTracingResults.size());
+        assertEquals(2, mSpyProfilingService.mPendingProfilingResultStore.size());
 
         // Now trigger the cleanup
         mSpyProfilingService.cleanupTemporaryDirectoryLocked(directory.getPath());
@@ -3948,7 +3954,7 @@ public final class ProfilingServiceTests {
     @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testSendAnomalyProfile_setsStartTime() {
         doNothing().when(mSpyProfilingService).enforceSystemCaller();
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
 
         // Set up a TestLooperManager to control the handler thread.
         mLooperManager = setupTestLooper(mSpyProfilingService);
@@ -3970,7 +3976,7 @@ public final class ProfilingServiceTests {
 
         // Verify that the session was added to the queue and has a non-zero start time.
         List<TracingSession> queuedSessions =
-                mSpyProfilingService.mQueuedTracingResults.get(FAKE_UID);
+                mSpyProfilingService.mPendingProfilingResultStore.getCopy(FAKE_UID);
         assertWithMessage("queuedSessions").that(queuedSessions).isNotNull();
         assertWithMessage("queuedSessions").that(queuedSessions).hasSize(1);
         TracingSession session = queuedSessions.get(0);
@@ -4031,7 +4037,7 @@ public final class ProfilingServiceTests {
     public void testBinderSpamAnomaly_correctlyTagged() {
         doNothing().when(mSpyProfilingService).enforceSystemCaller();
 
-        mSpyProfilingService.mQueuedTracingResults.clear();
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
         mLooperManager = setupTestLooper(mSpyProfilingService);
 
         mSpyProfilingService.collectAnomalyProfile(
@@ -4431,7 +4437,7 @@ public final class ProfilingServiceTests {
 
         List<TracingSession> queued = new ArrayList<>();
         queued.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(uid, queued);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(uid, queued);
 
         // Create the file in temp dir so we pass the existence check
         File tempFile = new File(ProfilingService.sTempTracePath + fileName);
@@ -4722,7 +4728,7 @@ public final class ProfilingServiceTests {
         int uid = Binder.getCallingUid();
         List<TracingSession> sessions = new ArrayList<>();
         sessions.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(uid, sessions);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(uid, sessions);
 
         mSpyProfilingService.notifyResultDelivered(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
 
@@ -4751,7 +4757,7 @@ public final class ProfilingServiceTests {
         int uid = Binder.getCallingUid();
         List<TracingSession> sessions = new ArrayList<>();
         sessions.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(uid, sessions);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(uid, sessions);
 
         mSpyProfilingService.notifyResultDelivered(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
 
@@ -4778,7 +4784,7 @@ public final class ProfilingServiceTests {
         int uid = Binder.getCallingUid();
         List<TracingSession> sessions = new ArrayList<>();
         sessions.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(uid, sessions);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(uid, sessions);
 
         mSpyProfilingService.notifyResultDelivered(KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
 
@@ -4850,14 +4856,16 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         List<TracingSession> queued = new ArrayList<>();
         queued.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, queued);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(FAKE_UID, queued);
 
         SparseArray<ProfilingTriggerData> triggers = new SparseArray<>();
         triggers.put(1, new ProfilingTriggerData(FAKE_UID, APP_PACKAGE_NAME, 1, 0));
         mSpyProfilingService.mAppTriggers.put(APP_PACKAGE_NAME, FAKE_UID, triggers);
 
-        assertWithMessage("Before broadcast: mSpyProfilingService.mQueuedTracingResults.size()")
-                .that(mSpyProfilingService.mQueuedTracingResults.size())
+        assertWithMessage(
+                        "Before broadcast:"
+                            + " mSpyProfilingService.mPendingProfilingResultStore.size()")
+                .that(mSpyProfilingService.mPendingProfilingResultStore.size())
                 .isEqualTo(1);
 
         Intent intent = new Intent(Intent.ACTION_PACKAGE_FULLY_REMOVED);
@@ -4865,8 +4873,8 @@ public final class ProfilingServiceTests {
         intent.putExtra(Intent.EXTRA_UID, FAKE_UID);
         receiver.onReceive(mContext, intent);
 
-        expect.withMessage("mSpyProfilingService.mQueuedTracingResults.size()")
-                .that(mSpyProfilingService.mQueuedTracingResults.size())
+        expect.withMessage("mSpyProfilingService.mPendingProfilingResultStore.size()")
+                .that(mSpyProfilingService.mPendingProfilingResultStore.size())
                 .isEqualTo(0);
         expect.withMessage("mSpyProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID)")
                 .that(mSpyProfilingService.mAppTriggers.get(APP_PACKAGE_NAME, FAKE_UID))
@@ -4887,12 +4895,13 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         List<TracingSession> queued = new ArrayList<>();
         queued.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(Binder.getCallingUid(), queued);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(
+                Binder.getCallingUid(), queued);
 
         mSpyProfilingService.receiveFileDescriptor(null, KEY_MOST_SIG_BITS, KEY_LEAST_SIG_BITS);
 
         List<TracingSession> remaining =
-                mSpyProfilingService.mQueuedTracingResults.get(Binder.getCallingUid());
+                mSpyProfilingService.mPendingProfilingResultStore.getCopy(Binder.getCallingUid());
         assertWithMessage("remaining").that(remaining).isNull();
     }
 
@@ -4910,12 +4919,13 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         List<TracingSession> queued = new ArrayList<>();
         queued.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(Binder.getCallingUid(), queued);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(
+                Binder.getCallingUid(), queued);
 
-        mSpyProfilingService.handleQueuedResults(Binder.getCallingUid());
+        mSpyProfilingService.handlePendingResults(Binder.getCallingUid());
 
         List<TracingSession> remaining =
-                mSpyProfilingService.mQueuedTracingResults.get(Binder.getCallingUid());
+                mSpyProfilingService.mPendingProfilingResultStore.getCopy(Binder.getCallingUid());
         assertWithMessage("remaining").that(remaining).isNull();
     }
 
@@ -5126,7 +5136,7 @@ public final class ProfilingServiceTests {
                         TRIGGER_TYPE_NONE);
         List<TracingSession> sessions = new ArrayList<>();
         sessions.add(session);
-        mSpyProfilingService.mQueuedTracingResults.put(FAKE_UID, sessions);
+        mSpyProfilingService.mPendingProfilingResultStore.addSessions(FAKE_UID, sessions);
 
         // Populate fake trigger data
         ProfilingTriggerData mockTrigger = mock(ProfilingTriggerData.class);
@@ -5137,7 +5147,7 @@ public final class ProfilingServiceTests {
         triggerArray.put(ProfilingTrigger.TRIGGER_TYPE_ANR, mockTrigger);
         mSpyProfilingService.mAppTriggers.put(APP_PACKAGE_NAME, FAKE_UID, triggerArray);
 
-        File queueFile = mSpyProfilingService.mPersistQueueFile;
+        File queueFile = mSpyProfilingService.mPersistResultsFile;
         File triggersFile = mSpyProfilingService.mPersistAppTriggersFile;
 
         queueFile.delete();
@@ -5180,5 +5190,66 @@ public final class ProfilingServiceTests {
         // Cleanup
         queueFile.delete();
         triggersFile.delete();
+    }
+
+    @Test
+    public void testQueuePersist_RateLimiting() {
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        mSpyProfilingService.mPendingProfilingResultStore.addSession(FAKE_UID, session);
+
+        mSpyProfilingService.maybePersistToDisk();
+        assertTrue(mSpyProfilingService.mPersistResultsFile.exists());
+        assertTrue(mSpyProfilingService.mPersistResultsFile.delete());
+
+        mSpyProfilingService.maybePersistToDisk();
+        assertFalse(mSpyProfilingService.mPersistResultsFile.exists());
+    }
+
+    @Test
+    public void testQueuePersist_Scheduled() throws Exception {
+        // Override persist frequency to 1 second.
+        updateDeviceConfigAndWaitForChange(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.PERSIST_TO_DISK_FREQUENCY_MS,
+                1000);
+
+        mSpyProfilingService.mPendingProfilingResultStore.clear();
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        mSpyProfilingService.mPendingProfilingResultStore.addSession(FAKE_UID, session);
+
+        mSpyProfilingService.maybePersistToDisk();
+        assertTrue(mSpyProfilingService.mPersistResultsFile.exists());
+        assertTrue(mSpyProfilingService.mPersistResultsFile.delete());
+
+        mSpyProfilingService.maybePersistToDisk();
+        assertFalse(mSpyProfilingService.mPersistResultsFile.exists());
+
+        // Wait for the scheduled persist to run
+        try {
+            Thread.sleep(1500);
+        } catch (InterruptedException e) {
+            // Ignore.
+        }
+
+        assertTrue(mSpyProfilingService.mPersistResultsFile.exists());
     }
 }
