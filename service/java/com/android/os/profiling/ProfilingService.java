@@ -49,10 +49,8 @@ import android.os.ProfilingManager;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
 import android.os.ProfilingTriggerValueParcel;
-import android.os.ProfilingTriggersWrapper;
 import android.os.RemoteException;
 import android.os.Trace;
-import android.profiling.utils.FilePersistenceHelper;
 import android.profiling.utils.PerfettoMetadata;
 import android.profiling.utils.RateLimiterBase;
 import android.provider.DeviceConfig;
@@ -94,7 +92,6 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Consumer;
 import java.util.function.Function;
 
 public class ProfilingService extends IProfilingService.Stub {
@@ -298,13 +295,12 @@ public class ProfilingService extends IProfilingService.Stub {
     private long mLastStartedSystemTriggeredTraceMs = 0;
 
     /**
-     * Map of uid + package name to a sparse array of trigger objects.
+     * Store and persistence manager for registered application profiling triggers.
      *
-     * <p>Adding items to this data structure must only be done using {@link
-     * #addTrigger(ProfilingTriggerData, boolean)} which validates the added triggers.
+     * <p>Maintains registered {@link ProfilingTriggerData} indexed by package name, calling UID,
+     * and trigger type, and handles serialization to disk.
      */
-    @VisibleForTesting
-    public ProcessMap<SparseArray<ProfilingTriggerData>> mAppTriggers = new ProcessMap<>();
+    public ProfilingAppTriggers mAppTriggers;
 
     @VisibleForTesting public boolean mAppTriggersLoaded = false;
 
@@ -768,12 +764,15 @@ public class ProfilingService extends IProfilingService.Stub {
         // Load the result store and triggers right away.
         try {
             setupPersistPendingProfilingResultStoreFiles();
+            setupPersistAppTriggerFiles();
         } catch (SecurityException e) {
             Log.e(TAG, "Failed setting up pending profiling result store persist files", e);
         }
         mPendingProfilingResultStore = new PendingProfilingResultStore(mPersistResultsFile);
         mPendingProfilingResultStore.loadFromDisk();
-        loadAppTriggersFromPersistedData();
+        mAppTriggers = new ProfilingAppTriggers(mPersistAppTriggersFile);
+        mAppTriggers.loadFromDisk();
+        mAppTriggersLoaded = true;
 
         registerIntentReceivers();
     }
@@ -798,57 +797,7 @@ public class ProfilingService extends IProfilingService.Stub {
                         args);
     }
 
-    /**
-     * Load persisted app triggers from disk.
-     *
-     * <p>If any issue is encountered during loading, mark as completed and delete the file.
-     * Persisted app triggers will be lost.
-     */
-    @VisibleForTesting
-    public void loadAppTriggersFromPersistedData() {
-        // Setup persist files
-        try {
-            if (mPersistAppTriggersFile == null) {
-                if (!setupPersistAppTriggerFiles()) {
-                    if (debugLogsEnabled()) {
-                        Log.d(TAG, "Failed to setup app trigger persistence directory/files.");
-                    }
-                    return;
-                }
-            }
-        } catch (SecurityException e) {
-            Log.w(TAG, "Failed to setup app trigger persistence directory/files.", e);
-            return;
-        }
 
-        // Read the file and parse proto.
-        ProfilingTriggersWrapper wrapper =
-                FilePersistenceHelper.readProto(
-                        mPersistAppTriggersFile, ProfilingTriggersWrapper.parser());
-        boolean success = wrapper != null;
-        if (success) {
-            // Populate in memory app triggers store
-            for (int i = 0; i < wrapper.getTriggersCount(); i++) {
-                ProfilingTriggersWrapper.ProfilingTrigger triggerProto = wrapper.getTriggers(i);
-                try {
-                    addTrigger(new ProfilingTriggerData(triggerProto), false);
-                } catch (IllegalArgumentException e) {
-                    // If this exception is thrown, then a trigger was added with an unsupported
-                    // type.
-                    // Ignore and continue.
-                    if (debugLogsEnabled()) {
-                        Log.w(TAG, "Trigger loaded from storage with invalid type", e);
-                    }
-                }
-            }
-        }
-        if ((!success || wrapper.getTriggersCount() == 0)
-                && mPersistAppTriggersFile != null
-                && mPersistAppTriggersFile.exists()) {
-            deletePersistAppTriggersFile();
-        }
-        mAppTriggersLoaded = true;
-    }
 
     /** Register intent receivers for package changes and system shutdown. */
     private void registerIntentReceivers() {
@@ -895,7 +844,7 @@ public class ProfilingService extends IProfilingService.Stub {
         boolean removedTriggers = false;
 
         if (packageName != null) {
-            mAppTriggers.getMap().remove(packageName);
+            mAppTriggers.removePackage(packageName);
             removedTriggers = true;
         }
 
@@ -910,22 +859,7 @@ public class ProfilingService extends IProfilingService.Stub {
             }
 
             if (!removedTriggers) {
-                // This should not happen: we should always have a package name from
-                // the intent, but just in case.
-                ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>>
-                        packageTriggersMap = mAppTriggers.getMap();
-
-                // Iterate backwards so we can remove as we go.
-                for (int i = packageTriggersMap.size() - 1; i >= 0; i--) {
-                    SparseArray<SparseArray<ProfilingTriggerData>> uidTriggersMap =
-                            packageTriggersMap.valueAt(i);
-                    if (uidTriggersMap != null) {
-                        uidTriggersMap.remove(uid);
-                        if (uidTriggersMap.size() == 0) {
-                            packageTriggersMap.removeAt(i);
-                        }
-                    }
-                }
+                mAppTriggers.removeUid(uid);
             }
 
             persistPendingProfilingResultStoreToDisk();
@@ -968,23 +902,6 @@ public class ProfilingService extends IProfilingService.Stub {
         File systemDir = new File(dataDir, PERSIST_SYSTEM_DIR);
         mPersistStoreDir = new File(systemDir, PERSIST_STORE_DIR);
         return createDir(mPersistStoreDir);
-    }
-
-
-    /** Delete the persist app triggers file. */
-    @VisibleForTesting
-    public void deletePersistAppTriggersFile() {
-        try {
-            mPersistAppTriggersFile.delete();
-            if (debugLogsEnabled()) {
-                Log.d(TAG, "Deleted app triggers persist file.");
-            }
-        } catch (SecurityException e) {
-            // Can't delete file.
-            if (debugLogsEnabled()) {
-                Log.d(TAG, "Failed to delete app triggers persist file", e);
-            }
-        }
     }
 
     private static boolean createDir(File dir) throws SecurityException {
@@ -1805,25 +1722,12 @@ public class ProfilingService extends IProfilingService.Stub {
     public void removeProfilingTriggers(int[] triggerTypesToRemove, String packageName) {
         enforceCallerMatchesPackageName(packageName);
 
-        SparseArray<ProfilingTriggerData> triggers =
-                mAppTriggers.get(packageName, Binder.getCallingUid());
-
-        if (triggers == null) {
-            return;
-        }
-
+        int uid = Binder.getCallingUid();
         boolean removed = false;
         for (int i = 0; i < triggerTypesToRemove.length; i++) {
-            int index = triggers.indexOfKey(triggerTypesToRemove[i]);
-            if (index >= 0) {
-                triggers.removeAt(index);
+            if (mAppTriggers.removeTrigger(packageName, uid, triggerTypesToRemove[i])) {
                 removed = true;
             }
-        }
-
-        if (triggers.size() == 0) {
-            // Nothing left, remove.
-            mAppTriggers.remove(packageName, Binder.getCallingUid());
         }
 
         if (removed) {
@@ -3054,40 +2958,18 @@ public class ProfilingService extends IProfilingService.Stub {
     @VisibleForTesting
     public ProfilingTriggerData getTriggerDataObject(
             int uid, @NonNull String packageName, int triggerType) {
-        SparseArray<ProfilingTriggerData> perProcessTriggers = mAppTriggers.get(packageName, uid);
-        if (perProcessTriggers == null) {
-            // This uid/package hasn't registered any triggers.
+        ProfilingTriggerData trigger = mAppTriggers.getTrigger(packageName, uid, triggerType);
+        if (trigger == null) {
             if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
                         String.format(
-                                "Profiling triggered for uid %d with no registered " + "triggers",
-                                uid));
+                                "Profiling triggered for uid %d and trigger %d, but app has not"
+                                        + " registered for this trigger type or all triggers.",
+                                uid, triggerType));
             }
             return null;
         }
-
-        ProfilingTriggerData trigger = perProcessTriggers.get(triggerType);
-
-        if (trigger == null) {
-            // This uid hasn't registered a trigger for this type. Check if they've registered for
-            // all triggers.
-            trigger = perProcessTriggers.get(ProfilingTriggerData.TRIGGER_ALL);
-
-            if (trigger == null) {
-                // This uid hasn't registered a trigger for this type or for all types.
-                if (debugLogsEnabled()) {
-                    Log.d(
-                            TAG,
-                            String.format(
-                                    "Profiling triggered for uid %d and trigger %d, but app has not"
-                                            + " registered for this trigger type or all triggers.",
-                                    uid, triggerType));
-                }
-                return null;
-            }
-        }
-
         return trigger;
     }
 
@@ -3226,7 +3108,8 @@ public class ProfilingService extends IProfilingService.Stub {
         }
 
         // Now that it's approved by both rate limiters, update the last run value.
-        trigger.setLastTriggeredTimeMs(System.currentTimeMillis());
+        mAppTriggers.updateLastTriggeredTime(
+                packageName, uid, triggerType, System.currentTimeMillis());
 
         return true;
     }
@@ -3250,24 +3133,13 @@ public class ProfilingService extends IProfilingService.Stub {
     @VisibleForTesting
     public void addTrigger(ProfilingTriggerData trigger, boolean maybePersist) {
 
-
         if (!ProfilingTrigger.isValidRequestTriggerType(trigger.getTriggerType())
                 && trigger.getTriggerType() != ProfilingTriggerData.TRIGGER_ALL) {
             Log.w(TAG, "Attempted to add invalid profiling trigger.");
             throw new IllegalArgumentException("Trigger type is not supported");
         }
 
-        SparseArray<ProfilingTriggerData> perProcessTriggers =
-                mAppTriggers.get(trigger.getPackageName(), trigger.getUid());
-
-        if (perProcessTriggers == null) {
-            perProcessTriggers = new SparseArray<ProfilingTriggerData>();
-            mAppTriggers.put(trigger.getPackageName(), trigger.getUid(), perProcessTriggers);
-        }
-
-        // Only 1 trigger is allowed per uid + trigger type so this will override any previous
-        // triggers of this type registered for this uid.
-        perProcessTriggers.put(trigger.getTriggerType(), trigger);
+        mAppTriggers.addTrigger(trigger);
 
         LoggingHelper.logProfilingTriggerRegister(trigger.getUid(), trigger.getTriggerType(), null);
 
@@ -3465,74 +3337,20 @@ public class ProfilingService extends IProfilingService.Stub {
      */
     private BackgroundTraceEligibility getBackgroundTraceEligibility(boolean collectPackageNames) {
         Set<String> packageNames = new ArraySet<>();
-
-        // Iterate over all packages that have registered triggers.
-        ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>> packageTriggersMap =
-                mAppTriggers.getMap();
-        boolean anyAppHasQuota = mDebugPackageName != null;
-
-        for (int i = 0; i < packageTriggersMap.size(); i++) {
-            String packageName = packageTriggersMap.keyAt(i);
-            SparseArray<SparseArray<ProfilingTriggerData>> uidTriggersMap =
-                    packageTriggersMap.valueAt(i);
-            boolean added = false;
-
-            // Iterate over all UIDs that have registered triggers for this package.
-            for (int j = 0; j < uidTriggersMap.size(); j++) {
-                int uid = uidTriggersMap.keyAt(j);
-                SparseArray<ProfilingTriggerData> triggersByType = uidTriggersMap.valueAt(j);
-
-                // Iterate over all triggers registered for this UID.
-                for (int k = 0; k < triggersByType.size(); k++) {
-                    ProfilingTriggerData triggerData = triggersByType.valueAt(k);
-                    if (ProfilingTrigger.usesBackgroundSystemTrace(triggerData.getTriggerType())) {
-                        if (collectPackageNames) {
-                            // Add the package name if we're collecting that.
-                            packageNames.add(packageName);
-                        }
-
-                        // Regardless of whether or not we collected the package name, we know that
-                        // this package + uid combination has at least one trigger that requires a
-                        // background system trace, so mark added and exit this loop of triggers.
-                        added = true;
-                        break;
-                    }
-                }
-
-                if (added) {
-                    if (anyAppHasQuota) {
-                        // If we already found an app with quota then we don't need to continue this
-                        // (middle) loop of uids so break.
-                        break;
-                    } else {
-                        // If we haven't found an app with quota yet, then check this uid's quota.
-                        // If this uid has quota then break out of the middle loop, if not continue
-                        // looking for uids associated with this package that may have quota.
-                        int systemRateLimiterResult =
+        boolean anyAppHasQuota =
+                mAppTriggers.getBackgroundTraceEligibility(
+                        mDebugPackageName,
+                        collectPackageNames,
+                        packageNames,
+                        (uid) ->
                                 getRateLimiter()
-                                        .hasQuota(
-                                                uid,
-                                                ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
-                                                true,
-                                                null);
-                        if (systemRateLimiterResult == RateLimiterBase.RATE_LIMIT_RESULT_ALLOWED) {
-                            anyAppHasQuota = true;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (!collectPackageNames && anyAppHasQuota) {
-                // If we're not collecting package names then we can exit the outer loop at the
-                // first occurrence of a uid with quota.
-                break;
-            }
-        }
-
-        if (collectPackageNames && mDebugPackageName != null) {
-            packageNames.add(mDebugPackageName);
-        }
+                                                .hasQuota(
+                                                        uid,
+                                                        ProfilingManager
+                                                                .PROFILING_TYPE_SYSTEM_TRACE,
+                                                        true,
+                                                        null)
+                                        == RateLimiterBase.RATE_LIMIT_RESULT_ALLOWED);
 
         return new BackgroundTraceEligibility(anyAppHasQuota, packageNames.toArray(new String[0]));
     }
@@ -4537,70 +4355,16 @@ public class ProfilingService extends IProfilingService.Stub {
 
     /** Persist the current app triggers to disk. */
     @VisibleForTesting
-    public void persistAppTriggersToDisk() {
-        // Check if file exists
-        try {
-            if (mPersistAppTriggersFile == null) {
-                // Try again to create the necessary files.
-                if (!setupPersistAppTriggerFiles()) {
-                    // No file, nowhere to save.
-                    if (debugLogsEnabled()) {
-                        Log.d(
-                                TAG,
-                                "Failed setting up app triggers persist files so nowhere to save"
-                                        + " to.");
-                    }
-                    return;
-                }
-            }
-        } catch (Exception e) {
-            if (debugLogsEnabled()) {
-                Log.e(TAG, "Exception accessing persisted app triggers store.", e);
-            }
-            return;
-        }
-
-        // Generate proto for result store.
-        ProfilingTriggersWrapper.Builder builder = ProfilingTriggersWrapper.newBuilder();
-
-        forEachTrigger(mAppTriggers.getMap(), (trigger) -> builder.addTriggers(trigger.toProto()));
-
-        // Write to disk
-        boolean success =
-                FilePersistenceHelper.writeProto(mPersistAppTriggersFile, builder.build());
-        if (success) {
+    public boolean persistAppTriggersToDisk() {
+        boolean persisted = mAppTriggers.persistToDisk();
+        if (persisted) {
             synchronized (mLock) {
                 mLastPersistedTimestampMs = System.currentTimeMillis();
             }
         }
+        return persisted;
     }
 
-    /** Receive a callback with each of the tracked profiling triggers. */
-    private void forEachTrigger(
-            ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>> triggersOuterMap,
-            Consumer<ProfilingTriggerData> callback) {
-
-        for (int i = 0; i < triggersOuterMap.size(); i++) {
-            SparseArray<SparseArray<ProfilingTriggerData>> triggerUidList =
-                    triggersOuterMap.valueAt(i);
-
-            for (int j = 0; j < triggerUidList.size(); j++) {
-                int uidKey = triggerUidList.keyAt(j);
-                SparseArray<ProfilingTriggerData> triggersList = triggerUidList.get(uidKey);
-
-                if (triggersList != null) {
-                    for (int k = 0; k < triggersList.size(); k++) {
-                        int triggerTypeKey = triggersList.keyAt(k);
-                        ProfilingTriggerData trigger = triggersList.get(triggerTypeKey);
-
-                        if (trigger != null) {
-                            callback.accept(trigger);
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     /** Handle updates to debug package config value. */
     @GuardedBy("mLock")
@@ -4946,38 +4710,7 @@ public class ProfilingService extends IProfilingService.Stub {
         // 3. REGISTERED APP TRIGGERS
         pw.println("REGISTERED APP TRIGGERS:");
         synchronized (mLock) {
-            pw.println("  Registered Apps Count: " + mAppTriggers.size());
-            if (mAppTriggers.size() == 0) {
-                pw.println("    None");
-            } else {
-                ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>> map =
-                        mAppTriggers.getMap();
-                for (int i = 0; i < map.size(); i++) {
-                    String packageName = map.keyAt(i);
-                    SparseArray<SparseArray<ProfilingTriggerData>> uids = map.valueAt(i);
-                    for (int j = 0; j < uids.size(); j++) {
-                        int uid = uids.keyAt(j);
-                        SparseArray<ProfilingTriggerData> triggers = uids.valueAt(j);
-                        pw.println("  Package: " + packageName + " (UID " + uid + ")");
-                        pw.println("    Triggers:");
-                        if (triggers == null || triggers.size() == 0) {
-                            pw.println("      None");
-                        } else {
-                            for (int k = 0; k < triggers.size(); k++) {
-                                int triggerId = triggers.keyAt(k);
-                                ProfilingTriggerData trigger = triggers.valueAt(k);
-                                pw.println(
-                                        "      * Trigger ID: "
-                                                + triggerId
-                                                + " (Type: "
-                                                + ProfilingTrigger.getTriggerTypeString(
-                                                        trigger.getTriggerType())
-                                                + ")");
-                            }
-                        }
-                    }
-                }
-            }
+            mAppTriggers.dump(pw);
         }
         pw.println();
         pw.println(

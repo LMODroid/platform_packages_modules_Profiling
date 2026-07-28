@@ -82,6 +82,46 @@ public class ProcessMapTests {
     }
 
     @Test
+    public void testRemoveProcessName() {
+        mProcessMap.put("proc1", 1001, "val1");
+        mProcessMap.put("proc1", 1002, "val2");
+        mProcessMap.put("proc2", 1001, "val3");
+
+        assertThat(mProcessMap.remove("nonexistent")).isFalse();
+        assertThat(mProcessMap.remove("proc1")).isTrue();
+        assertThat(mProcessMap.get("proc1", 1001)).isNull();
+        assertThat(mProcessMap.get("proc1", 1002)).isNull();
+        assertThat(mProcessMap.size()).isEqualTo(1);
+    }
+
+    @Test
+    public void testRemoveUid() {
+        mProcessMap.put("proc1", 1001, "val1");
+        mProcessMap.put("proc1", 1002, "val2");
+        mProcessMap.put("proc2", 1001, "val3");
+
+        assertThat(mProcessMap.removeUid(9999)).isFalse();
+        assertThat(mProcessMap.removeUid(1001)).isTrue();
+
+        assertThat(mProcessMap.get("proc1", 1001)).isNull();
+        assertThat(mProcessMap.get("proc2", 1001)).isNull();
+        assertThat(mProcessMap.get("proc1", 1002)).isEqualTo("val2");
+        assertThat(mProcessMap.size()).isEqualTo(1);
+    }
+
+    @Test
+    public void testClearAndIsEmpty() {
+        assertThat(mProcessMap.isEmpty()).isTrue();
+
+        mProcessMap.put("proc1", 1001, "val1");
+        assertThat(mProcessMap.isEmpty()).isFalse();
+
+        mProcessMap.clear();
+        assertThat(mProcessMap.isEmpty()).isTrue();
+        assertThat(mProcessMap.size()).isEqualTo(0);
+    }
+
+    @Test
     public void testSize() {
         assertThat(mProcessMap.size()).isEqualTo(0);
 
