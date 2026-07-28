@@ -20,6 +20,8 @@ import android.os.QueuedResultsWrapper;
 import android.profiling.utils.FilePersistenceHelper;
 import android.util.SparseArray;
 
+import com.android.internal.annotations.VisibleForTesting;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -55,6 +57,7 @@ public class PendingProfilingResultStore {
     private static final String TAG = PendingProfilingResultStore.class.getSimpleName();
 
     private final SparseArray<List<TracingSession>> mQueue = new SparseArray<>();
+    private boolean mNeedsPersistToDisk = false;
     private final File mPersistFile;
     private final Object mLock = new Object();
 
@@ -68,7 +71,8 @@ public class PendingProfilingResultStore {
     }
 
     /**
-     * Adds a single profiling session result to the store for the specified UID.
+     * Adds a single profiling session result to the store for the specified UID and marks the store
+     * dirty.
      *
      * @param uid The client UID.
      * @param session The session result to add.
@@ -76,11 +80,13 @@ public class PendingProfilingResultStore {
     public void addSession(int uid, TracingSession session) {
         synchronized (mLock) {
             getOrCreateSessions(uid).add(session);
+            mNeedsPersistToDisk = true;
         }
     }
 
     /**
-     * Adds a list of profiling session results to the store for the specified UID.
+     * Adds a list of profiling session results to the store for the specified UID and marks the
+     * store dirty.
      *
      * @param uid The client UID.
      * @param sessions The list of session results to add.
@@ -91,6 +97,7 @@ public class PendingProfilingResultStore {
                 return;
             }
             getOrCreateSessions(uid).addAll(sessions);
+            mNeedsPersistToDisk = true;
         }
     }
 
@@ -107,6 +114,7 @@ public class PendingProfilingResultStore {
             if (sessions != null) {
                 boolean removed = sessions.remove(session);
                 if (removed) {
+                    mNeedsPersistToDisk = true;
                     if (sessions.isEmpty()) {
                         mQueue.remove(uid);
                     }
@@ -126,7 +134,10 @@ public class PendingProfilingResultStore {
     List<TracingSession> remove(int uid) {
         synchronized (mLock) {
             List<TracingSession> sessions = mQueue.get(uid);
-            mQueue.remove(uid);
+            if (sessions != null) {
+                mQueue.remove(uid);
+                mNeedsPersistToDisk = true;
+            }
             return sessions;
         }
     }
@@ -139,13 +150,16 @@ public class PendingProfilingResultStore {
     public List<TracingSession> clear() {
         synchronized (mLock) {
             List<TracingSession> allSessions = new ArrayList<>();
-            for (int i = 0; i < mQueue.size(); i++) {
-                List<TracingSession> sessions = mQueue.valueAt(i);
-                if (sessions != null) {
-                    allSessions.addAll(sessions);
+            if (mQueue.size() > 0) {
+                for (int i = 0; i < mQueue.size(); i++) {
+                    List<TracingSession> sessions = mQueue.valueAt(i);
+                    if (sessions != null) {
+                        allSessions.addAll(sessions);
+                    }
                 }
+                mQueue.clear();
+                mNeedsPersistToDisk = true;
             }
-            mQueue.clear();
             return allSessions;
         }
     }
@@ -272,10 +286,12 @@ public class PendingProfilingResultStore {
                                 < System.currentTimeMillis()) {
                             sessionsToCleanup.add(session);
                             sessions.remove(j);
+                            mNeedsPersistToDisk = true;
                         }
                     }
                     if (sessions.isEmpty()) {
                         mQueue.removeAt(i);
+                        mNeedsPersistToDisk = true;
                     }
                 }
             }
@@ -284,18 +300,24 @@ public class PendingProfilingResultStore {
     }
 
     /**
-     * Serializes and writes the current state of the pending profiling result store to disk.
+     * Serializes and writes the current state of the pending profiling result store to disk if
+     * there are unpersisted changes.
      *
-     * @return {@code true} if persistence succeeded or store is empty, {@code false} if write
-     *     failed or persist file is null.
+     * @return {@code true} if the data was written or deleted, {@code false} if no unpersisted
+     *     changes or write failed.
      */
     public boolean persistToDisk() {
         if (mPersistFile == null) {
             return false;
         }
         synchronized (mLock) {
+            if (!mNeedsPersistToDisk) {
+                return false;
+            }
+
             if (mQueue.size() == 0) {
                 FilePersistenceHelper.delete(mPersistFile);
+                mNeedsPersistToDisk = false;
                 return true;
             }
 
@@ -308,7 +330,13 @@ public class PendingProfilingResultStore {
                     }
                 }
             }
-            return FilePersistenceHelper.writeProto(mPersistFile, builder.build());
+            boolean success = FilePersistenceHelper.writeProto(mPersistFile, builder.build());
+
+            if (success) {
+                mNeedsPersistToDisk = false;
+                return true;
+            }
+            return false;
         }
     }
 
@@ -328,6 +356,7 @@ public class PendingProfilingResultStore {
                     TracingSession session = new TracingSession(sessionProto);
                     getOrCreateSessions(session.getUid()).add(session);
                 }
+                mNeedsPersistToDisk = false;
             }
             if ((!success || mQueue.size() == 0) && mPersistFile != null && mPersistFile.exists()) {
                 FilePersistenceHelper.delete(mPersistFile);
@@ -342,5 +371,30 @@ public class PendingProfilingResultStore {
             mQueue.put(uid, sessions);
         }
         return sessions;
+    }
+
+    /**
+     * Sets whether there are in-memory changes that need to be persisted to disk.
+     *
+     * @param needsPersistToDisk {@code true} if there are unpersisted changes, {@code false}
+     *     otherwise.
+     */
+    @VisibleForTesting
+    public void setNeedsPersistToDisk(boolean needsPersistToDisk) {
+        synchronized (mLock) {
+            mNeedsPersistToDisk = needsPersistToDisk;
+        }
+    }
+
+    /**
+     * Returns whether there are in-memory changes that need to be persisted to disk.
+     *
+     * @return {@code true} if there are unpersisted changes, {@code false} otherwise.
+     */
+    @VisibleForTesting
+    public boolean needsPersistToDisk() {
+        synchronized (mLock) {
+            return mNeedsPersistToDisk;
+        }
     }
 }

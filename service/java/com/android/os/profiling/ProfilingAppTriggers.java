@@ -58,6 +58,7 @@ import java.util.function.IntPredicate;
 public class ProfilingAppTriggers {
     private static final String TAG = ProfilingAppTriggers.class.getSimpleName();
     private final ProcessMap<SparseArray<ProfilingTriggerData>> mMap = new ProcessMap<>();
+    private boolean mNeedsPersistToDisk = false;
     private final File mPersistFile;
     private final Object mLock = new Object();
 
@@ -78,6 +79,7 @@ public class ProfilingAppTriggers {
     public void addTrigger(ProfilingTriggerData trigger) {
         synchronized (mLock) {
             addTriggerInternal(trigger);
+            mNeedsPersistToDisk = true;
         }
     }
 
@@ -96,6 +98,7 @@ public class ProfilingAppTriggers {
                 int index = perProcessTriggers.indexOfKey(triggerType);
                 if (index >= 0) {
                     perProcessTriggers.removeAt(index);
+                    mNeedsPersistToDisk = true;
                     if (perProcessTriggers.size() == 0) {
                         mMap.remove(packageName, uid);
                     }
@@ -114,7 +117,11 @@ public class ProfilingAppTriggers {
      */
     boolean removePackage(String packageName) {
         synchronized (mLock) {
-            return mMap.remove(packageName);
+            if (mMap.remove(packageName)) {
+                mNeedsPersistToDisk = true;
+                return true;
+            }
+            return false;
         }
     }
 
@@ -127,7 +134,11 @@ public class ProfilingAppTriggers {
      */
     public boolean remove(String packageName, int uid) {
         synchronized (mLock) {
-            return mMap.remove(packageName, uid);
+            if (mMap.remove(packageName, uid)) {
+                mNeedsPersistToDisk = true;
+                return true;
+            }
+            return false;
         }
     }
 
@@ -139,14 +150,21 @@ public class ProfilingAppTriggers {
      */
     public boolean removeUid(int uid) {
         synchronized (mLock) {
-            return mMap.removeUid(uid);
+            if (mMap.removeUid(uid)) {
+                mNeedsPersistToDisk = true;
+                return true;
+            }
+            return false;
         }
     }
 
     /** Clears all triggers from the store. */
     public void clear() {
         synchronized (mLock) {
-            mMap.clear();
+            if (mMap.size() > 0) {
+                mMap.clear();
+                mNeedsPersistToDisk = true;
+            }
         }
     }
 
@@ -250,6 +268,7 @@ public class ProfilingAppTriggers {
                 }
                 if (trigger != null) {
                     trigger.setLastTriggeredTimeMs(timeMs);
+                    mNeedsPersistToDisk = true;
                 }
             }
         }
@@ -364,14 +383,19 @@ public class ProfilingAppTriggers {
     }
 
     /**
-     * Persists the triggers to disk.
+     * Persists the triggers to disk if there are unpersisted changes.
      *
-     * @return {@code true} if persistence succeeded, {@code false} otherwise.
+     * @return {@code true} if the data was written or deleted, {@code false} otherwise.
      */
     public boolean persistToDisk() {
         synchronized (mLock) {
+            if (!mNeedsPersistToDisk) {
+                return false;
+            }
+
             if (mMap.size() == 0) {
                 FilePersistenceHelper.delete(mPersistFile);
+                mNeedsPersistToDisk = false;
                 return true;
             }
 
@@ -391,7 +415,13 @@ public class ProfilingAppTriggers {
                     }
                 }
             }
-            return FilePersistenceHelper.writeProto(mPersistFile, builder.build());
+            boolean success = FilePersistenceHelper.writeProto(mPersistFile, builder.build());
+
+            if (success) {
+                mNeedsPersistToDisk = false;
+                return true;
+            }
+            return false;
         }
     }
 
@@ -420,6 +450,7 @@ public class ProfilingAppTriggers {
                                 e);
                     }
                 }
+                mNeedsPersistToDisk = false;
             }
             if ((!success || mMap.size() == 0) && mPersistFile != null && mPersistFile.exists()) {
                 FilePersistenceHelper.delete(mPersistFile);
@@ -435,5 +466,30 @@ public class ProfilingAppTriggers {
             mMap.put(trigger.getPackageName(), trigger.getUid(), perProcessTriggers);
         }
         perProcessTriggers.put(trigger.getTriggerType(), trigger);
+    }
+
+    /**
+     * Sets whether there are in-memory changes that need to be persisted to disk.
+     *
+     * @param needsPersistToDisk {@code true} if there are unpersisted changes, {@code false}
+     *     otherwise.
+     */
+    @VisibleForTesting
+    public void setNeedsPersistToDisk(boolean needsPersistToDisk) {
+        synchronized (mLock) {
+            mNeedsPersistToDisk = needsPersistToDisk;
+        }
+    }
+
+    /**
+     * Returns whether there are in-memory changes that need to be persisted to disk.
+     *
+     * @return {@code true} if there are unpersisted changes, {@code false} otherwise.
+     */
+    @VisibleForTesting
+    public boolean needsPersistToDisk() {
+        synchronized (mLock) {
+            return mNeedsPersistToDisk;
+        }
     }
 }

@@ -4365,7 +4365,6 @@ public class ProfilingService extends IProfilingService.Stub {
         return persisted;
     }
 
-
     /** Handle updates to debug package config value. */
     @GuardedBy("mLock")
     @VisibleForTesting

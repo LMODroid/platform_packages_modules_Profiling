@@ -1087,6 +1087,9 @@ public final class ProfilingServiceTests {
         assertEquals(2, dayEntriesOriginal.length);
         assertEquals(3, weekEntriesOriginal.length);
 
+        // Manually set dirty to true because we modified past runs directly.
+        mRateLimiter.mNeedsPersistToDisk = true;
+
         // Now persist the records to disk
         mRateLimiter.persistToDisk();
 
@@ -2277,6 +2280,8 @@ public final class ProfilingServiceTests {
         // Delete the file so that we can later use its existence to confirm whether the next
         // persist occurred.
         assertTrue(mSpyProfilingService.mPersistResultsFile.delete());
+
+        mSpyProfilingService.mPendingProfilingResultStore.setNeedsPersistToDisk(true);
 
         // Trigger another persist.
         mSpyProfilingService.maybePersistToDisk();
@@ -5164,6 +5169,7 @@ public final class ProfilingServiceTests {
         assertTrue(mSpyProfilingService.mPersistResultsFile.exists());
         assertTrue(mSpyProfilingService.mPersistResultsFile.delete());
 
+        mSpyProfilingService.mPendingProfilingResultStore.setNeedsPersistToDisk(true);
         mSpyProfilingService.maybePersistToDisk();
         assertFalse(mSpyProfilingService.mPersistResultsFile.exists());
     }
@@ -5193,6 +5199,7 @@ public final class ProfilingServiceTests {
         assertTrue(mSpyProfilingService.mPersistResultsFile.exists());
         assertTrue(mSpyProfilingService.mPersistResultsFile.delete());
 
+        mSpyProfilingService.mPendingProfilingResultStore.setNeedsPersistToDisk(true);
         mSpyProfilingService.maybePersistToDisk();
         assertFalse(mSpyProfilingService.mPersistResultsFile.exists());
 
@@ -5204,6 +5211,87 @@ public final class ProfilingServiceTests {
         }
 
         assertTrue(mSpyProfilingService.mPersistResultsFile.exists());
+    }
+
+    @Test
+    public void testShutdownDoesNotPersistUndirtyData() throws Exception {
+        // Populate fake queue data (directly, so mNeedsPersistToDisk remains false)
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+        mSpyProfilingService.mPendingProfilingResultStore.addSession(FAKE_UID, session);
+        mSpyProfilingService.mPendingProfilingResultStore.setNeedsPersistToDisk(false);
+
+        // Populate fake trigger data (directly, so mNeedsPersistToDisk remains false)
+        ProfilingTriggerData trigger =
+                new ProfilingTriggerData(
+                        FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_ANR, 0);
+        mSpyProfilingService.mAppTriggers.addTrigger(trigger);
+        mSpyProfilingService.mAppTriggers.setNeedsPersistToDisk(false);
+
+        File queueFile = mSpyProfilingService.mPersistResultsFile;
+        File triggersFile = mSpyProfilingService.mPersistAppTriggersFile;
+
+        queueFile.delete();
+        triggersFile.delete();
+
+        assertFalse(queueFile.exists());
+        assertFalse(triggersFile.exists());
+
+        // Capture the receiver
+        ArgumentCaptor<BroadcastReceiver> receiverCaptor =
+                ArgumentCaptor.forClass(BroadcastReceiver.class);
+        ArgumentCaptor<IntentFilter> filterCaptor = ArgumentCaptor.forClass(IntentFilter.class);
+        verify(mContext, times(2))
+                .registerReceiver(receiverCaptor.capture(), filterCaptor.capture(), any(), any());
+
+        List<IntentFilter> filters = filterCaptor.getAllValues();
+        List<BroadcastReceiver> receivers = receiverCaptor.getAllValues();
+
+        BroadcastReceiver shutdownReceiver = null;
+        for (int i = 0; i < filters.size(); i++) {
+            if (filters.get(i).hasAction(Intent.ACTION_SHUTDOWN)) {
+                shutdownReceiver = receivers.get(i);
+                break;
+            }
+        }
+        assertNotNull(shutdownReceiver);
+
+        // Trigger shutdown
+        Intent shutdownIntent = new Intent(Intent.ACTION_SHUTDOWN);
+        shutdownReceiver.onReceive(mContext, shutdownIntent);
+
+        // Verify files were NOT created because they were not dirty
+        assertFalse(queueFile.exists());
+        assertFalse(triggersFile.exists());
+    }
+
+    @Test
+    public void testRateLimiterPersistToDisk_dirtyCheck() throws Exception {
+        File file = mRateLimiter.mPersistFile;
+        file.delete();
+        assertFalse(file.exists());
+
+        // 1. Call persistToDisk when NOT dirty
+        mRateLimiter.persistToDisk();
+        assertFalse(file.exists());
+
+        // 2. Set needsPersistToDisk to true directly
+        mRateLimiter.mNeedsPersistToDisk = true;
+
+        // 3. Call persistToDisk when needsPersistToDisk is true
+        mRateLimiter.persistToDisk();
+        // It should create the file
+        assertTrue(file.exists());
+        // And reset needsPersistToDisk to false
+        assertFalse(mRateLimiter.mNeedsPersistToDisk);
     }
 
     private ProfilingTriggerData getTrigger(String packageName, int uid, int triggerType) {

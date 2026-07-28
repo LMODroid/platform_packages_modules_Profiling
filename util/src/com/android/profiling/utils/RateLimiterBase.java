@@ -56,6 +56,7 @@ public abstract class RateLimiterBase {
     private final AtomicBoolean mPersistScheduled = new AtomicBoolean(false);
 
     private volatile long mLastPersistedTimestampMs = 0L;
+    @VisibleForTesting public boolean mNeedsPersistToDisk = false;
 
     @VisibleForTesting public Injector mInjector;
 
@@ -210,6 +211,7 @@ public abstract class RateLimiterBase {
             for (int i = 0; i < mPastRuns.size(); i++) {
                 mPastRuns.get(i).add(uid, cost, currentTimeMillis);
             }
+            mNeedsPersistToDisk = true;
         }
         maybePersistToDisk();
     }
@@ -289,6 +291,9 @@ public abstract class RateLimiterBase {
         // Setup persist files
         try {
             synchronized (mLock) {
+                if (!mNeedsPersistToDisk) {
+                    return;
+                }
                 if (mPersistFile == null) {
                     // Try again to create the necessary files.
                     if (!setupPersistDir()) {
@@ -334,6 +339,7 @@ public abstract class RateLimiterBase {
             if (success) {
                 synchronized (mLock) {
                     mLastPersistedTimestampMs = mInjector.getCurrentTimeMillis();
+                    mNeedsPersistToDisk = false;
                 }
                 if (DEBUG) {
                     Log.d(TAG, "Wrote rate limiter data to file=" + file.getAbsolutePath());
@@ -506,6 +512,7 @@ public abstract class RateLimiterBase {
             for (int i = 0; i < mPastRuns.size(); i++) {
                 mPastRuns.get(i).add(-1 /*fake uid*/, Integer.MAX_VALUE, timestamp);
             }
+            mNeedsPersistToDisk = true;
 
             // Now persist the fake records.
             maybePersistToDisk();
