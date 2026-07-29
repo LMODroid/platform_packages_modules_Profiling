@@ -16,6 +16,16 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.astNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.booleanNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.constNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.nullNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalTimestampNode;
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_ADD;
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_DIV;
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_MUL;
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_SUB;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import android.os.Bundle;
@@ -46,6 +56,11 @@ public class MathNodeTest {
                 }
 
                 @Override
+                public Long getTriggerTimestamp() {
+                    return 5L;
+                }
+
+                @Override
                 public SignalCollectorData getTriggerData() {
                     return null;
                 }
@@ -53,70 +68,67 @@ public class MathNodeTest {
 
     @Test
     public void evaluate_addNode_returnsSum() {
-        EvaluationNode left = new ConstNode(5.5);
-        EvaluationNode right = new ConstNode(4.5);
-        MathNode addNode = new MathNode(MathNode.OP_ADD, left, right);
-        assertThat(addNode.evaluate(mCtx)).isEqualTo(10.0);
+        EvaluationNode node =
+                EvaluationNodeFactory.create(
+                        astNode(NODE_TYPE_ADD, constNode(5.5), constNode(4.5)));
+        assertThat(node).isInstanceOf(MathNode.class);
+        assertThat(node.evaluate(mCtx)).isEqualTo(10.0);
     }
 
     @Test
     public void evaluate_subtractNode_returnsDifference() {
-        EvaluationNode left = new ConstNode(10);
-        EvaluationNode right = new ConstNode(4.5);
-        MathNode subtractNode = new MathNode(MathNode.OP_SUB, left, right);
-        assertThat(subtractNode.evaluate(mCtx)).isEqualTo(5.5);
+        EvaluationNode node =
+                EvaluationNodeFactory.create(
+                        astNode(NODE_TYPE_SUB, constNode(10.0), constNode(4.5)));
+        assertThat(node).isInstanceOf(MathNode.class);
+        assertThat(node.evaluate(mCtx)).isEqualTo(5.5);
     }
 
     @Test
     public void evaluate_multiplyNode_returnsProduct() {
-        EvaluationNode left = new ConstNode(2);
-        EvaluationNode right = new ConstNode(4.5);
-        MathNode multiplyNode = new MathNode(MathNode.OP_MUL, left, right);
-        assertThat(multiplyNode.evaluate(mCtx)).isEqualTo(9.0);
+        EvaluationNode node =
+                EvaluationNodeFactory.create(
+                        astNode(NODE_TYPE_MUL, constNode(2.0), constNode(4.5)));
+        assertThat(node).isInstanceOf(MathNode.class);
+        assertThat(node.evaluate(mCtx)).isEqualTo(9.0);
     }
 
     @Test
     public void evaluate_divideNode_returnsQuotient() {
-        EvaluationNode left = new ConstNode(9);
-        EvaluationNode right = new ConstNode(2);
-        MathNode divideNode = new MathNode(MathNode.OP_DIV, left, right);
-        assertThat(divideNode.evaluate(mCtx)).isEqualTo(4.5);
+        EvaluationNode node =
+                EvaluationNodeFactory.create(
+                        astNode(NODE_TYPE_DIV, constNode(9.0), constNode(2.0)));
+        assertThat(node).isInstanceOf(MathNode.class);
+        assertThat(node.evaluate(mCtx)).isEqualTo(4.5);
     }
 
     @Test
-    public void evaluate_nullPropagation() {
-        EvaluationNode left = new ConstNode(5);
-        EvaluationNode right = new NullNode();
-        MathNode addNode = new MathNode(MathNode.OP_ADD, left, right);
-        assertThat(addNode.evaluate(mCtx)).isNull();
+    public void evaluate_nullPropagation_returnsNull() {
+        EvaluationNode node =
+                EvaluationNodeFactory.create(astNode(NODE_TYPE_ADD, constNode(5.0), nullNode()));
+        assertThat(node.evaluate(mCtx)).isNull();
     }
 
     @Test
     public void evaluate_typeMismatch_returnsNull() {
-        EvaluationNode left = new ConstNode(5);
-        EvaluationNode right = new BooleanNode(true);
-        MathNode addNode = new MathNode(MathNode.OP_ADD, left, right);
-        assertThat(addNode.evaluate(mCtx)).isNull();
+        EvaluationNode node =
+                EvaluationNodeFactory.create(
+                        astNode(NODE_TYPE_ADD, constNode(5.0), booleanNode(true)));
+        assertThat(node.evaluate(mCtx)).isNull();
     }
 
     @Test
-    public void evaluate_typeCoercion() {
-        EvaluationNode left =
-                new EvaluationNode() {
-                    @Override
-                    public Object evaluate(EvaluationContext ctx) {
-                        return 5L; // Returns a Long
-                    }
-                };
-        EvaluationNode right =
-                new EvaluationNode() {
-                    @Override
-                    public Object evaluate(EvaluationContext ctx) {
-                        return 2; // Returns an Integer
-                    }
-                };
-        MathNode addNode = new MathNode(MathNode.OP_ADD, left, right);
-        // Both are coerced to double
-        assertThat(addNode.evaluate(mCtx)).isEqualTo(7.0);
+    public void evaluate_typeCoercion_mixedIntegerAndDouble_coercesToDouble() {
+        EvaluationNode node =
+                EvaluationNodeFactory.create(astNode(NODE_TYPE_ADD, constNode(5), constNode(2.0)));
+        assertThat(node.evaluate(mCtx)).isEqualTo(7.0);
+    }
+
+    @Test
+    public void evaluate_typeCoercion_mixedLongAndInteger_coercesToDouble() {
+        EvaluationNode node =
+                EvaluationNodeFactory.create(
+                        astNode(NODE_TYPE_ADD, signalTimestampNode(), constNode(2)));
+        assertThat(node.evaluate(mCtx)).isEqualTo(7.0);
     }
 }
