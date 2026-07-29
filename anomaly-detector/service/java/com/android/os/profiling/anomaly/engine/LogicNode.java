@@ -16,14 +16,21 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_AND;
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_NOT;
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_OR;
+
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.os.profiling.anomaly.AstNodeInternal;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 
 /** Evaluation node for logic operations. */
 @Hide
@@ -39,12 +46,29 @@ public class LogicNode extends EvaluationNode {
     private final @Op int mOp;
     private final List<EvaluationNode> mChildren;
 
-    public LogicNode(@Op int op, @NonNull List<EvaluationNode> children) {
+    private LogicNode(@Op int op, @NonNull List<EvaluationNode> children) {
         mOp = op;
-        if (op == OP_NOT && children.size() != 1) {
-            throw new IllegalArgumentException("NOT operation requires exactly 1 child");
-        }
         mChildren = List.copyOf(children);
+    }
+
+    static LogicNode from(@NonNull AstNodeInternal astNode) {
+        int op = parseOp(astNode.getNodeType());
+        if (op == OP_NOT) {
+            EvaluationNodeFactory.validateChildCount(astNode, 1);
+        }
+        return new LogicNode(
+                op, EvaluationNodeFactory.createChildList(astNode.getChildrenInternal()));
+    }
+
+    private static int parseOp(String nodeType) {
+        String type = Objects.requireNonNull(nodeType, "nodeType cannot be null")
+                .toUpperCase(Locale.ROOT);
+        return switch (type) {
+            case NODE_TYPE_NOT -> OP_NOT;
+            case NODE_TYPE_AND -> OP_AND;
+            case NODE_TYPE_OR -> OP_OR;
+            default -> throw new IllegalArgumentException("Unknown logic node type: " + nodeType);
+        };
     }
 
     @Override
