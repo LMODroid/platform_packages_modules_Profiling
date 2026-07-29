@@ -21,6 +21,7 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresFlag;
 import android.os.Bundle;
+import android.os.OutcomeReceiver;
 import android.os.profiling.anomaly.AstNodeInternal;
 import android.os.profiling.anomaly.RuleDataSourceInternal;
 import android.os.profiling.anomaly.RuleInternal;
@@ -113,8 +114,20 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
 
     private static void unsubscribeState(@NonNull RuleState state) {
         state.deactivate();
-        // TODO(b/528358346): Implemented in descendant change: unsubscribe collectors.
+        for (Map.Entry<String, SubscriptionId> entry : state.subscriptionIds().entrySet()) {
+            String alias = entry.getKey();
+            SubscriptionId subId = entry.getValue();
+            SignalCollector<FlexibleConfig, FlexibleData> collector = state.collectors().get(alias);
+            if (collector != null && subId != null) {
+                try {
+                    collector.unsubscribe(subId);
+                } catch (Exception e) {
+                    sLog.e("Error unsubscribing collector for alias: " + alias, e);
+                }
+            }
+        }
     }
+
 
 
     /**
@@ -231,17 +244,42 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
         return true;
     }
 
-    // TODO(b/528358346): Unused parameters will be used in a follow-up change
-    // when collector subscription is implemented.
-    @SuppressWarnings("UnusedVariable")
     private void subscribeSingleCollector(
             @NonNull RuleInternal rule,
             @NonNull RuleDataSourceInternal source,
             @NonNull SignalCollector<FlexibleConfig, FlexibleData> collector,
             @NonNull Map<String, SubscriptionId> outSubscriptionIdsMap) {
-        // TODO(b/528358346): Implemented in descendant change: subscribe signal collectors.
+        String alias = source.getAlias();
+        FlexibleConfig config = new FlexibleConfig(new Bundle(source.getConfigParams()));
+
+        SubscriptionId subId =
+                source.isTrigger()
+                        ? collector.subscribe(
+                                config, createTriggerReceiver(rule.getRuleId(), alias))
+                        : collector.subscribe(config);
+        outSubscriptionIdsMap.put(alias, subId);
     }
 
+    private OutcomeReceiver<FlexibleData, Throwable> createTriggerReceiver(
+            long ruleId, @NonNull String alias) {
+        return new OutcomeReceiver<FlexibleData, Throwable>() {
+            @Override
+            public void onResult(FlexibleData data) {
+                if (data == null) {
+                    return;
+                }
+                // TODO(b/528358346): Implemented in descendant change: AST evaluation and
+                // anomaly reporting.
+            }
+
+            @Override
+            public void onError(Throwable error) {
+                sLog.e(
+                        "Error receiving trigger data for rule ID " + ruleId + ", alias " + alias,
+                        error);
+            }
+        };
+    }
 
     @Override
     public void onSignalCollectorUnregistered(@NonNull SignalTypeId signalTypeId) {
