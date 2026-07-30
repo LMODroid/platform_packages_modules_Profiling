@@ -18,9 +18,7 @@ package com.android.os.profiling.anomaly.internal;
 
 import android.annotation.Hide;
 import android.os.OutcomeReceiver;
-import android.os.profiling.anomaly.RuleInternal;
-import android.os.profiling.anomaly.RuleInternal.AnomalyActionTypeInternal;
-import android.os.profiling.anomaly.RuleInternal.ConditionTypeInternal;
+import android.os.profiling.anomaly.Rule;
 import android.util.ArrayMap;
 import android.util.ArraySet;
 
@@ -62,11 +60,11 @@ public class AnomalyDetectorControllerImpl
     private final Object mLock = new Object();
 
     @GuardedBy("mLock")
-    private final Map<@ConditionTypeInternal String, AnomalyDetector> mActiveDetectors =
+    private final Map<@Rule.ConditionType String, AnomalyDetector> mActiveDetectors =
             new ArrayMap<>();
 
     @GuardedBy("mLock")
-    private Set<RuleInternal> mRules = new ArraySet<>();
+    private Set<Rule> mRules = new ArraySet<>();
 
     /**
      * Constructs a new AnomalyDetectorControllerImpl.
@@ -95,7 +93,7 @@ public class AnomalyDetectorControllerImpl
     }
 
     @Override
-    public void setRules(Set<RuleInternal> rules) {
+    public void setRules(Set<Rule> rules) {
         Objects.requireNonNull(rules, "Set<Rule> cannot be null");
         // Asynchronously save rules to storage.
         saveRules(rules);
@@ -105,20 +103,20 @@ public class AnomalyDetectorControllerImpl
     }
 
     @Override
-    public Set<RuleInternal> getRules() {
+    public Set<Rule> getRules() {
         synchronized (mLock) {
             return Collections.unmodifiableSet(mRules);
         }
     }
 
-    private void setRulesInternal(Set<RuleInternal> rules) {
+    private void setRulesInternal(Set<Rule> rules) {
         synchronized (mLock) {
             mRules = rules;
             updateDetectors();
         }
     }
 
-    private void saveRules(Set<RuleInternal> rules) {
+    private void saveRules(Set<Rule> rules) {
         mRuleStorage.save(
                 rules,
                 mExecutor,
@@ -139,9 +137,9 @@ public class AnomalyDetectorControllerImpl
     public void onSystemServicesReady() {
         mRuleStorage.load(
                 mExecutor,
-                new OutcomeReceiver<Set<RuleInternal>, Throwable>() {
+                new OutcomeReceiver<Set<Rule>, Throwable>() {
                     @Override
-                    public void onResult(Set<RuleInternal> rules) {
+                    public void onResult(Set<Rule> rules) {
                         sLog.i("Rules loaded from storage.");
                         setRulesInternal(rules);
                     }
@@ -167,16 +165,15 @@ public class AnomalyDetectorControllerImpl
     @GuardedBy("mLock")
     private void updateDetectors() {
         // Group rules by condition type
-        Map<@ConditionTypeInternal String, Set<RuleInternal>> rulesByType = new ArrayMap<>();
-        for (RuleInternal rule : mRules) {
+        Map<@Rule.ConditionType String, Set<Rule>> rulesByType = new ArrayMap<>();
+        for (Rule rule : mRules) {
             rulesByType.computeIfAbsent(rule.getConditionType(), k -> new ArraySet<>()).add(rule);
         }
 
         // For each type, get/create detector and set rules
-        for (Map.Entry<@ConditionTypeInternal String, Set<RuleInternal>> entry :
-                rulesByType.entrySet()) {
-            @ConditionTypeInternal String conditionType = entry.getKey();
-            Set<RuleInternal> rules = entry.getValue();
+        for (Map.Entry<@Rule.ConditionType String, Set<Rule>> entry : rulesByType.entrySet()) {
+            @Rule.ConditionType String conditionType = entry.getKey();
+            Set<Rule> rules = entry.getValue();
 
             AnomalyDetector detector = mActiveDetectors.get(conditionType);
             if (detector == null) {
@@ -211,7 +208,7 @@ public class AnomalyDetectorControllerImpl
     public void onAnomalyDetected(AnomalyReport report) {
         sLog.i("Anomaly detected");
 
-        for (@AnomalyActionTypeInternal int action : report.getRule().getAnomalyActions()) {
+        for (@Rule.AnomalyActionType int action : report.getRule().getAnomalyActions()) {
             AnomalyHandler handler = mAnomalyHandlerRegistry.getHandler(action);
             if (handler != null) {
                 handler.execute(report);
@@ -268,9 +265,9 @@ public class AnomalyDetectorControllerImpl
      */
     @GuardedBy("mLock")
     private boolean handleUnregisteredCollectorLocked(
-            Map.Entry<@ConditionTypeInternal String, AnomalyDetector> entry,
+            Map.Entry<@Rule.ConditionType String, AnomalyDetector> entry,
             SignalTypeId signalTypeId) {
-        @ConditionTypeInternal String conditionType = entry.getKey();
+        @Rule.ConditionType String conditionType = entry.getKey();
         AnomalyDetector detector = entry.getValue();
         AnomalyDetector.AnomalyDetectorFactory factory =
                 mAnomalyDetectorRegistry.getFactory(conditionType);

@@ -17,9 +17,9 @@
 package android.os.profiling.anomaly;
 
 import android.os.Bundle;
-import android.os.PersistableBundle;
 
 import android.os.profiling.anomaly.AstNodeParcel;
+import android.os.PersistableBundle;
 import android.os.profiling.anomaly.RuleDataSourceParcel;
 import android.os.profiling.anomaly.RuleEnablementParcel;
 

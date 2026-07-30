@@ -19,8 +19,11 @@ package android.os.profiling.anomaly;
 import static android.os.profiling.anomaly.beta.flags.Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
+import android.os.Parcel;
+import android.os.Parcelable;
 import android.os.PersistableBundle;
 
 import java.util.Objects;
@@ -47,10 +50,21 @@ import java.util.Objects;
  */
 @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
 @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-public final class RuleDataSource extends RuleDataSourceInternal {
+public final class RuleDataSource implements Parcelable {
+
+    private final String mAlias;
+    private final String mCollectorName;
+    private final boolean mIsTrigger;
+    private final PersistableBundle mConfigParams;
 
     private RuleDataSource(Builder builder) {
-        super(builder.mAlias, builder.mCollectorName, builder.mIsTrigger, builder.mConfigParams);
+        mAlias = builder.mAlias;
+        mCollectorName = builder.mCollectorName;
+        mIsTrigger = builder.mIsTrigger;
+        mConfigParams =
+                builder.mConfigParams != null
+                        ? new PersistableBundle(builder.mConfigParams)
+                        : new PersistableBundle();
     }
 
     /**
@@ -64,9 +78,8 @@ public final class RuleDataSource extends RuleDataSourceInternal {
      * @return the string alias
      */
     @NonNull
-    @Override
     public String getAlias() {
-        return super.getAlias();
+        return mAlias;
     }
 
     /**
@@ -79,9 +92,8 @@ public final class RuleDataSource extends RuleDataSourceInternal {
      * @return the fully qualified name of the registered collector
      */
     @NonNull
-    @Override
     public String getCollectorName() {
-        return super.getCollectorName();
+        return mCollectorName;
     }
 
     /**
@@ -94,9 +106,8 @@ public final class RuleDataSource extends RuleDataSourceInternal {
      *
      * @return true if the source is a trigger (push mode), false if it is polled (pull mode)
      */
-    @Override
     public boolean isTrigger() {
-        return super.isTrigger();
+        return mIsTrigger;
     }
 
     /**
@@ -112,9 +123,67 @@ public final class RuleDataSource extends RuleDataSourceInternal {
      *     parameters
      */
     @NonNull
-    @Override
     public PersistableBundle getConfigParams() {
-        return super.getConfigParams();
+        return new PersistableBundle(mConfigParams);
+    }
+
+    @Hide
+    private RuleDataSource(@NonNull Parcel in) {
+        String alias = in.readString();
+        mAlias = alias != null ? alias : "";
+        String collectorName = in.readString();
+        mCollectorName = collectorName != null ? collectorName : "";
+        mIsTrigger = in.readBoolean();
+        PersistableBundle configParams = in.readPersistableBundle(getClass().getClassLoader());
+        mConfigParams = configParams != null ? configParams : new PersistableBundle();
+    }
+
+    @Override
+    public void writeToParcel(@NonNull Parcel dest, int flags) {
+        dest.writeString(mAlias);
+        dest.writeString(mCollectorName);
+        dest.writeBoolean(mIsTrigger);
+        dest.writePersistableBundle(mConfigParams);
+    }
+
+    @Override
+    public int describeContents() {
+        return 0;
+    }
+
+    @NonNull
+    public static final Parcelable.Creator<RuleDataSource> CREATOR =
+            new Parcelable.Creator<RuleDataSource>() {
+                @Override
+                public RuleDataSource createFromParcel(Parcel in) {
+                    return new RuleDataSource(in);
+                }
+
+                @Override
+                public RuleDataSource[] newArray(int size) {
+                    return new RuleDataSource[size];
+                }
+            };
+
+    @Override
+    @SuppressWarnings({"deprecation"})
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        RuleDataSource that = (RuleDataSource) o;
+        if (mIsTrigger != that.mIsTrigger) return false;
+        if (!Objects.equals(mAlias, that.mAlias)) return false;
+        if (!Objects.equals(mCollectorName, that.mCollectorName)) return false;
+
+        return AstNode.persistableBundleEquals(mConfigParams, that.mConfigParams);
+    }
+
+    @Override
+    @SuppressWarnings({"deprecation"})
+    public int hashCode() {
+        int result = Objects.hash(mAlias, mCollectorName, mIsTrigger);
+        result = 31 * result + AstNode.persistableBundleHashCode(mConfigParams);
+        return result;
     }
 
     /** Builder class for creating {@link RuleDataSource} instances. */

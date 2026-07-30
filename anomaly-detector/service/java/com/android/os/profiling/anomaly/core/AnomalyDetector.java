@@ -18,16 +18,15 @@ package com.android.os.profiling.anomaly.core;
 
 import android.annotation.Hide;
 import android.annotation.Nullable;
-import android.os.profiling.anomaly.RuleInternal;
-import android.os.profiling.anomaly.RuleInternal.ConditionTypeInternal;
+import android.os.profiling.anomaly.Rule;
 
 import java.util.Set;
 
 /**
  * An abstract base class for an anomaly detector.
  *
- * <p>Each detector is responsible for evaluating data against a single {@link RuleInternal} and
- * reporting when an anomaly is found.
+ * <p>Each detector is responsible for evaluating data against a single {@link Rule} and reporting
+ * when an anomaly is found.
  */
 @Hide
 public abstract class AnomalyDetector {
@@ -57,7 +56,7 @@ public abstract class AnomalyDetector {
         Set<SignalTypeId> getRequiredSignalCollectorTypes();
 
         /** Returns the condition type that this factory's detectors handle. */
-        @ConditionTypeInternal
+        @Rule.ConditionType
         String getConditionType();
     }
 
@@ -69,7 +68,7 @@ public abstract class AnomalyDetector {
      *
      * @param rules The rules to apply.
      */
-    public abstract void setRules(Set<RuleInternal> rules);
+    public abstract void setRules(Set<Rule> rules);
 
     /**
      * Called when a signal collector that this detector depends on has been unregistered.

@@ -18,7 +18,7 @@ package com.android.os.profiling.anomaly.internal;
 
 import android.annotation.Hide;
 import android.annotation.Nullable;
-import android.os.profiling.anomaly.RuleInternal.ConditionTypeInternal;
+import android.os.profiling.anomaly.Rule;
 import android.util.ArrayMap;
 
 import com.android.os.profiling.anomaly.core.AnomalyDetector;
@@ -55,13 +55,13 @@ public final class AnomalyDetectorRegistryImpl implements AnomalyDetectorRegistr
     @Override
     @Nullable
     public AnomalyDetector.AnomalyDetectorFactory getFactory(
-            @ConditionTypeInternal String conditionType) {
+            @Rule.ConditionType String conditionType) {
         return mFactories.get(conditionType);
     }
 
     @Override
     public AnomalyDetector createDetectorForCondition(
-            @ConditionTypeInternal String conditionType, SignalCollectorRegistry registry) {
+            @Rule.ConditionType String conditionType, SignalCollectorRegistry registry) {
         AnomalyDetector.AnomalyDetectorFactory factory = getFactory(conditionType);
 
         if (factory == null) {

@@ -17,8 +17,8 @@
 package android.os.profiling.anomaly;
 
 import static org.junit.Assert.assertEquals;
-
-import android.os.PersistableBundle;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
@@ -32,16 +32,45 @@ public class AstNodeFacadeTest {
 
     @Test
     public void testAstNodeBuilderAndGetters() {
-        PersistableBundle params = new PersistableBundle();
-        params.putString("key", "val");
+        AstNode child = new AstNode.Builder(AstNode.NODE_TYPE_UNKNOWN).build();
+        AstNode parent =
+                new AstNode.Builder(AstNode.NODE_TYPE_UNKNOWN)
+                        .addChild(child)
+                        .setParameter("key", "val")
+                        .build();
 
-        AstNode child = new AstNode.Builder("CHILD").build();
-        AstNode parent = new AstNode.Builder("PARENT").addChild(child).setParams(params).build();
-
-        assertEquals("PARENT", parent.getNodeType());
-        assertEquals("val", parent.getParams().getString("key"));
+        assertEquals(AstNode.NODE_TYPE_UNKNOWN, parent.getNodeType());
+        assertEquals("val", parent.getStringParameter("key"));
         assertEquals(1, parent.getChildren().size());
         assertEquals(1, parent.getChildren().size()); // Call twice to hit the cache
-        assertEquals("CHILD", parent.getChildren().get(0).getNodeType());
+        assertEquals(AstNode.NODE_TYPE_UNKNOWN, parent.getChildren().get(0).getNodeType());
+    }
+
+    @Test
+    public void testPersistableBundleDeepEqualsAndHashCode() {
+        android.os.PersistableBundle a = new android.os.PersistableBundle();
+        a.putString("k1", "v1");
+        a.putInt("k2", 42);
+        android.os.PersistableBundle nestedA = new android.os.PersistableBundle();
+        nestedA.putBoolean("nested_k", true);
+        a.putPersistableBundle("k3", nestedA);
+
+        android.os.PersistableBundle b = new android.os.PersistableBundle();
+        b.putString("k1", "v1");
+        b.putInt("k2", 42);
+        android.os.PersistableBundle nestedB = new android.os.PersistableBundle();
+        nestedB.putBoolean("nested_k", true);
+        b.putPersistableBundle("k3", nestedB);
+
+        AstNode nodeA = new AstNode.Builder(AstNode.NODE_TYPE_CONST).setParamsInternal(a).build();
+        AstNode nodeB = new AstNode.Builder(AstNode.NODE_TYPE_CONST).setParamsInternal(b).build();
+
+        assertTrue(nodeA.equals(nodeB));
+        assertEquals(nodeA.hashCode(), nodeB.hashCode());
+
+        b.putInt("k2", 43);
+        AstNode nodeBModified =
+                new AstNode.Builder(AstNode.NODE_TYPE_CONST).setParamsInternal(b).build();
+        assertFalse(nodeA.equals(nodeBModified));
     }
 }

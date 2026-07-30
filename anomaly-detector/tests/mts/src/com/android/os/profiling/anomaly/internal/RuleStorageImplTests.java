@@ -24,7 +24,7 @@ import static org.mockito.Mockito.verify;
 import android.content.Context;
 import android.os.Bundle;
 import android.os.OutcomeReceiver;
-import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.Rule;
 
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnit4;
@@ -59,9 +59,9 @@ public final class RuleStorageImplTests {
 
     @org.junit.Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
 
-    @Mock private OutcomeReceiver<Set<RuleInternal>, Throwable> mLoadCallback;
+    @Mock private OutcomeReceiver<Set<Rule>, Throwable> mLoadCallback;
     @Mock private OutcomeReceiver<Void, Throwable> mSaveCallback;
-    @Captor private ArgumentCaptor<Set<RuleInternal>> mRuleSetCaptor;
+    @Captor private ArgumentCaptor<Set<Rule>> mRuleSetCaptor;
 
     private RuleStorageImpl mRuleStorage;
     private Executor mDirectExecutor;
@@ -110,8 +110,8 @@ public final class RuleStorageImplTests {
         bundle1.putString("stringKey", "stringValue");
         bundle1.putInt("intKey", 123);
         bundle1.putBoolean("boolKey", true);
-        RuleInternal rule1 =
-                new RuleInternal.Builder()
+        Rule rule1 =
+                new Rule.Builder()
                         .setName("rule1")
                         .setConditionType("TYPE_1")
                         .setRuleCondition(bundle1)
@@ -122,8 +122,8 @@ public final class RuleStorageImplTests {
         bundle2.putLong("longKey", 456L);
         bundle2.putDouble("doubleKey", 123.456);
         bundle2.putFloat("floatKey", 789.0f);
-        RuleInternal rule2 =
-                new RuleInternal.Builder()
+        Rule rule2 =
+                new Rule.Builder()
                         .setName("rule2")
                         .setConditionType("TYPE_2")
                         .setRuleCondition(bundle2)
@@ -131,7 +131,7 @@ public final class RuleStorageImplTests {
                         .addAnomalyAction(3)
                         .build();
 
-        Set<RuleInternal> originalRules = Set.of(rule1, rule2);
+        Set<Rule> originalRules = Set.of(rule1, rule2);
 
         mRuleStorage.save(originalRules, mDirectExecutor, mSaveCallback);
         verify(mSaveCallback).onResult(null);
@@ -139,17 +139,17 @@ public final class RuleStorageImplTests {
         mRuleStorage.load(mDirectExecutor, mLoadCallback);
         verify(mLoadCallback).onResult(mRuleSetCaptor.capture());
 
-        Set<RuleInternal> loadedRules = mRuleSetCaptor.getValue();
+        Set<Rule> loadedRules = mRuleSetCaptor.getValue();
         assertThat(loadedRules).isNotNull();
         assertThat(loadedRules).hasSize(2);
 
         // Verify rules content individually as Bundle does not implement equals().
-        RuleInternal loadedRule1 =
+        Rule loadedRule1 =
                 loadedRules.stream()
                         .filter(r -> r.getConditionType().equals("TYPE_1"))
                         .findFirst()
                         .get();
-        RuleInternal loadedRule2 =
+        Rule loadedRule2 =
                 loadedRules.stream()
                         .filter(r -> r.getConditionType().equals("TYPE_2"))
                         .findFirst()
@@ -184,8 +184,8 @@ public final class RuleStorageImplTests {
     public void save_skipsRuleWithUnsupportedBundleType() {
         Bundle validBundle = new Bundle();
         validBundle.putString("key", "value");
-        RuleInternal validRule =
-                new RuleInternal.Builder()
+        Rule validRule =
+                new Rule.Builder()
                         .setName("valid_rule")
                         .setConditionType("VALID_TYPE")
                         .setRuleCondition(validBundle)
@@ -195,8 +195,8 @@ public final class RuleStorageImplTests {
         Bundle invalidBundle = new Bundle();
         invalidBundle.putByteArray(
                 "unsupported", new byte[] {1, 2, 3}); // byte array is not supported
-        RuleInternal invalidRule =
-                new RuleInternal.Builder()
+        Rule invalidRule =
+                new Rule.Builder()
                         .setName("invalid_rule")
                         .setConditionType("INVALID_TYPE")
                         .setRuleCondition(invalidBundle)
@@ -209,7 +209,7 @@ public final class RuleStorageImplTests {
         mRuleStorage.load(mDirectExecutor, mLoadCallback);
         verify(mLoadCallback).onResult(mRuleSetCaptor.capture());
 
-        Set<RuleInternal> loadedRules = mRuleSetCaptor.getValue();
+        Set<Rule> loadedRules = mRuleSetCaptor.getValue();
         assertThat(loadedRules).isNotNull();
         assertThat(loadedRules).hasSize(1);
         assertThat(loadedRules.iterator().next()).isEqualTo(validRule);
@@ -239,7 +239,7 @@ public final class RuleStorageImplTests {
         mRuleStorage.load(mDirectExecutor, mLoadCallback);
         verify(mLoadCallback).onResult(mRuleSetCaptor.capture());
 
-        Set<RuleInternal> loadedRules = mRuleSetCaptor.getValue();
+        Set<Rule> loadedRules = mRuleSetCaptor.getValue();
         assertThat(loadedRules).hasSize(1);
         assertThat(loadedRules.iterator().next().getConditionType()).isEqualTo("VALID_TYPE");
     }
@@ -271,7 +271,7 @@ public final class RuleStorageImplTests {
         mRuleStorage.load(mDirectExecutor, mLoadCallback);
         verify(mLoadCallback).onResult(mRuleSetCaptor.capture());
 
-        Set<RuleInternal> loadedRules = mRuleSetCaptor.getValue();
+        Set<Rule> loadedRules = mRuleSetCaptor.getValue();
         assertThat(loadedRules).hasSize(1);
         assertThat(loadedRules.iterator().next().getConditionType()).isEqualTo("VALID_TYPE");
     }
@@ -300,8 +300,8 @@ public final class RuleStorageImplTests {
         assertThat(newFile.isDirectory()).isTrue();
 
         try {
-            RuleInternal rule =
-                    new RuleInternal.Builder()
+            Rule rule =
+                    new Rule.Builder()
                             .addAnomalyAction(1)
                             .setName("rule")
                             .setConditionType("TYPE")

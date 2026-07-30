@@ -18,7 +18,7 @@ package com.android.os.profiling.anomaly.core;
 
 import android.annotation.Hide;
 import android.annotation.Nullable;
-import android.os.profiling.anomaly.RuleInternal.ConditionTypeInternal;
+import android.os.profiling.anomaly.Rule;
 
 import com.android.os.profiling.anomaly.core.AnomalyDetector.AnomalyDetectorFactory;
 
@@ -37,7 +37,7 @@ public interface AnomalyDetectorRegistry {
      * @return The factory that creates detectors for this condition, or {@code null} if not found.
      */
     @Nullable
-    AnomalyDetectorFactory getFactory(@ConditionTypeInternal String conditionType);
+    AnomalyDetectorFactory getFactory(@Rule.ConditionType String conditionType);
 
     /**
      * Creates and configures an AnomalyDetector for the given condition type.
@@ -48,5 +48,5 @@ public interface AnomalyDetectorRegistry {
      *     detector could not be created.
      */
     AnomalyDetector createDetectorForCondition(
-            @ConditionTypeInternal String conditionType, SignalCollectorRegistry registry);
+            @Rule.ConditionType String conditionType, SignalCollectorRegistry registry);
 }

@@ -20,7 +20,7 @@ import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Bundle;
-import android.os.profiling.anomaly.AstNodeInternal;
+import android.os.profiling.anomaly.AstNode;
 
 import java.util.Map;
 import java.util.Objects;
@@ -41,7 +41,7 @@ public class SignalValueNode extends EvaluationNode {
         mQueryParamTemplates = queryParamTemplates != null ? Map.copyOf(queryParamTemplates) : null;
     }
 
-    static SignalValueNode from(@NonNull AstNodeInternal astNode) {
+    static SignalValueNode from(@NonNull AstNode astNode) {
         EvaluationNodeFactory.validateChildCount(astNode, 0);
         String source =
                 EvaluationNodeFactory.getParamString(

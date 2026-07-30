@@ -91,7 +91,7 @@ public final class AnomalyDetectorManager {
                     ruleParcel.conditionType = rule.getConditionType();
                     if (Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(rule.getConditionType())) {
                         ruleParcel.dataSources = new ArrayList<>();
-                        for (RuleDataSourceInternal source : rule.getDataSourcesInternal()) {
+                        for (RuleDataSource source : rule.getDataSources()) {
                             RuleDataSourceParcel sourceParcel = new RuleDataSourceParcel();
                             sourceParcel.alias = source.getAlias();
                             sourceParcel.collectorName = source.getCollectorName();
@@ -99,15 +99,14 @@ public final class AnomalyDetectorManager {
                             sourceParcel.configParams = source.getConfigParams();
                             ruleParcel.dataSources.add(sourceParcel);
                         }
-                        if (rule.getConditionTreeInternal() != null) {
+                        if (rule.getConditionTree() != null) {
                             ruleParcel.conditionTree =
-                                    convertAstNodeInternalToParcel(
-                                            rule.getConditionTreeInternal(), /* depth= */ 0);
+                                    convertAstNodeToParcel(rule.getConditionTree(), /* depth= */ 0);
                         }
-                        ruleParcel.reportConfig = rule.getReportConfig();
+                        ruleParcel.reportConfig = rule.getReportConfigInternal();
 
                         ruleParcel.rulesToEnable = new ArrayList<>();
-                        for (RuleEnablementInternal enablement : rule.getRulesToEnableInternal()) {
+                        for (RuleEnablement enablement : rule.getRulesToEnable()) {
                             RuleEnablementParcel enablementParcel = new RuleEnablementParcel();
                             enablementParcel.ruleId = enablement.getRuleId();
                             enablementParcel.ttlMillis = enablement.getTtl().toMillis();
@@ -123,17 +122,17 @@ public final class AnomalyDetectorManager {
         return ruleParcels;
     }
 
-    private static AstNodeParcel convertAstNodeInternalToParcel(AstNodeInternal node, int depth) {
-        if (depth > AstNodeInternal.MAX_AST_TREE_DEPTH) {
+    private static AstNodeParcel convertAstNodeToParcel(AstNode node, int depth) {
+        if (depth > AstNode.MAX_AST_TREE_DEPTH) {
             throw new IllegalArgumentException("AST tree depth exceeded maximum limit");
         }
         AstNodeParcel parcel = new AstNodeParcel();
         parcel.nodeType = node.getNodeType();
-        parcel.params = node.getParams();
+        parcel.params = node.getParamsInternal();
         parcel.children = new ArrayList<>();
-        if (node.getChildrenInternal() != null) {
-            for (AstNodeInternal child : node.getChildrenInternal()) {
-                parcel.children.add(convertAstNodeInternalToParcel(child, depth + 1));
+        if (node.getChildren() != null) {
+            for (AstNode child : node.getChildren()) {
+                parcel.children.add(convertAstNodeToParcel(child, depth + 1));
             }
         }
         return parcel;

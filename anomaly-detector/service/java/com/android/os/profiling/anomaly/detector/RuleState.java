@@ -18,8 +18,8 @@ package com.android.os.profiling.anomaly.detector;
 
 import android.annotation.Hide;
 import android.annotation.NonNull;
-import android.os.profiling.anomaly.RuleDataSourceInternal;
-import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.Rule;
+import android.os.profiling.anomaly.RuleDataSource;
 
 import com.android.os.profiling.anomaly.collector.FlexibleConfig;
 import com.android.os.profiling.anomaly.collector.FlexibleData;
@@ -34,9 +34,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Stores internal subscriptions and state for an active flexible anomaly detection rule. */
 @Hide
 record RuleState(
-        @NonNull RuleInternal rule,
+        @NonNull Rule rule,
         @NonNull EvaluationNode evaluationRoot,
-        @NonNull Map<String, RuleDataSourceInternal> dataSources,
+        @NonNull Map<String, RuleDataSource> dataSources,
         @NonNull Map<String, SubscriptionId> subscriptionIds,
         @NonNull Map<String, SignalCollector<FlexibleConfig, FlexibleData>> collectors,
         @NonNull AtomicBoolean active) {
@@ -54,9 +54,9 @@ record RuleState(
     }
 
     RuleState(
-            @NonNull RuleInternal rule,
+            @NonNull Rule rule,
             @NonNull EvaluationNode evaluationRoot,
-            @NonNull Map<String, RuleDataSourceInternal> dataSources,
+            @NonNull Map<String, RuleDataSource> dataSources,
             @NonNull Map<String, SubscriptionId> subscriptionIds,
             @NonNull Map<String, SignalCollector<FlexibleConfig, FlexibleData>> collectors) {
         this(
@@ -68,7 +68,7 @@ record RuleState(
                 new AtomicBoolean(true));
     }
 
-    RuleState(@NonNull RuleInternal rule, @NonNull EvaluationNode evaluationRoot) {
+    RuleState(@NonNull Rule rule, @NonNull EvaluationNode evaluationRoot) {
         this(rule, evaluationRoot, Map.of(), Map.of(), Map.of(), new AtomicBoolean(true));
     }
 

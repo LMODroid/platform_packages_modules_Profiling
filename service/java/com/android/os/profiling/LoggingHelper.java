@@ -86,10 +86,10 @@ public final class LoggingHelper {
     // LINT.ThenChange(ProfilingService.java:anomaly_memory_limit_tag)
 
     // LINT.IfChange(anomaly_binder_spam_tag)
-    // We only care about the tag suffix from RuleInternal.java:anomaly_binder_spam_tag.
+    // We only care about the tag suffix from Rule.java:anomaly_binder_spam_tag.
     public static final String ANOMALY_BINDER_SPAM_TAG = "binder_spam";
 
-    // LINT.ThenChange(RuleInternal.java:anomaly_binder_spam_tag)
+    // LINT.ThenChange(Rule.java:anomaly_binder_spam_tag)
 
     @IntDef(
             prefix = {"REQUEST_RESULT_"},

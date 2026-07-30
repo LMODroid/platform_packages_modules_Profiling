@@ -17,7 +17,7 @@
 package com.android.os.profiling.anomaly.core;
 
 import android.annotation.Hide;
-import android.os.profiling.anomaly.RuleInternal.AnomalyActionTypeInternal;
+import android.os.profiling.anomaly.Rule;
 
 /**
  * A registry for mapping action types to their handlers.
@@ -25,5 +25,5 @@ import android.os.profiling.anomaly.RuleInternal.AnomalyActionTypeInternal;
 @Hide
 public interface AnomalyHandlerRegistry {
     /** Returns the handler for a given action type. */
-    AnomalyHandler getHandler(@AnomalyActionTypeInternal int action);
+    AnomalyHandler getHandler(@Rule.AnomalyActionType int action);
 }

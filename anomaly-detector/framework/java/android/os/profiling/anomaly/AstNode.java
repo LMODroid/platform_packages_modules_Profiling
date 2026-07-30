@@ -19,12 +19,19 @@ package android.os.profiling.anomaly;
 import static android.os.profiling.anomaly.beta.flags.Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
+import android.annotation.IntDef;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.os.Bundle;
+import android.os.Parcel;
+import android.os.Parcelable;
 import android.os.PersistableBundle;
 
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -42,14 +49,14 @@ import java.util.Objects;
  * <p>Nodes fall into several general categories:
  *
  * <ul>
- *   <li><b>Logical operations:</b> Such as "AND", "OR", or "NOT", which combine the boolean results
- *       of their children.
- *   <li><b>Relational operators:</b> Such as "GT" or "EQ", which compare the outputs of two child
- *       nodes.
- *   <li><b>Mathematical aggregations:</b> Such as "SLIDING_WINDOW_SUM", which maintain state across
- *       multiple events over time based on the values returned by its child node.
- *   <li><b>Leaf nodes:</b> Such as "CONST" or "SIGNAL_VALUE", which do not have children and
- *       instead provide the raw data inputs for the tree to process.
+ *   <li><b>Logical operations:</b> Such as AstNode.NODE_TYPE_AND, AstNode.NODE_TYPE_OR, or
+ *       AstNode.NODE_TYPE_NOT, which combine the boolean results of their children.
+ *   <li><b>Relational operators:</b> Such as AstNode.NODE_TYPE_GT or AstNode.NODE_TYPE_EQ, which
+ *       compare the outputs of two child nodes.
+ *   <li><b>Mathematical aggregations:</b> Such as AstNode.NODE_TYPE_ARRAY_SUM, which maintain state
+ *       across multiple events over time based on the values returned by its child node.
+ *   <li><b>Leaf nodes:</b> Such as AstNode.NODE_TYPE_CONST or AstNode.NODE_TYPE_SIGNAL_VALUE, which
+ *       do not have children and instead provide the raw data inputs for the tree to process.
  * </ul>
  *
  * <p>For example, a complex condition like {@code (cpu_usage > 90.0) && (battery_temp > 40.0)} can
@@ -73,19 +80,213 @@ import java.util.Objects;
  * </ul>
  *
  * <p>To ensure forward-compatibility with future node types, specific configuration values (like
- * the duration of a sliding window, or the value of a constant) are passed via a generic {@link
- * Bundle} rather than strongly-typed fields.
+ * the value of a constant) are passed via a generic {@link Bundle} rather than strongly-typed
+ * fields.
  *
  * @see Rule.Builder#setConditionTree(AstNode)
  */
 @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
 @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-public final class AstNode extends AstNodeInternal {
+public final class AstNode implements Parcelable {
+    @Hide public static final int MAX_AST_TREE_DEPTH = 100;
 
-    private volatile List<AstNode> mCachedChildren;
+    @Hide
+    @IntDef(
+            prefix = {"NODE_TYPE_"},
+            value = {
+                NODE_TYPE_UNKNOWN,
+                NODE_TYPE_AND,
+                NODE_TYPE_OR,
+                NODE_TYPE_NOT,
+                NODE_TYPE_GT,
+                NODE_TYPE_LT,
+                NODE_TYPE_GTE,
+                NODE_TYPE_LTE,
+                NODE_TYPE_EQ,
+                NODE_TYPE_NEQ,
+                NODE_TYPE_ADD,
+                NODE_TYPE_SUB,
+                NODE_TYPE_MUL,
+                NODE_TYPE_DIV,
+                NODE_TYPE_ARRAY_MAX,
+                NODE_TYPE_ARRAY_MIN,
+                NODE_TYPE_ARRAY_SUM,
+                NODE_TYPE_REGEX_MATCH,
+                NODE_TYPE_IS_NULL,
+                NODE_TYPE_CONST,
+                NODE_TYPE_BOOLEAN,
+                NODE_TYPE_NULL,
+                NODE_TYPE_SIGNAL_VALUE,
+                NODE_TYPE_SIGNAL_TIMESTAMP
+            })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface NodeType {}
+
+    /** Unknown node type. Used as a default or fallback. */
+    public static final int NODE_TYPE_UNKNOWN = 0;
+
+    // Logical Operators
+
+    /** Logical AND operator. Evaluates to true if all children evaluate to true. */
+    public static final int NODE_TYPE_AND = 1;
+
+    /** Logical OR operator. Evaluates to true if at least one child evaluates to true. */
+    public static final int NODE_TYPE_OR = 2;
+
+    /** Logical NOT operator. Evaluates to the inverted boolean value of its single child. */
+    public static final int NODE_TYPE_NOT = 3;
+
+    // Relational Operators
+
+    /**
+     * Greater Than operator (>). Returns true if the first child is strictly greater than the
+     * second.
+     */
+    public static final int NODE_TYPE_GT = 4;
+
+    /** Less Than operator (<). Returns true if the first child is strictly less than the second. */
+    public static final int NODE_TYPE_LT = 5;
+
+    /**
+     * Greater Than or Equal operator (>=). Returns true if the first child is greater than or equal
+     * to the second.
+     */
+    public static final int NODE_TYPE_GTE = 6;
+
+    /**
+     * Less Than or Equal operator (<=). Returns true if the first child is less than or equal to
+     * the second.
+     */
+    public static final int NODE_TYPE_LTE = 7;
+
+    /** Equality operator (==). Returns true if both children evaluate to the same value. */
+    public static final int NODE_TYPE_EQ = 8;
+
+    /** Inequality operator (!=). Returns true if both children evaluate to different values. */
+    public static final int NODE_TYPE_NEQ = 9;
+
+    // Math Operators
+
+    /** Addition operator (+). Returns the sum of its two children. */
+    public static final int NODE_TYPE_ADD = 10;
+
+    /** Subtraction operator (-). Returns the first child minus the second child. */
+    public static final int NODE_TYPE_SUB = 11;
+
+    /** Multiplication operator (*). Returns the product of its two children. */
+    public static final int NODE_TYPE_MUL = 12;
+
+    /** Division operator (/). Returns the first child divided by the second child. */
+    public static final int NODE_TYPE_DIV = 13;
+
+    // Array Reduction Operators
+
+    /**
+     * Array Max operator. Returns the maximum numerical value found within a collection child node.
+     */
+    public static final int NODE_TYPE_ARRAY_MAX = 14;
+
+    /**
+     * Array Min operator. Returns the minimum numerical value found within a collection child node.
+     */
+    public static final int NODE_TYPE_ARRAY_MIN = 15;
+
+    /**
+     * Array Sum operator. Returns the sum of all numerical values found within a collection child
+     * node.
+     */
+    public static final int NODE_TYPE_ARRAY_SUM = 16;
+
+    // Pattern Matching Operators
+
+    /**
+     * Regex Match operator. Returns true if the string evaluated by the child node matches the
+     * given regex pattern.
+     */
+    public static final int NODE_TYPE_REGEX_MATCH = 17;
+
+    // Type Checking
+
+    /** Is Null operator. Returns true if its child node evaluates to null. */
+    public static final int NODE_TYPE_IS_NULL = 18;
+
+    // Literals
+
+    /**
+     * Constant leaf node. Returns a predefined literal value (e.g. integer, string, double).
+     * Requires parameter: {@link #PARAM_KEY_VALUE}.
+     */
+    public static final int NODE_TYPE_CONST = 19;
+
+    /**
+     * Boolean leaf node. Returns a predefined boolean literal (true or false). Requires parameter:
+     * {@link #PARAM_KEY_VALUE}.
+     */
+    public static final int NODE_TYPE_BOOLEAN = 20;
+
+    /** Null leaf node. Always evaluates to a null value. */
+    public static final int NODE_TYPE_NULL = 21;
+
+    // Signal Extractors
+
+    /**
+     * Signal Value leaf node. Extracts a specific metric value from a signal collector. Requires
+     * parameters: {@link #PARAM_KEY_SOURCE} and {@link #PARAM_KEY_FIELD}.
+     */
+    public static final int NODE_TYPE_SIGNAL_VALUE = 22;
+
+    /**
+     * Signal Timestamp leaf node. Extracts the timestamp of the event from a signal collector.
+     * Requires parameter: {@link #PARAM_KEY_SOURCE}.
+     */
+    public static final int NODE_TYPE_SIGNAL_TIMESTAMP = 23;
+
+    /**
+     * Parameter key for the literal value of a node. Used by: {@link #NODE_TYPE_CONST}, {@link
+     * #NODE_TYPE_BOOLEAN}.
+     */
+    public static final String PARAM_KEY_VALUE = "value";
+
+    /**
+     * Parameter key for the data source alias. Used by: {@link #NODE_TYPE_SIGNAL_VALUE}, {@link
+     * #NODE_TYPE_SIGNAL_TIMESTAMP}.
+     */
+    public static final String PARAM_KEY_SOURCE = "source";
+
+    /** Parameter key for the data field name. Used by: {@link #NODE_TYPE_SIGNAL_VALUE}. */
+    public static final String PARAM_KEY_FIELD = "field";
+
+    /**
+     * Parameter key for the regular expression pattern. Used by: {@link #NODE_TYPE_REGEX_MATCH}.
+     */
+    public static final String PARAM_KEY_PATTERN = "pattern";
+
+    /** Parameter key for dynamic query parameters. Used by: {@link #NODE_TYPE_SIGNAL_VALUE}. */
+    public static final String PARAM_KEY_QUERY_PARAMS = "query_params";
+
+    private final @NodeType int mNodeType;
+    private final List<AstNode> mChildren;
+    private final PersistableBundle mParams;
 
     private AstNode(Builder builder) {
-        super(builder.mNodeType, builder.mChildren, builder.mParams);
+        mNodeType = builder.mNodeType;
+        mChildren =
+                builder.mChildren != null
+                        ? Collections.unmodifiableList(new ArrayList<>(builder.mChildren))
+                        : Collections.emptyList();
+        mParams =
+                builder.mParams != null
+                        ? new PersistableBundle(builder.mParams)
+                        : new PersistableBundle();
+    }
+
+    private AstNode(Parcel in) {
+        mNodeType = in.readInt();
+        List<AstNode> children = new ArrayList<>();
+        in.readTypedList(children, AstNode.CREATOR);
+        mChildren = Collections.unmodifiableList(children);
+        PersistableBundle params = in.readPersistableBundle(getClass().getClassLoader());
+        mParams = params != null ? params : new PersistableBundle();
     }
 
     /**
@@ -95,25 +296,24 @@ public final class AstNode extends AstNodeInternal {
      * Server will process this node and its children. It tells the engine whether this node acts as
      * a logical gate, a mathematical comparator, a stateful aggregator, or a leaf value extractor.
      *
-     * <p>Common examples include "AND", "OR", "GT", "SLIDING_WINDOW_SUM", "CONST", and
-     * "SIGNAL_VALUE". The framework relies on the server and the OS or mainline module being
-     * synchronized on the supported node types, meaning new node types can be introduced
-     * server-side and executed by updated OS or mainline modules without any changes to this {@code
-     * AstNode} API structure. If the node type is not supported or known to the OS or mainline
-     * module, the node evaluation will fail gracefully (e.g., return null) without crashing the
-     * system.
+     * <p>Common examples include AstNode.NODE_TYPE_AND, AstNode.NODE_TYPE_OR, AstNode.NODE_TYPE_GT,
+     * AstNode.NODE_TYPE_CONST, and AstNode.NODE_TYPE_SIGNAL_VALUE. The framework relies on the
+     * server and the OS or mainline module being synchronized on the supported node types, meaning
+     * new node types can be introduced server-side and executed by updated OS or mainline modules
+     * without any changes to this {@code AstNode} API structure. If the node type is not supported
+     * or known to the OS or mainline module, the node evaluation will fail gracefully (e.g., return
+     * null) without crashing the system.
      *
      * <p><b>Convention:</b> Node types are typically uppercase strings to denote that they
      * represent fixed, enumerable operations (acting similar to an {@code Enum} or static
-     * constant). Parameters inside the node's bundle (accessed via {@link #getParams()}) use
-     * lowercase snake_case to represent variable fields.
+     * constant). Parameters inside the node's bundle (accessed via {@link
+     * #getStringParameter(String)} etc.) use lowercase snake_case to represent variable fields.
      *
      * @return the string representing the node type
      */
-    @NonNull
-    @Override
-    public String getNodeType() {
-        return super.getNodeType();
+    @NodeType
+    public int getNodeType() {
+        return mNodeType;
     }
 
     /**
@@ -123,62 +323,172 @@ public final class AstNode extends AstNodeInternal {
      * children is implicitly defined by the node's type:
      *
      * <ul>
-     *   <li>A binary node (e.g., "GT") expects exactly two children: a left and a right operand.
-     *   <li>An aggregation node (e.g., "SLIDING_WINDOW_SUM") typically expects one child defining
-     *       the value to aggregate.
-     *   <li>A logical node (e.g., "AND", "OR") can take an arbitrary list of children to evaluate
-     *       together.
-     *   <li>Leaf nodes (e.g., "CONST") will return an empty list.
+     *   <li>A binary node (e.g., AstNode.NODE_TYPE_GT) expects exactly two children: a left and a
+     *       right operand.
+     *   <li>A logical node (e.g., AstNode.NODE_TYPE_AND, AstNode.NODE_TYPE_OR) can take an
+     *       arbitrary list of children to evaluate together.
+     *   <li>Leaf nodes (e.g., AstNode.NODE_TYPE_CONST) will return an empty list.
      * </ul>
      *
      * @return an unmodifiable list of child nodes
      */
     @NonNull
     public List<AstNode> getChildren() {
-        List<AstNode> cached = mCachedChildren;
-        if (cached == null) {
-            List<AstNode> result = new ArrayList<>();
-            for (AstNodeInternal child : super.getChildrenInternal()) {
-                if (child instanceof AstNode) {
-                    result.add((AstNode) child);
-                } else {
-                    result.add(
-                            new AstNode.Builder(child.getNodeType())
-                                    .setChildrenInternal(child.getChildrenInternal())
-                                    .setParams(child.getParams())
-                                    .build());
-                }
-            }
-            cached = Collections.unmodifiableList(result);
-            mCachedChildren = cached;
-        }
-        return cached;
+        return mChildren;
     }
 
     /**
-     * Returns the parameters associated with this node.
+     * Returns the string parameter associated with the given key.
      *
-     * <p>The parameters Bundle holds configuration values that are specific to the operation being
-     * performed by this node, rather than data extracted dynamically from its children.
+     * @param key the parameter key to look up
+     * @return the string value, or null if the key does not exist or the value is not a string
+     */
+    @Nullable
+    public String getStringParameter(@NonNull String key) {
+        return mParams.getString(key);
+    }
+
+    /**
+     * Returns the double parameter associated with the given key.
      *
-     * <p>By using a Bundle, the API remains highly flexible and forward-compatible. For instance:
+     * @param key the parameter key to look up
+     * @param defaultValue the value to return if the key does not exist or is not a double
+     * @return the double value
+     */
+    public double getDoubleParameter(@NonNull String key, double defaultValue) {
+        return mParams.getDouble(key, defaultValue);
+    }
+
+    /**
+     * Returns the boolean parameter associated with the given key.
      *
-     * <ul>
-     *   <li>A "CONST" node will have its literal value stored here (e.g., key "value", double
-     *       {@code 100.0}).
-     *   <li>A "SLIDING_WINDOW_SUM" node will define its temporal window here (e.g., key
-     *       "duration_ms", long {@code 60000L}).
-     *   <li>A "SIGNAL_VALUE" node will define which data field to read from which source (e.g.,
-     *       keys "source" and "field").
-     * </ul>
+     * @param key the parameter key to look up
+     * @param defaultValue the value to return if the key does not exist or is not a boolean
+     * @return the boolean value
+     */
+    public boolean getBooleanParameter(@NonNull String key, boolean defaultValue) {
+        return mParams.getBoolean(key, defaultValue);
+    }
+
+    /**
+     * Returns the int parameter associated with the given key.
      *
-     * @return a {@link PersistableBundle} containing the node's arbitrary configuration parameters
+     * @param key the parameter key to look up
+     * @param defaultValue the value to return if the key does not exist or is not an int
+     * @return the int value
+     */
+    public int getIntParameter(@NonNull String key, int defaultValue) {
+        return mParams.getInt(key, defaultValue);
+    }
+
+    /**
+     * Returns the PersistableBundle parameter associated with the given key. This is typically used
+     * for nested configurations like query_params.
+     *
+     * @param key the parameter key to look up
+     * @return the PersistableBundle value, or an empty bundle if the key does not exist
      */
     @NonNull
-    @Override
-    public PersistableBundle getParams() {
-        return super.getParams();
+    public PersistableBundle getPersistableBundleParameter(@NonNull String key) {
+        PersistableBundle bundle = mParams.getPersistableBundle(key);
+        return bundle != null ? new PersistableBundle(bundle) : new PersistableBundle();
     }
+
+    @Hide
+    public PersistableBundle getParamsInternal() {
+        return new PersistableBundle(mParams);
+    }
+
+    /*
+     * "deprecation" suppression: PersistableBundle.get(String) is deprecated, but used here for
+     * generic key-value comparison across different types.
+     */
+    @Override
+    @SuppressWarnings({"deprecation"})
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        AstNode that = (AstNode) o;
+        if (mNodeType != that.mNodeType) return false;
+        if (!Objects.equals(mChildren, that.mChildren)) return false;
+
+        return persistableBundleEquals(mParams, that.mParams);
+    }
+
+    @Override
+    public int hashCode() {
+        int result = Objects.hash(mNodeType, mChildren);
+        result = 31 * result + persistableBundleHashCode(mParams);
+        return result;
+    }
+
+    @Override
+    public void writeToParcel(@NonNull Parcel dest, int flags) {
+        dest.writeInt(mNodeType);
+        dest.writeTypedList(mChildren);
+        dest.writePersistableBundle(mParams);
+    }
+
+    /** Helper method to perform a deep equality check on PersistableBundles. */
+    @Hide
+    public static boolean persistableBundleEquals(
+            android.os.PersistableBundle a, android.os.PersistableBundle b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        if (a.size() != b.size()) return false;
+        for (String key : a.keySet()) {
+            if (!b.containsKey(key)) return false;
+            Object valA = a.get(key);
+            Object valB = b.get(key);
+            if (valA instanceof android.os.PersistableBundle
+                    && valB instanceof android.os.PersistableBundle) {
+                if (!persistableBundleEquals(
+                        (android.os.PersistableBundle) valA, (android.os.PersistableBundle) valB)) {
+                    return false;
+                }
+            } else if (!java.util.Objects.deepEquals(valA, valB)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Helper method to perform a deep hash code calculation on PersistableBundles. */
+    @Hide
+    public static int persistableBundleHashCode(android.os.PersistableBundle b) {
+        if (b == null) return 0;
+        int hash = 0;
+        for (String key : b.keySet()) {
+            Object val = b.get(key);
+            int valHash;
+            if (val instanceof android.os.PersistableBundle) {
+                valHash = persistableBundleHashCode((android.os.PersistableBundle) val);
+            } else {
+                valHash = java.util.Arrays.deepHashCode(new Object[] {val});
+            }
+            hash += java.util.Objects.hash(key, valHash);
+        }
+        return hash;
+    }
+
+    @Override
+    public int describeContents() {
+        return 0;
+    }
+
+    @NonNull
+    public static final Parcelable.Creator<AstNode> CREATOR =
+            new Parcelable.Creator<AstNode>() {
+                @Override
+                public AstNode createFromParcel(Parcel in) {
+                    return new AstNode(in);
+                }
+
+                @Override
+                public AstNode[] newArray(int size) {
+                    return new AstNode[size];
+                }
+            };
 
     /**
      * Builder class for creating {@link AstNode} instances.
@@ -189,17 +499,16 @@ public final class AstNode extends AstNodeInternal {
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
     @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
     public static final class Builder {
-        private String mNodeType;
-        private List<AstNodeInternal> mChildren = new ArrayList<>();
+        private @NodeType int mNodeType;
+        private List<AstNode> mChildren = new ArrayList<>();
         private PersistableBundle mParams = new PersistableBundle();
 
         /**
          * Creates a new Builder for an {@link AstNode}.
          *
-         * @param nodeType the string type of operation this node performs (e.g., "AND", "GT")
+         * @param nodeType the int type of operation this node performs
          */
-        public Builder(@NonNull String nodeType) {
-            Objects.requireNonNull(nodeType, "nodeType cannot be null");
+        public Builder(@NodeType int nodeType) {
             mNodeType = nodeType;
         }
 
@@ -238,27 +547,85 @@ public final class AstNode extends AstNodeInternal {
             return this;
         }
 
-        Builder setChildrenInternal(List<AstNodeInternal> children) {
-            if (children != null) {
-                mChildren = new ArrayList<>(children);
-            }
+        /**
+         * Sets a string parameter for this node.
+         *
+         * @param key the parameter key
+         * @param value the string value
+         * @return this builder instance
+         */
+        @NonNull
+        @SuppressLint("MissingGetterMatchingBuilder")
+        public Builder setParameter(@NonNull String key, @NonNull String value) {
+            mParams.putString(key, value);
             return this;
         }
 
         /**
-         * Sets the configuration parameters for this node.
+         * Sets a double parameter for this node.
          *
-         * <p>These parameters configure the specific behavior of the node's operation. For example,
-         * defining the threshold value for a "CONST" node, or the duration of a windowed
-         * aggregation. Note that passing a new Bundle replaces any previously set parameters.
-         *
-         * @param params the PersistableBundle containing arbitrary configuration parameters
-         * @return this builder instance for chaining
+         * @param key the parameter key
+         * @param value the double value
+         * @return this builder instance
          */
         @NonNull
-        public Builder setParams(@NonNull PersistableBundle params) {
-            Objects.requireNonNull(params, "params cannot be null");
-            mParams = params;
+        @SuppressLint("MissingGetterMatchingBuilder")
+        public Builder setParameter(@NonNull String key, double value) {
+            mParams.putDouble(key, value);
+            return this;
+        }
+
+        /**
+         * Sets a boolean parameter for this node.
+         *
+         * @param key the parameter key
+         * @param value the boolean value
+         * @return this builder instance
+         */
+        @NonNull
+        @SuppressLint("MissingGetterMatchingBuilder")
+        public Builder setParameter(@NonNull String key, boolean value) {
+            mParams.putBoolean(key, value);
+            return this;
+        }
+
+        /**
+         * Sets an int parameter for this node.
+         *
+         * @param key the parameter key
+         * @param value the int value
+         * @return this builder instance
+         */
+        @NonNull
+        @SuppressLint("MissingGetterMatchingBuilder")
+        public Builder setParameter(@NonNull String key, int value) {
+            mParams.putInt(key, value);
+            return this;
+        }
+
+        /**
+         * Sets a PersistableBundle parameter for this node.
+         *
+         * @param key the parameter key
+         * @param value the PersistableBundle value
+         * @return this builder instance
+         */
+        @NonNull
+        @SuppressLint("MissingGetterMatchingBuilder")
+        public Builder setParameter(@NonNull String key, @NonNull PersistableBundle value) {
+            mParams.putPersistableBundle(key, new PersistableBundle(value));
+            return this;
+        }
+
+        /**
+         * Sets the internal configuration parameters for this node directly.
+         *
+         * @param params the {@link PersistableBundle} containing the parameters
+         * @return this builder instance
+         */
+        @Hide
+        public Builder setParamsInternal(@NonNull PersistableBundle params) {
+            mParams = new PersistableBundle(params);
             return this;
         }
 

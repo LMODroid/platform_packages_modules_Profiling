@@ -23,7 +23,6 @@ import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
 
 import android.os.Bundle;
-import android.os.PersistableBundle;
 import android.os.profiling.anomaly.AstNode;
 import android.os.profiling.anomaly.Rule;
 import android.os.profiling.anomaly.RuleDataSource;
@@ -616,26 +615,25 @@ public final class RuleTest {
             apis = {
                 "android.os.profiling.anomaly.Rule.Builder#setConditionTree",
                 "android.os.profiling.anomaly.Rule.Builder#addDataSource",
-                "android.os.profiling.anomaly.Rule.Builder#setReportConfig",
+                "android.os.profiling.anomaly.Rule.Builder#setReportParameter",
                 "android.os.profiling.anomaly.Rule.Builder#addRuleToEnable",
                 "android.os.profiling.anomaly.Rule.Builder#addRulesToEnable",
                 "android.os.profiling.anomaly.Rule.Builder#addRuleToDisable",
                 "android.os.profiling.anomaly.Rule.Builder#addRulesToDisable",
                 "android.os.profiling.anomaly.Rule#getConditionTree",
                 "android.os.profiling.anomaly.Rule#getDataSources",
-                "android.os.profiling.anomaly.Rule#getReportConfig",
+                "android.os.profiling.anomaly.Rule#getReportParameterString",
+                "android.os.profiling.anomaly.Rule#getReportParameterStringArray",
+                "android.os.profiling.anomaly.Rule#getReportParameterLong",
                 "android.os.profiling.anomaly.Rule#getRulesToEnable",
                 "android.os.profiling.anomaly.Rule#getRulesToDisable"
             })
     @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
     public void buildRule_flexibleRule_buildsSuccessfully() {
-        AstNode tree = new AstNode.Builder(/* nodeType= */ "ROOT").build();
+        AstNode tree = new AstNode.Builder(AstNode.NODE_TYPE_AND).build();
         RuleDataSource ds =
                 new RuleDataSource.Builder(/* alias= */ "alias", /* collectorName= */ "collector")
                         .build();
-
-        PersistableBundle reportConfig = new PersistableBundle();
-        reportConfig.putString("template", "test");
 
         RuleEnablement enablement =
                 new RuleEnablement(/* ruleId= */ 1111L, /* ttl= */ Duration.ofMinutes(1));
@@ -646,8 +644,10 @@ public final class RuleTest {
                         .setRuleId(12345L)
                         .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
                         .setConditionTree(tree)
-                        .addDataSource(ds)
-                        .setReportConfig(reportConfig)
+                        .addDataSources(List.of(ds))
+                        .setReportParameter("template", "test")
+                        .setReportParameter("fields", new String[] {"foo", "bar"})
+                        .setReportParameter("duration", 100L)
                         .addRuleToEnable(enablement)
                         .addRuleToDisable(/* ruleToDisable= */ 5555L)
                         .addAnomalyAction(Rule.ACTION_TYPE_LOG)
@@ -655,10 +655,13 @@ public final class RuleTest {
 
         assertThat(rule).isNotNull();
         assertThat(rule.getConditionType()).isEqualTo(Rule.CONDITION_TYPE_FLEXIBLE_RULE);
-        assertThat(rule.getConditionTree().getNodeType()).isEqualTo("ROOT");
+        assertThat(rule.getConditionTree().getNodeType()).isEqualTo(AstNode.NODE_TYPE_AND);
         assertThat(rule.getDataSources().size()).isEqualTo(1);
         assertThat(rule.getDataSources().iterator().next().getAlias()).isEqualTo("alias");
-        assertThat(rule.getReportConfig().getString("template")).isEqualTo("test");
+        assertThat(rule.getReportParameterString("template")).isEqualTo("test");
+        assertThat(rule.getReportParameterStringArray("fields"))
+                .isEqualTo(new String[] {"foo", "bar"});
+        assertThat(rule.getReportParameterLong("duration", 0)).isEqualTo(100L);
         assertThat(rule.getRulesToEnable().size()).isEqualTo(1);
         assertThat(rule.getRulesToEnable().iterator().next().getRuleId()).isEqualTo(1111L);
         assertThat(rule.getRulesToEnable().iterator().next().getTtl().toMillis()).isEqualTo(60000L);
@@ -685,7 +688,7 @@ public final class RuleTest {
     @ApiTest(apis = {"android.os.profiling.anomaly.Rule.Builder#build"})
     @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
     public void buildRule_overlapRulesToEnableAndDisable_throwsIllegalArgumentException() {
-        AstNode tree = new AstNode.Builder(/* nodeType= */ "ROOT").build();
+        AstNode tree = new AstNode.Builder(AstNode.NODE_TYPE_AND).build();
         RuleEnablement enablement =
                 new RuleEnablement(/* ruleId= */ 9999L, /* ttl= */ Duration.ofMinutes(1));
 
@@ -707,7 +710,7 @@ public final class RuleTest {
     @ApiTest(apis = {"android.os.profiling.anomaly.Rule.Builder#build"})
     @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
     public void buildRule_binderSpamWithFlexibleFields_throwsIllegalArgumentException() {
-        AstNode tree = new AstNode.Builder(/* nodeType= */ "ROOT").build();
+        AstNode tree = new AstNode.Builder(AstNode.NODE_TYPE_AND).build();
         assertThrows(
                 IllegalArgumentException.class,
                 () ->
@@ -729,7 +732,7 @@ public final class RuleTest {
             })
     @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
     public void buildRule_flexibleRuleWithCollections_buildsSuccessfully() {
-        AstNode tree = new AstNode.Builder(/* nodeType= */ "ROOT").build();
+        AstNode tree = new AstNode.Builder(AstNode.NODE_TYPE_AND).build();
         RuleDataSource ds1 =
                 new RuleDataSource.Builder(/* alias= */ "alias1", /* collectorName= */ "collector")
                         .build();
@@ -778,7 +781,7 @@ public final class RuleTest {
     @ApiTest(apis = {"android.os.profiling.anomaly.Rule#getConditionTree"})
     @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
     public void getConditionTree_flexibleRule_returnsAstNode() {
-        AstNode tree = new AstNode.Builder("ROOT").build();
+        AstNode tree = new AstNode.Builder(AstNode.NODE_TYPE_AND).build();
         Rule rule =
                 new Rule.Builder()
                         .setRuleId(12345L)
@@ -789,7 +792,7 @@ public final class RuleTest {
 
         AstNode retrievedTree = rule.getConditionTree();
         assertThat(retrievedTree).isNotNull();
-        assertThat(retrievedTree.getNodeType()).isEqualTo("ROOT");
+        assertThat(retrievedTree.getNodeType()).isEqualTo(AstNode.NODE_TYPE_AND);
     }
 
     @Test

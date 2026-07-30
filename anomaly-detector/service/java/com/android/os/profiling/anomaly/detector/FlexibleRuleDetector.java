@@ -22,9 +22,9 @@ import android.annotation.Nullable;
 import android.annotation.RequiresFlag;
 import android.os.Bundle;
 import android.os.OutcomeReceiver;
-import android.os.profiling.anomaly.AstNodeInternal;
-import android.os.profiling.anomaly.RuleDataSourceInternal;
-import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.AstNode;
+import android.os.profiling.anomaly.Rule;
+import android.os.profiling.anomaly.RuleDataSource;
 import android.os.profiling.anomaly.beta.flags.Flags;
 import android.util.LongSparseArray;
 
@@ -80,14 +80,14 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
     }
 
     @Override
-    public void setRules(@Nullable Set<RuleInternal> rules) {
+    public void setRules(@Nullable Set<Rule> rules) {
         synchronized (mWriteLock) {
             LongSparseArray<RuleState> currentActive = mActiveRules;
 
-            Iterable<RuleInternal> newAllRules = rules != null ? rules : Collections.emptySet();
+            Iterable<Rule> newAllRules = rules != null ? rules : Collections.emptySet();
 
             LongSparseArray<RuleState> newActiveMap = new LongSparseArray<>();
-            for (RuleInternal rule : newAllRules) {
+            for (Rule rule : newAllRules) {
                 // Rule IDs are unique identifiers assigned upon creation. Since a rule's
                 // internal condition or config cannot change after creation, matching rule ID
                 // is sufficient to reuse existing active rule state.
@@ -128,8 +128,6 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
         }
     }
 
-
-
     /**
      * Attempts to activate a rule if its required push trigger signal collector is registered.
      *
@@ -142,17 +140,17 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
      */
     @GuardedBy("mWriteLock")
     private void tryActivateRuleLocked(
-            @NonNull RuleInternal rule, @NonNull LongSparseArray<RuleState> activeRulesMap) {
+            @NonNull Rule rule, @NonNull LongSparseArray<RuleState> activeRulesMap) {
         if (activeRulesMap.indexOfKey(rule.getRuleId()) >= 0) {
             return;
         }
 
-        Set<RuleDataSourceInternal> sources = rule.getDataSourcesInternal();
+        Set<RuleDataSource> sources = rule.getDataSources();
         if (sources == null || sources.isEmpty()) {
             return;
         }
 
-        Map<String, RuleDataSourceInternal> dataSourcesMap = new HashMap<>();
+        Map<String, RuleDataSource> dataSourcesMap = new HashMap<>();
         Map<String, SignalCollector<FlexibleConfig, FlexibleData>> collectorsMap = new HashMap<>();
 
         if (!validateAndCollectDataSources(
@@ -160,7 +158,7 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
             return;
         }
 
-        AstNodeInternal conditionTree = rule.getConditionTreeInternal();
+        AstNode conditionTree = rule.getConditionTree();
         if (conditionTree == null) {
             sLog.w("Rule ID " + rule.getRuleId() + " has null condition tree");
             return;
@@ -170,7 +168,7 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
         Map<String, SubscriptionId> subscriptionIdsMap = new HashMap<>();
 
         try {
-            for (RuleDataSourceInternal source : sources) {
+            for (RuleDataSource source : sources) {
                 String alias = source.getAlias();
                 SignalCollector<FlexibleConfig, FlexibleData> collector = collectorsMap.get(alias);
                 if (collector != null) {
@@ -192,12 +190,12 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
 
     private static boolean validateAndCollectDataSources(
             @NonNull SignalCollectorRegistry registry,
-            @NonNull RuleInternal rule,
-            @NonNull Set<RuleDataSourceInternal> sources,
-            @NonNull Map<String, RuleDataSourceInternal> dataSourcesMap,
+            @NonNull Rule rule,
+            @NonNull Set<RuleDataSource> sources,
+            @NonNull Map<String, RuleDataSource> dataSourcesMap,
             @NonNull Map<String, SignalCollector<FlexibleConfig, FlexibleData>> collectorsMap) {
         boolean hasTrigger = false;
-        for (RuleDataSourceInternal source : sources) {
+        for (RuleDataSource source : sources) {
             String alias = source.getAlias();
             if (dataSourcesMap.containsKey(alias)) {
                 sLog.w(
@@ -245,8 +243,8 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
     }
 
     private void subscribeSingleCollector(
-            @NonNull RuleInternal rule,
-            @NonNull RuleDataSourceInternal source,
+            @NonNull Rule rule,
+            @NonNull RuleDataSource source,
             @NonNull SignalCollector<FlexibleConfig, FlexibleData> collector,
             @NonNull Map<String, SubscriptionId> outSubscriptionIdsMap) {
         String alias = source.getAlias();

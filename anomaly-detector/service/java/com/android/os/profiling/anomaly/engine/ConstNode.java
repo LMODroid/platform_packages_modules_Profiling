@@ -19,9 +19,8 @@ package com.android.os.profiling.anomaly.engine;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-
 import android.os.PersistableBundle;
-import android.os.profiling.anomaly.AstNodeInternal;
+import android.os.profiling.anomaly.AstNode;
 
 import com.android.internal.annotations.VisibleForTesting;
 
@@ -29,7 +28,7 @@ import com.android.internal.annotations.VisibleForTesting;
  * Leaf AST node that wraps a constant evaluation value.
  *
  * <p>ConstNode represents literal constant values (such as numbers, strings, or booleans) passed as
- * rule parameters in an {@link AstNodeInternal} bundle.
+ * rule parameters in an {@link AstNode} bundle.
  */
 // TODO(b/532168342): Rename ConstNode to LiteralNode.
 @Hide
@@ -42,9 +41,9 @@ public class ConstNode extends EvaluationNode {
     }
 
     @SuppressWarnings("deprecation")
-    static ConstNode from(@NonNull AstNodeInternal astNode) {
+    static ConstNode from(@NonNull AstNode astNode) {
         EvaluationNodeFactory.validateChildCount(astNode, 0);
-        PersistableBundle params = astNode.getParams();
+        PersistableBundle params = astNode.getParamsInternal();
         if (params == null || !params.containsKey(EvaluationNodeFactory.PARAM_KEY_VALUE)) {
             throw new IllegalArgumentException("CONST node requires 'value' parameter");
         }

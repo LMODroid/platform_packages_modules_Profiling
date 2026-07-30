@@ -53,10 +53,10 @@ public class AnomalyDetectorManagerFacadeTest {
 
     @Test
     public void testSetAnomalyDetectorRules_flexibleRuleNested_doesNotThrow() {
-        AstNode tree = new AstNode.Builder("LEAF").build();
+        AstNode tree = new AstNode.Builder(AstNode.NODE_TYPE_UNKNOWN).build();
         // Create a nested tree up to the max depth
-        for (int i = 0; i < AstNodeInternal.MAX_AST_TREE_DEPTH; i++) {
-            tree = new AstNode.Builder("NODE_" + i).addChild(tree).build();
+        for (int i = 0; i < AstNode.MAX_AST_TREE_DEPTH; i++) {
+            tree = new AstNode.Builder(AstNode.NODE_TYPE_UNKNOWN).addChild(tree).build();
         }
 
         Rule rule =
@@ -74,10 +74,10 @@ public class AnomalyDetectorManagerFacadeTest {
 
     @Test
     public void testSetAnomalyDetectorRules_flexibleRuleTooDeep_throwsIllegalArgumentException() {
-        AstNode tree = new AstNode.Builder("LEAF").build();
+        AstNode tree = new AstNode.Builder(AstNode.NODE_TYPE_UNKNOWN).build();
         // Exceed the max depth
-        for (int i = 0; i < AstNodeInternal.MAX_AST_TREE_DEPTH + 1; i++) {
-            tree = new AstNode.Builder("NODE_" + i).addChild(tree).build();
+        for (int i = 0; i < AstNode.MAX_AST_TREE_DEPTH + 1; i++) {
+            tree = new AstNode.Builder(AstNode.NODE_TYPE_UNKNOWN).addChild(tree).build();
         }
 
         Rule rule =

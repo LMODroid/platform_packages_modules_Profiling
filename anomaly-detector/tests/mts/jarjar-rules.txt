@@ -20,8 +20,8 @@
 # collisions).
 rule android.os.profiling.anomaly.AnomalyDetectorFrameworkInitializer android.os.profiling.anomaly.jarjar.AnomalyDetectorFrameworkInitializer
 rule android.os.profiling.anomaly.AnomalyDetectorManager android.os.profiling.anomaly.jarjar.AnomalyDetectorManager
-rule android.os.profiling.anomaly.RuleInternal** android.os.profiling.anomaly.jarjar.RuleInternal@1
 rule android.os.profiling.anomaly.Rule android.os.profiling.anomaly.jarjar.Rule
+rule android.os.profiling.anomaly.Rule$1 android.os.profiling.anomaly.jarjar.Rule$1
 rule android.os.profiling.anomaly.Rule$Builder android.os.profiling.anomaly.jarjar.Rule$Builder
 
 rule android.os.profiling.anomaly.AstNode** android.os.profiling.anomaly.jarjar.AstNode@1

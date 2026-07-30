@@ -16,15 +16,16 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_ADD;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_DIV;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_MUL;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_SUB;
+
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.astNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.booleanNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.constNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.nullNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalTimestampNode;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_ADD;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_DIV;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_MUL;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_SUB;
 
 import static com.google.common.truth.Truth.assertThat;
 

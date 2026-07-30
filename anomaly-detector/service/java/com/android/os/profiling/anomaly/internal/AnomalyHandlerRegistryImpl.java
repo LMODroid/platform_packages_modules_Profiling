@@ -17,8 +17,7 @@
 package com.android.os.profiling.anomaly.internal;
 
 import android.annotation.Hide;
-import android.os.profiling.anomaly.RuleInternal;
-import android.os.profiling.anomaly.RuleInternal.AnomalyActionTypeInternal;
+import android.os.profiling.anomaly.Rule;
 import android.os.profiling.anomaly.beta.flags.Flags;
 import android.util.SparseArray;
 
@@ -43,13 +42,13 @@ public final class AnomalyHandlerRegistryImpl implements AnomalyHandlerRegistry 
             SystemServiceFetcher systemServiceFetcher,
             ProfilingRateLimiter profilingRateLimiter,
             ProfilingConcurrencyConfig profilingConcurrencyConfig) {
-        register(RuleInternal.ACTION_TYPE_LOG, new LogAnomalyHandler());
+        register(Rule.ACTION_TYPE_LOG, new LogAnomalyHandler());
         register(
-                RuleInternal.ACTION_TYPE_COLLECT_PROFILE,
+                Rule.ACTION_TYPE_COLLECT_PROFILE,
                 new ProfileAnomalyHandler(
                         systemServiceFetcher, profilingRateLimiter, profilingConcurrencyConfig));
-        // The registration of {@link RuleInternal#ACTION_TYPE_CRASH} and
-        // {@link RuleInternal#ACTION_TYPE_KILL} handlers is guarded by the mainline module flag
+        // The registration of {@link Rule#ACTION_TYPE_CRASH} and
+        // {@link Rule#ACTION_TYPE_KILL} handlers is guarded by the mainline module flag
         // {@link Flags#anomalyDetectorRuleEngine()}.
         // However, the actual execution of the anomaly treatments within
         // {@link CrashAnomalyHandler} and {@link KillAnomalyHandler} is additionally guarded by
@@ -60,23 +59,19 @@ public final class AnomalyHandlerRegistryImpl implements AnomalyHandlerRegistry 
         // instantiated and invoked, but they will exit immediately after logging a warning,
         // without performing any actions.
         if (Flags.anomalyDetectorRuleEngine()) {
-            register(
-                    RuleInternal.ACTION_TYPE_CRASH,
-                    new CrashAnomalyHandler(systemServiceFetcher));
-            register(
-                    RuleInternal.ACTION_TYPE_KILL,
-                    new KillAnomalyHandler(systemServiceFetcher));
+            register(Rule.ACTION_TYPE_CRASH, new CrashAnomalyHandler(systemServiceFetcher));
+            register(Rule.ACTION_TYPE_KILL, new KillAnomalyHandler(systemServiceFetcher));
         }
     }
 
     /** Registers a handler for a given action type. */
-    private void register(@AnomalyActionTypeInternal int action, AnomalyHandler handler) {
+    private void register(@Rule.AnomalyActionType int action, AnomalyHandler handler) {
         mHandlers.put(action, handler);
     }
 
     /** Returns the handler for a given action type. */
     @Override
-    public AnomalyHandler getHandler(@AnomalyActionTypeInternal int action) {
+    public AnomalyHandler getHandler(@Rule.AnomalyActionType int action) {
         return mHandlers.get(action);
     }
 }

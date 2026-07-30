@@ -51,8 +51,9 @@ import org.mockito.junit.MockitoRule;
 @RunWith(AndroidJUnit4.class)
 public final class CrashAnomalyHandlerTests {
     @Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
-    @Rule public final CheckFlagsRule mCheckFlagsRule =
-            DeviceFlagsValueProvider.createCheckFlagsRule();
+
+    @Rule
+    public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
     @Mock private SystemServiceFetcher mMockSystemServiceFetcher;
     @Mock private PackageManager mMockPackageManager;

@@ -45,7 +45,7 @@ public interface RateLimiterConfig {
      * the anomaly's characteristics.
      *
      * @param conditionType The type of the anomaly (e.g., {@link
-     *     android.os.profiling.anomaly.RuleInternal#CONDITION_TYPE_BINDER_SPAM}).
+     *     android.os.profiling.anomaly.Rule#CONDITION_TYPE_BINDER_SPAM}).
      * @param signature A map of key-value pairs describing the anomaly's specific signature.
      * @return The cool-down period in milliseconds, or 0 if no rule matches (indicating no
      *     signature-level cool-down applies).

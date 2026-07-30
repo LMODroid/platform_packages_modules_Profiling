@@ -22,7 +22,6 @@ import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
 
 import static com.google.common.truth.Truth.assertThat;
 
-import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -31,8 +30,7 @@ import static org.mockito.Mockito.when;
 
 import android.os.Bundle;
 import android.os.OutcomeReceiver;
-import android.profiling.utils.PerfettoMetadata;
-import android.os.profiling.anomaly.RuleInternal;
+import android.os.profiling.anomaly.Rule;
 import android.util.StatsEvent;
 import android.util.StatsEventTestUtils;
 import android.util.StatsLog;
@@ -121,9 +119,8 @@ public final class BinderSpamAnomalyDetectorTests {
 
     @Test
     public void setRules_unsubscribeBeforeSubscribe() {
-        RuleInternal rule1 = createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT); // 100
-        RuleInternal rule2 =
-                createRuleWithPerSecondRate(TEST_RULE_NAME_2, TEST_CALL_LIMIT_2); // 200
+        Rule rule1 = createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT); // 100
+        Rule rule2 = createRuleWithPerSecondRate(TEST_RULE_NAME_2, TEST_CALL_LIMIT_2); // 200
         SubscriptionId id1 = SubscriptionId.generateNew();
         when(mMockCollector.subscribe(any(), any())).thenReturn(id1);
         mDetector.setRules(Collections.singleton(rule1));
@@ -136,9 +133,8 @@ public final class BinderSpamAnomalyDetectorTests {
 
     @Test
     public void setRules_createsOneConfigForSameTarget() {
-        RuleInternal rule1 = createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT); // 100
-        RuleInternal rule2 =
-                createRuleWithPerSecondRate(TEST_RULE_NAME_2, TEST_CALL_LIMIT_2); // 200
+        Rule rule1 = createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT); // 100
+        Rule rule2 = createRuleWithPerSecondRate(TEST_RULE_NAME_2, TEST_CALL_LIMIT_2); // 200
 
         mDetector.setRules(Set.of(rule1, rule2));
 
@@ -153,9 +149,9 @@ public final class BinderSpamAnomalyDetectorTests {
 
     @Test
     public void setRules_differentTargetMultipleConfigs() {
-        RuleInternal rule1 =
+        Rule rule1 =
                 createRule(TEST_RULE_NAME, TEST_CALL_LIMIT, 1000L, TEST_INTERFACE, TEST_METHOD);
-        RuleInternal rule2 =
+        Rule rule2 =
                 createRule(
                         TEST_RULE_NAME_2,
                         TEST_CALL_LIMIT,
@@ -328,10 +324,9 @@ public final class BinderSpamAnomalyDetectorTests {
     @Test
     public void onDataAvailable_multipleRules_lowerThresholdTriggered() throws Exception {
         // Limit is 100/sec
-        RuleInternal rule1 = createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT);
+        Rule rule1 = createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT);
         // Limit is 200/sec
-        RuleInternal rule2 =
-                createRuleWithPerSecondRate(TEST_RULE_NAME_2, TEST_CALL_LIMIT_2);
+        Rule rule2 = createRuleWithPerSecondRate(TEST_RULE_NAME_2, TEST_CALL_LIMIT_2);
         setupRules(Set.of(rule1, rule2));
 
         int totalCalls = 150;
@@ -365,9 +360,8 @@ public final class BinderSpamAnomalyDetectorTests {
 
     @Test
     public void onDataAvailable_multipleRules_bothThresholdsTriggered() throws Exception {
-        RuleInternal rule1 = createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT); // 100
-        RuleInternal rule2 =
-                createRuleWithPerSecondRate(TEST_RULE_NAME_2, TEST_CALL_LIMIT_2); // 200
+        Rule rule1 = createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT); // 100
+        Rule rule2 = createRuleWithPerSecondRate(TEST_RULE_NAME_2, TEST_CALL_LIMIT_2); // 200
         setupRules(Set.of(rule1, rule2));
 
         BinderSpamData data =
@@ -473,23 +467,22 @@ public final class BinderSpamAnomalyDetectorTests {
     @Test
     public void onDataAvailable_withCustomProfilingSessionDuration_reportHasCorrectDuration() {
         Bundle condition = new Bundle();
-        condition.putString(
-                RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME, TEST_INTERFACE);
-        condition.putString(RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME, TEST_METHOD);
-        condition.putInt(RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT, TEST_CALL_LIMIT);
+        condition.putString(Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME, TEST_INTERFACE);
+        condition.putString(Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME, TEST_METHOD);
+        condition.putInt(Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT, TEST_CALL_LIMIT);
         condition.putLong(
-                RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS,
+                Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS,
                 TEST_CALL_INTERVAL_MILLIS);
         condition.putLong(
-                RuleInternal.BUNDLE_KEY_PROFILING_SESSION_DURATION_MILLIS,
+                Rule.BUNDLE_KEY_PROFILING_SESSION_DURATION_MILLIS,
                 TEST_PROFILING_SESSION_DURATION_MILLIS);
 
-        RuleInternal rule =
-                new RuleInternal.Builder()
+        Rule rule =
+                new Rule.Builder()
                         .setName(TEST_RULE_NAME)
-                        .setConditionType(RuleInternal.CONDITION_TYPE_BINDER_SPAM)
+                        .setConditionType(Rule.CONDITION_TYPE_BINDER_SPAM)
                         .setRuleCondition(condition)
-                        .addAnomalyAction(RuleInternal.ACTION_TYPE_COLLECT_PROFILE)
+                        .addAnomalyAction(Rule.ACTION_TYPE_COLLECT_PROFILE)
                         .build();
 
         setupRule(rule);
@@ -506,14 +499,14 @@ public final class BinderSpamAnomalyDetectorTests {
 
     @Test
     public void onDataAvailable_withoutCustomProfilingSessionDuration_usesDefaultDuration() {
-        RuleInternal rule =
-                new RuleInternal.Builder()
+        Rule rule =
+                new Rule.Builder()
                         .setName(TEST_RULE_NAME)
-                        .setConditionType(RuleInternal.CONDITION_TYPE_BINDER_SPAM)
+                        .setConditionType(Rule.CONDITION_TYPE_BINDER_SPAM)
                         .setRuleCondition(
                                 createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT)
                                         .getRuleCondition())
-                        .addAnomalyAction(RuleInternal.ACTION_TYPE_COLLECT_PROFILE)
+                        .addAnomalyAction(Rule.ACTION_TYPE_COLLECT_PROFILE)
                         .build();
 
         setupRule(rule);
@@ -612,38 +605,36 @@ public final class BinderSpamAnomalyDetectorTests {
                 ANOMALY_STATS_BINDER_SPAM_ATOM_ID, AnomalyStatsAtomsLog.ANOMALY_STATS_BINDER_SPAM);
     }
 
-    private RuleInternal createRuleWithPerSecondRate(String name, int limit) {
+    private Rule createRuleWithPerSecondRate(String name, int limit) {
         return createRule(name, limit, /* intervalMillis = 1s */ 1000, TEST_INTERFACE, TEST_METHOD);
     }
 
-    private RuleInternal createRuleWithPerMinuteRate(String name, int limit) {
+    private Rule createRuleWithPerMinuteRate(String name, int limit) {
         return createRule(
                 name, limit, /* intervalMillis = 60s */ 60 * 1000, TEST_INTERFACE, TEST_METHOD);
     }
 
-    private RuleInternal createRule(
+    private Rule createRule(
             String name, int limit, long intervalMillis, String interfaceName, String methodName) {
         Bundle condition = new Bundle();
-        condition.putString(
-                RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME, interfaceName);
-        condition.putString(RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME, methodName);
-        condition.putInt(RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT, limit);
+        condition.putString(Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME, interfaceName);
+        condition.putString(Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME, methodName);
+        condition.putInt(Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT, limit);
         condition.putLong(
-                RuleInternal.BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS,
-                intervalMillis);
-        return new RuleInternal.Builder()
+                Rule.BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS, intervalMillis);
+        return new Rule.Builder()
                 .setName(name)
-                .setConditionType(RuleInternal.CONDITION_TYPE_BINDER_SPAM)
+                .setConditionType(Rule.CONDITION_TYPE_BINDER_SPAM)
                 .setRuleCondition(condition)
-                .addAnomalyAction(RuleInternal.ACTION_TYPE_LOG)
+                .addAnomalyAction(Rule.ACTION_TYPE_LOG)
                 .build();
     }
 
-    private void setupRule(RuleInternal rule) {
+    private void setupRule(Rule rule) {
         setupRules(Set.of(rule));
     }
 
-    private void setupRules(Set<RuleInternal> rules) {
+    private void setupRules(Set<Rule> rules) {
         ArgumentCaptor<OutcomeReceiver<BinderSpamData, Throwable>> receiverCaptor =
                 ArgumentCaptor.forClass(OutcomeReceiver.class);
         mDetector.setRules(rules);
@@ -691,7 +682,7 @@ public final class BinderSpamAnomalyDetectorTests {
     @Test
     public void factory_getConditionType_returnsCorrectType() {
         assertThat(BinderSpamAnomalyDetector.FACTORY.getConditionType())
-                .isEqualTo(RuleInternal.CONDITION_TYPE_BINDER_SPAM);
+                .isEqualTo(Rule.CONDITION_TYPE_BINDER_SPAM);
     }
 
     @Test
@@ -707,7 +698,7 @@ public final class BinderSpamAnomalyDetectorTests {
         when(mMockCollector.subscribe(any(), any())).thenReturn(id);
 
         // First set some rules to subscribe
-        RuleInternal rule = createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT);
+        Rule rule = createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT);
         mDetector.setRules(Set.of(rule));
         verify(mMockCollector).subscribe(any(), any());
 
@@ -722,7 +713,7 @@ public final class BinderSpamAnomalyDetectorTests {
         when(mMockRegistry.getSignalCollector(BinderSpamConfigList.class, BinderSpamData.class))
                 .thenReturn(null);
 
-        RuleInternal rule = createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT);
+        Rule rule = createRuleWithPerSecondRate(TEST_RULE_NAME, TEST_CALL_LIMIT);
 
         // Should not crash, just return early
         mDetector.setRules(Set.of(rule));

@@ -20,7 +20,7 @@ import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.os.Handler;
 import android.os.OutcomeReceiver;
-import android.os.profiling.anomaly.RuleInternal.ConditionTypeInternal;
+import android.os.profiling.anomaly.Rule;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
@@ -118,7 +118,7 @@ public final class ProfilingRateLimiterImpl implements ProfilingRateLimiter {
     @Override
     public boolean isRequestAllowed(
             int uid,
-            @ConditionTypeInternal String conditionType,
+            @Rule.ConditionType String conditionType,
             @Nullable Map<String, String> signature) {
         synchronized (mStateLock) {
             if (!mIsRateLimiterEnabled) {
