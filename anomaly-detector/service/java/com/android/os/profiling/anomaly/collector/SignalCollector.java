@@ -46,6 +46,8 @@ public interface SignalCollector<T extends SignalCollectorConfig, U extends Sign
      * <p>This method should be used for push mode (active mode) subscriptions where the collector
      * actively pushes data updates to the listener.
      *
+     * <p>Implementations must ensure that this method is thread-safe.
+     *
      * @param config The specific configuration for the data stream.
      * @param listener The callback to receive data updates or errors.
      * @return A {@link SubscriptionId} representing the unique handle for this subscription. This
@@ -74,6 +76,8 @@ public interface SignalCollector<T extends SignalCollectorConfig, U extends Sign
     /**
      * Unsubscribes from a previously established data stream using its handle. Once unsubscribed,
      * no further data will be delivered for this handle.
+     *
+     * <p>Implementations must ensure that this method is thread-safe.
      *
      * @param subscriptionId The {@link SubscriptionId} of the subscription to cancel.
      * @throws IllegalArgumentException if the handle is invalid or not found.
