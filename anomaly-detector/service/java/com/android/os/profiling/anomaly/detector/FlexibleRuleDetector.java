@@ -30,19 +30,26 @@ import android.util.LongSparseArray;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.os.profiling.anomaly.attribute.SummaryAttribute;
+import com.android.os.profiling.anomaly.attribute.UidAttribute;
 import com.android.os.profiling.anomaly.collector.FlexibleConfig;
 import com.android.os.profiling.anomaly.collector.FlexibleData;
 import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SubscriptionId;
 import com.android.os.profiling.anomaly.core.AnomalyDetector;
+import com.android.os.profiling.anomaly.core.AnomalyReport;
 import com.android.os.profiling.anomaly.core.SignalCollectorRegistry;
 import com.android.os.profiling.anomaly.core.SignalTypeId;
+import com.android.os.profiling.anomaly.engine.EvaluationContext;
 import com.android.os.profiling.anomaly.engine.EvaluationNode;
 import com.android.os.profiling.anomaly.engine.EvaluationNodeFactory;
+import com.android.os.profiling.anomaly.internal.AnomalyReportImpl;
 import com.android.os.profiling.anomaly.util.LogUtil;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -81,6 +88,7 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
 
     @Override
     public void setRules(@Nullable Set<Rule> rules) {
+        List<RuleState> statesToUnsubscribe = new ArrayList<>();
         synchronized (mWriteLock) {
             LongSparseArray<RuleState> currentActive = mActiveRules;
 
@@ -101,14 +109,16 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
 
             mActiveRules = newActiveMap;
 
-            // Unsubscribe rules that are no longer active
+            // Collect rules that are no longer active
             for (int i = 0; i < currentActive.size(); i++) {
                 long ruleId = currentActive.keyAt(i);
-                RuleState oldState = currentActive.valueAt(i);
                 if (newActiveMap.get(ruleId) == null) {
-                    unsubscribeState(oldState);
+                    statesToUnsubscribe.add(currentActive.valueAt(i));
                 }
             }
+        }
+        for (RuleState oldState : statesToUnsubscribe) {
+            unsubscribeState(oldState);
         }
     }
 
@@ -197,6 +207,11 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
         boolean hasTrigger = false;
         for (RuleDataSource source : sources) {
             String alias = source.getAlias();
+            String collectorName = source.getCollectorName();
+            if (alias == null || collectorName == null) {
+                sLog.w("Null source alias or collector name in rule ID " + rule.getRuleId());
+                return false;
+            }
             if (dataSourcesMap.containsKey(alias)) {
                 sLog.w(
                         "Duplicate data source alias '"
@@ -210,7 +225,6 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
                 hasTrigger = true;
             }
 
-            String collectorName = source.getCollectorName();
             SignalCollector<FlexibleConfig, FlexibleData> collector =
                     registry.getSignalCollector(collectorName);
             if (source.isTrigger() && collector == null) {
@@ -266,8 +280,11 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
                 if (data == null) {
                     return;
                 }
-                // TODO(b/528358346): Implemented in descendant change: AST evaluation and
-                // anomaly reporting.
+                try {
+                    onTriggerDataAvailable(ruleId, alias, data);
+                } catch (Throwable t) {
+                    sLog.e("Error processing trigger data for rule ID " + ruleId, t);
+                }
             }
 
             @Override
@@ -283,5 +300,36 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
     public void onSignalCollectorUnregistered(@NonNull SignalTypeId signalTypeId) {
         // TODO(b/528358346): Implemented in descendant change: dynamic collector
         // unregistration handling.
+    }
+
+    /** Handles incoming asynchronous trigger events from signal collectors. */
+    private void onTriggerDataAvailable(
+            long ruleId, @NonNull String triggerAlias, @NonNull FlexibleData triggerData) {
+        RuleState state = mActiveRules.get(ruleId);
+        // The state might be null if a concurrent update replaced mActiveRules, or
+        // !isActive() if it was deactivated in unsubscribeState() but the listener
+        // was not yet fully unsubscribed. Both are benign edge-cases.
+        if (state == null || !state.isActive()) {
+            return;
+        }
+
+        EvaluationContext context = new EvaluationContextImpl(triggerAlias, triggerData, state);
+        Object result = state.evaluationRoot().evaluate(context);
+
+        if (Boolean.TRUE.equals(result)) {
+            String summary =
+                    "Flexible rule anomaly detected for rule '"
+                            + state.rule().getName()
+                            + "' (ID: "
+                            + ruleId
+                            + ")";
+            AnomalyReport report =
+                    new AnomalyReportImpl.Builder(state.rule())
+                            .addAttribute(new UidAttribute(triggerData.getUid()))
+                            .addAttribute(new SummaryAttribute(summary))
+                            .build();
+
+            reportAnomaly(report);
+        }
     }
 }
