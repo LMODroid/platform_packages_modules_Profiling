@@ -64,6 +64,7 @@ import com.android.os.profiling.anomaly.core.AnomalyHandlerRegistry;
 import com.android.os.profiling.anomaly.core.RuleStorage;
 import com.android.os.profiling.anomaly.core.SignalCollectorRegistry;
 import com.android.os.profiling.anomaly.detector.BinderSpamAnomalyDetector;
+import com.android.os.profiling.anomaly.detector.FlexibleRuleDetector;
 import com.android.os.profiling.anomaly.internal.AnomalyDetectorControllerImpl;
 import com.android.os.profiling.anomaly.internal.AnomalyDetectorRegistryImpl;
 import com.android.os.profiling.anomaly.internal.AnomalyHandlerRegistryImpl;
@@ -118,7 +119,7 @@ public final class AnomalyDetectorService extends SystemService {
     @VisibleForTesting final AnomalyDetectorManagerLocal mLocalManager;
     private final SignalCollectorRegistry mSignalCollectorRegistry;
 
-    @VisibleForTesting final AnomalyDetectorControllerImpl mController;
+    private final AnomalyDetectorControllerImpl mController;
     @VisibleForTesting final ProfilingRateLimiter mProfilingRateLimiter;
     private final Executor mIoExecutor;
     private final File mAnomalyServiceDir;
@@ -205,8 +206,12 @@ public final class AnomalyDetectorService extends SystemService {
 
         // Manually create the set of all known detector factories.
         // This is the central place to register a new detector with the system.
-        Set<AnomalyDetector.AnomalyDetectorFactory> allFactories =
-                Set.of(BinderSpamAnomalyDetector.FACTORY);
+        Set<AnomalyDetector.AnomalyDetectorFactory> allFactories;
+        if (anomalyDetectorRuleEngine()) {
+            allFactories = Set.of(BinderSpamAnomalyDetector.FACTORY, FlexibleRuleDetector.FACTORY);
+        } else {
+            allFactories = Set.of(BinderSpamAnomalyDetector.FACTORY);
+        }
 
         AnomalyDetectorRegistry anomalyDetectorRegistry =
                 new AnomalyDetectorRegistryImpl(allFactories);
@@ -487,5 +492,10 @@ public final class AnomalyDetectorService extends SystemService {
         public void unregisterSignalCollector(@NonNull String name) {
             mSignalCollectorRegistry.unregisterSignalCollector(name);
         }
+    }
+
+    @VisibleForTesting
+    AnomalyDetectorControllerImpl getController() {
+        return mController;
     }
 }

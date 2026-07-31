@@ -99,7 +99,16 @@ public final class FlexibleRuleDetectorTest {
     }
 
     @Test
-    public void setRules_validRuleWithTriggerCollector_activatesRuleAndSubscribesTrigger() {
+    public void factory_metadataAndInstantiation() {
+        AnomalyDetector detector = FlexibleRuleDetector.FACTORY.create(mMockRegistry);
+        assertThat(detector).isInstanceOf(FlexibleRuleDetector.class);
+        assertThat(FlexibleRuleDetector.FACTORY.getConditionType())
+                .isEqualTo(Rule.CONDITION_TYPE_FLEXIBLE_RULE);
+        assertThat(FlexibleRuleDetector.FACTORY.getRequiredSignalCollectorTypes()).isEmpty();
+    }
+
+    @Test
+    public void setRules_validRule_activatesRuleAndSubscribes() {
         RuleDataSource triggerSource =
                 new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
                         .setTrigger(true)

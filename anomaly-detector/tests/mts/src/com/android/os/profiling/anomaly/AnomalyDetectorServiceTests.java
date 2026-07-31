@@ -17,6 +17,8 @@
 package com.android.os.profiling.anomaly;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
@@ -29,6 +31,10 @@ import android.os.profiling.anomaly.Rule;
 import android.os.profiling.anomaly.RuleDataSource;
 import android.os.profiling.anomaly.RuleDataSourceParcel;
 import android.os.profiling.anomaly.RuleParcel;
+import android.os.profiling.anomaly.beta.flags.Flags;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
+import android.platform.test.flag.junit.SetFlagsRule;
 
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -63,6 +69,8 @@ import java.util.Collections;
 @RunWith(AndroidJUnit4.class)
 public final class AnomalyDetectorServiceTests {
     @org.junit.Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
+
+    @org.junit.Rule public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     @Mock private SignalCollector<TestConfig, TestData> mTestCollector;
     @Mock private SignalCollector<TestConfig, TestData> mAnotherTestCollector;
@@ -199,11 +207,11 @@ public final class AnomalyDetectorServiceTests {
                         .setRuleCondition(bundle)
                         .addAnomalyAction(Rule.ACTION_TYPE_LOG)
                         .build();
-        mService.mController.setRules(Collections.singleton(rule));
+        mService.getController().setRules(Collections.singleton(rule));
         final StringWriter stringWriter = new StringWriter();
         final PrintWriter pw = new PrintWriter(stringWriter);
 
-        assertTrue(mService.mController.getRules().size() == 1);
+        assertTrue(mService.getController().getRules().size() == 1);
 
         // The dump method checks DUMP permissions - which the test dosn't have.
         mService.mBinderService.dump(pw, new String[0]);
@@ -265,8 +273,8 @@ public final class AnomalyDetectorServiceTests {
 
             // Should successfully convert from IPC parcels and store the rule
             mService.mBinderService.setRules(Collections.singletonList(ruleParcel));
-            assertTrue(mService.mController.getRules().size() == 1);
-            Rule storedRule = mService.mController.getRules().iterator().next();
+            assertTrue(mService.getController().getRules().size() == 1);
+            Rule storedRule = mService.getController().getRules().iterator().next();
             assertTrue(Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(storedRule.getConditionType()));
             assertTrue(AstNode.NODE_TYPE_AND == storedRule.getConditionTree().getNodeType());
         } finally {
@@ -299,9 +307,9 @@ public final class AnomalyDetectorServiceTests {
             ruleParcel.anomalyActions = new int[] {Rule.ACTION_TYPE_LOG};
 
             mService.mBinderService.setRules(Collections.singletonList(ruleParcel));
-            assertTrue(mService.mController.getRules().size() == 1);
+            assertTrue(mService.getController().getRules().size() == 1);
 
-            Rule storedRule = mService.mController.getRules().iterator().next();
+            Rule storedRule = mService.getController().getRules().iterator().next();
             assertTrue(Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(storedRule.getConditionType()));
             assertTrue(AstNode.NODE_TYPE_AND == storedRule.getConditionTree().getNodeType());
             assertTrue(storedRule.getDataSources().size() == 1);
@@ -324,5 +332,23 @@ public final class AnomalyDetectorServiceTests {
     private <T extends SignalCollectorConfig, U extends SignalCollectorData> void registerCollector(
             Class<T> configType, Class<U> dataType, SignalCollector<T, U> collector) {
         mLocalManager.registerSignalCollector(configType, dataType, collector);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void testFlexibleRuleDetectorFactory_flagEnabled_registered() {
+        assertNotNull(
+                mService.getController()
+                        .getAnomalyDetectorRegistry()
+                        .getFactory(Rule.CONDITION_TYPE_FLEXIBLE_RULE));
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
+    public void testFlexibleRuleDetectorFactory_flagDisabled_notRegistered() {
+        assertNull(
+                mService.getController()
+                        .getAnomalyDetectorRegistry()
+                        .getFactory(Rule.CONDITION_TYPE_FLEXIBLE_RULE));
     }
 }
