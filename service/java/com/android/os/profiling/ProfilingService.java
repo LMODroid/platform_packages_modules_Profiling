@@ -53,13 +53,13 @@ import android.os.ProfilingTriggersWrapper;
 import android.os.QueuedResultsWrapper;
 import android.os.RemoteException;
 import android.os.Trace;
+import android.profiling.utils.FilePersistenceHelper;
 import android.profiling.utils.PerfettoMetadata;
 import android.profiling.utils.RateLimiterBase;
 import android.provider.DeviceConfig;
 import android.text.TextUtils;
 import android.util.ArrayMap;
 import android.util.ArraySet;
-import android.util.AtomicFile;
 import android.util.Log;
 import android.util.SparseArray;
 
@@ -801,92 +801,45 @@ public class ProfilingService extends IProfilingService.Stub {
      */
     @VisibleForTesting
     public void loadQueueFromPersistedData() {
-
-
         // Setup persist files
         try {
-            if (!setupPersistQueueFiles()) {
-                // If setting up the directory and file was unsuccessful then just return. Past and
-                // future queued results will be lost, but the feature as a whole still works.
-                if (debugLogsEnabled()) {
-                    Log.d(TAG, "Failed to setup queue persistence directory/files.");
+            if (mPersistQueueFile == null) {
+                if (!setupPersistQueueFiles()) {
+                    if (debugLogsEnabled()) {
+                        Log.d(TAG, "Failed to setup queue persistence directory/files.");
+                    }
+                    return;
                 }
-                return;
             }
         } catch (SecurityException e) {
-            // Can't access files.
             if (debugLogsEnabled()) {
                 Log.e(TAG, "Failed to setup queue persistence directory/files.", e);
             }
             return;
         }
 
-        // Check if file exists
-        try {
-            if (!mPersistQueueFile.exists()) {
-                // No file, nothing to load. This is an expected state for before the feature has
-                // ever been used or if the queue was emptied.
-                if (debugLogsEnabled()) {
-                    Log.d(TAG, "Queue persistence file does not exist, skipping load from disk.");
-                }
-                return;
+        // Read the file and parse proto.
+        QueuedResultsWrapper wrapper =
+                FilePersistenceHelper.readProto(mPersistQueueFile, QueuedResultsWrapper.parser());
+        boolean success = wrapper != null;
+        if (success) {
+            // Populate in memory records store
+            for (int i = 0; i < wrapper.getSessionsCount(); i++) {
+                QueuedResultsWrapper.TracingSession sessionsProto = wrapper.getSessions(i);
+                TracingSession session = new TracingSession(sessionsProto);
+                // Since we're populating the in memory store from the persisted queue we don't want
+                // to trigger a persist, so pass param false. If we did trigger the persist from
+                // here, it would overwrite the file with the first record only and then queue
+                // the remaining records for later, thereby leaving the persisted queue with
+                // less data than it currently contains and potentially leading to lost data in
+                // event of shutdown before the scheduled persist occurs.
+                moveSessionToQueue(session, false);
             }
-        } catch (SecurityException e) {
-            // Can't access file.
-            if (debugLogsEnabled()) {
-                Log.e(TAG, "Exception accessing queue persistence file", e);
-            }
-            return;
         }
-
-        // Read the file
-        AtomicFile persistFile = new AtomicFile(mPersistQueueFile);
-        byte[] bytes;
-        try {
-            bytes = persistFile.readFully();
-        } catch (IOException e) {
-            if (debugLogsEnabled()) {
-                Log.e(TAG, "Exception reading queue persistence file", e);
-            }
-            // Failed to read the file. No reason to believe we'll have better luck next time,
-            // delete the file and return. Results in the queue will be lost.
+        if ((!success || wrapper.getSessionsCount() == 0)
+                && mPersistQueueFile != null
+                && mPersistQueueFile.exists()) {
             deletePersistQueueFile();
-            return;
-        }
-        if (bytes.length == 0) {
-            if (debugLogsEnabled()) {
-                Log.d(TAG, "Queue persistence file is empty, skipping load from disk.");
-            }
-            // Empty queue persist file. Delete the file and return.
-            deletePersistQueueFile();
-            return;
-        }
-
-        // Parse file bytes to proto
-        QueuedResultsWrapper wrapper;
-        try {
-            wrapper = QueuedResultsWrapper.parseFrom(bytes);
-        } catch (Exception e) {
-            if (debugLogsEnabled()) {
-                Log.e(TAG, "Error parsing proto from persisted bytes", e);
-            }
-            // Failed to parse the file contents. No reason to believe we'll have better luck next
-            // time, delete the file and return. Results in the queue will be lost.
-            deletePersistQueueFile();
-            return;
-        }
-
-        // Populate in memory records store
-        for (int i = 0; i < wrapper.getSessionsCount(); i++) {
-            QueuedResultsWrapper.TracingSession sessionsProto = wrapper.getSessions(i);
-            TracingSession session = new TracingSession(sessionsProto);
-            // Since we're populating the in memory store from the persisted queue we don't want to
-            // trigger a persist, so pass param false. If we did trigger the persist from here, it
-            // would overwrite the file with the first record only and then queue the remaining
-            // records for later, thereby leaving the persisted queue with less data than it
-            // currently contains and potentially leading to lost data in event of shutdown before
-            // the scheduled persist occurs.
-            moveSessionToQueue(session, false);
         }
     }
 
@@ -900,94 +853,45 @@ public class ProfilingService extends IProfilingService.Stub {
     public void loadAppTriggersFromPersistedData() {
         // Setup persist files
         try {
-            if (!setupPersistAppTriggerFiles()) {
-                // If setting up the directory and file was unsuccessful then just return without
-                // marking loaded so it can be tried again.
-                if (debugLogsEnabled()) {
-                    Log.d(TAG, "Failed to setup app trigger persistence directory/files.");
+            if (mPersistAppTriggersFile == null) {
+                if (!setupPersistAppTriggerFiles()) {
+                    if (debugLogsEnabled()) {
+                        Log.d(TAG, "Failed to setup app trigger persistence directory/files.");
+                    }
+                    return;
                 }
-                return;
             }
         } catch (SecurityException e) {
-            // Can't access files.
             Log.w(TAG, "Failed to setup app trigger persistence directory/files.", e);
             return;
         }
 
-        // Check if file exists
-        try {
-            if (!mPersistAppTriggersFile.exists()) {
-                // No file, nothing to load. This is an expected state for before the feature has
-                // ever been used or if the triggers were empty.
-                if (debugLogsEnabled()) {
-                    Log.d(
-                            TAG,
-                            "App trigger persistence file does not exist, skipping load from "
-                                    + "disk.");
-                }
-                mAppTriggersLoaded = true;
-                return;
-            }
-        } catch (SecurityException e) {
-            // Can't access file.
-            if (debugLogsEnabled()) {
-                Log.e(TAG, "Exception accessing app triggers persistence file", e);
-            }
-            return;
-        }
-
-        // Read the file
-        AtomicFile persistFile = new AtomicFile(mPersistAppTriggersFile);
-        byte[] bytes;
-        try {
-            bytes = persistFile.readFully();
-        } catch (IOException e) {
-            Log.w(TAG, "Exception reading app triggers persistence file", e);
-            // Failed to read the file. No reason to believe we'll have better luck next time,
-            // delete the file and return. Persisted triggers will be lost until the app re-adds
-            // them.
-            deletePersistAppTriggersFile();
-            mAppTriggersLoaded = true;
-            return;
-        }
-        if (bytes.length == 0) {
-            if (debugLogsEnabled()) {
-                Log.d(TAG, "App triggers persistence file empty, skipping load from disk.");
-            }
-            // Empty app triggers persist file. Delete the file, mark loaded, and return.
-            deletePersistAppTriggersFile();
-            mAppTriggersLoaded = true;
-            return;
-        }
-
-        // Parse file bytes to proto
-        ProfilingTriggersWrapper wrapper;
-        try {
-            wrapper = ProfilingTriggersWrapper.parseFrom(bytes);
-        } catch (Exception e) {
-            Log.w(TAG, "Error parsing proto from persisted bytes", e);
-            // Failed to parse the file contents. No reason to believe we'll have better luck next
-            // time, delete the file, mark loaded, and return. Persisted app triggers will be lost
-            // until re-added by the app.
-            deletePersistAppTriggersFile();
-            mAppTriggersLoaded = true;
-            return;
-        }
-
-        // Populate in memory app triggers store
-        for (int i = 0; i < wrapper.getTriggersCount(); i++) {
-            ProfilingTriggersWrapper.ProfilingTrigger triggerProto = wrapper.getTriggers(i);
-            try {
-                addTrigger(new ProfilingTriggerData(triggerProto), false);
-            } catch (IllegalArgumentException e) {
-                // If this exception is thrown, then a trigger was added with an unsupported type.
-                // Ignore and continue.
-                if (debugLogsEnabled()) {
-                    Log.w(TAG, "Trigger loaded from storage with invalid type", e);
+        // Read the file and parse proto.
+        ProfilingTriggersWrapper wrapper =
+                FilePersistenceHelper.readProto(
+                        mPersistAppTriggersFile, ProfilingTriggersWrapper.parser());
+        boolean success = wrapper != null;
+        if (success) {
+            // Populate in memory app triggers store
+            for (int i = 0; i < wrapper.getTriggersCount(); i++) {
+                ProfilingTriggersWrapper.ProfilingTrigger triggerProto = wrapper.getTriggers(i);
+                try {
+                    addTrigger(new ProfilingTriggerData(triggerProto), false);
+                } catch (IllegalArgumentException e) {
+                    // If this exception is thrown, then a trigger was added with an unsupported
+                    // type.
+                    // Ignore and continue.
+                    if (debugLogsEnabled()) {
+                        Log.w(TAG, "Trigger loaded from storage with invalid type", e);
+                    }
                 }
             }
         }
-
+        if ((!success || wrapper.getTriggersCount() == 0)
+                && mPersistAppTriggersFile != null
+                && mPersistAppTriggersFile.exists()) {
+            deletePersistAppTriggersFile();
+        }
         mAppTriggersLoaded = true;
     }
 
@@ -4760,11 +4664,6 @@ public class ProfilingService extends IProfilingService.Stub {
                     return;
                 }
             }
-
-            if (!mPersistQueueFile.exists()) {
-                // File doesn't exist, try to create it.
-                mPersistQueueFile.createNewFile();
-            }
         } catch (Exception e) {
             if (debugLogsEnabled()) {
                 Log.e(TAG, "Exception accessing persisted records store.", e);
@@ -4791,8 +4690,6 @@ public class ProfilingService extends IProfilingService.Stub {
         }
 
         if (!recordAdded) {
-            // No results, nothing to persist, delete the file as it may contain results that are no
-            // longer meaningful and will just increase future work and then return.
             deletePersistQueueFile();
             if (debugLogsEnabled()) {
                 Log.d(TAG, "No results to persist, deleting persisted queue file.");
@@ -4800,27 +4697,15 @@ public class ProfilingService extends IProfilingService.Stub {
             return;
         }
 
-        QueuedResultsWrapper queuedResultsWrapper = builder.build();
-
         // Write to disk
-        byte[] protoBytes = queuedResultsWrapper.toByteArray();
-        AtomicFile persistFile = new AtomicFile(mPersistQueueFile);
-        FileOutputStream out = null;
-        try {
-            out = persistFile.startWrite();
-            out.write(protoBytes);
-            persistFile.finishWrite(out);
+        boolean success = FilePersistenceHelper.writeProto(mPersistQueueFile, builder.build());
+        if (success) {
             synchronized (mLock) {
                 mLastPersistedTimestampMs = System.currentTimeMillis();
             }
             if (debugLogsEnabled()) {
                 Log.d(TAG, "Successfully persisted queue to disk.");
             }
-        } catch (IOException e) {
-            if (debugLogsEnabled()) {
-                Log.e(TAG, "Exception writing queued results", e);
-            }
-            persistFile.failWrite(out);
         }
     }
 
@@ -4842,11 +4727,6 @@ public class ProfilingService extends IProfilingService.Stub {
                     return;
                 }
             }
-
-            if (!mPersistAppTriggersFile.exists()) {
-                // File doesn't exist, try to create it.
-                mPersistAppTriggersFile.createNewFile();
-            }
         } catch (Exception e) {
             if (debugLogsEnabled()) {
                 Log.e(TAG, "Exception accessing persisted app triggers store.", e);
@@ -4859,24 +4739,13 @@ public class ProfilingService extends IProfilingService.Stub {
 
         forEachTrigger(mAppTriggers.getMap(), (trigger) -> builder.addTriggers(trigger.toProto()));
 
-        ProfilingTriggersWrapper queuedTriggersWrapper = builder.build();
-
         // Write to disk
-        byte[] protoBytes = queuedTriggersWrapper.toByteArray();
-        AtomicFile persistFile = new AtomicFile(mPersistAppTriggersFile);
-        FileOutputStream out = null;
-        try {
-            out = persistFile.startWrite();
-            out.write(protoBytes);
-            persistFile.finishWrite(out);
+        boolean success =
+                FilePersistenceHelper.writeProto(mPersistAppTriggersFile, builder.build());
+        if (success) {
             synchronized (mLock) {
                 mLastPersistedTimestampMs = System.currentTimeMillis();
             }
-        } catch (IOException e) {
-            if (debugLogsEnabled()) {
-                Log.e(TAG, "Exception writing app triggers", e);
-            }
-            persistFile.failWrite(out);
         }
     }
 

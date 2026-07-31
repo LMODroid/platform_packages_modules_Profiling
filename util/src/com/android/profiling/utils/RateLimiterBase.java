@@ -23,7 +23,6 @@ import android.os.Handler;
 import android.os.RateLimiterRecordsWrapper;
 import android.os.SystemClock;
 import android.os.profiling.ProfilingStatsLog;
-import android.util.AtomicFile;
 import android.util.Log;
 import android.util.SparseIntArray;
 
@@ -31,7 +30,6 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -288,7 +286,7 @@ public abstract class RateLimiterBase {
      * <p>Skips if {@link mPersistFile} is not accessible to write to.
      */
     public void persistToDisk() {
-        // Check if file exists
+        // Setup persist files
         try {
             synchronized (mLock) {
                 if (mPersistFile == null) {
@@ -299,23 +297,13 @@ public abstract class RateLimiterBase {
                         return;
                     }
                 }
-
-                if (!mPersistFile.exists()) {
-                    // File doesn't exist, try to create it.
-                    if (DEBUG) {
-                        Log.d(TAG, "Failed to find existing persist file, create it.");
-                    }
-                    if (!mPersistFile.createNewFile()) {
-                        Log.e(TAG, "Failed to create persist file.");
-                    }
-                }
             }
         } catch (Exception e) {
             Log.e(TAG, "Exception accessing persisted records", e);
             return;
         }
 
-        byte[] protoBytes;
+        RateLimiterRecordsWrapper outerWrapper;
         synchronized (mLock) {
             // Persist using the longest time range entry group only as this will contain all
             // records for the smaller groups.
@@ -325,38 +313,31 @@ public abstract class RateLimiterBase {
             pastRunsLongestTimeRange.cleanUpOldRecords();
 
             // Generate proto for records.
-            RateLimiterRecordsWrapper outerWrapper =
+            outerWrapper =
                     RateLimiterRecordsWrapper.newBuilder()
                             .setRecords(pastRunsLongestTimeRange.toProto())
                             .build();
-
-            protoBytes = outerWrapper.toByteArray();
         }
 
-        // Write to disk. Use mWriteLock to serialize I/O and avoid concurrent AtomicFile conflicts.
+        // Write to disk. Use mWriteLock to serialize I/O.
         synchronized (mWriteLock) {
-            AtomicFile persistFile;
+            File file;
             synchronized (mLock) {
-                if (mPersistFile == null) {
-                    Log.e(TAG, "No file found to serialize rate limiter data.");
-                    return;
-                }
-                persistFile = new AtomicFile(mPersistFile);
+                file = mPersistFile;
             }
-            FileOutputStream out = null;
-            try {
-                out = persistFile.startWrite();
-                out.write(protoBytes);
-                persistFile.finishWrite(out);
+            if (file == null) {
+                Log.e(TAG, "No file found to serialize rate limiter data.");
+                return;
+            }
+
+            boolean success = FilePersistenceHelper.writeProto(file, outerWrapper);
+            if (success) {
                 synchronized (mLock) {
                     mLastPersistedTimestampMs = mInjector.getCurrentTimeMillis();
                 }
                 if (DEBUG) {
-                    Log.d(TAG, "Wrote rate limiter data to file=" + mPersistFile.getAbsolutePath());
+                    Log.d(TAG, "Wrote rate limiter data to file=" + file.getAbsolutePath());
                 }
-            } catch (IOException e) {
-                Log.e(TAG, "Exception writing records", e);
-                persistFile.failWrite(out);
             }
         }
     }
@@ -412,31 +393,7 @@ public abstract class RateLimiterBase {
                 return;
             }
 
-            // Read the file
-            AtomicFile persistFile = new AtomicFile(mPersistFile);
-            byte[] bytes;
-            try {
-                bytes = persistFile.readFully();
-            } catch (IOException e) {
-                Log.wtf(TAG, "Exception reading persist file", e);
-                StatsLogger.logStorageFailure(
-                        StatsLogger.STORAGE_FAILURE_READ_PERSIST_FILE_IO_EXCEPTION);
-                mHadStorageFailures = true;
-
-                // We already handled no file case above and empty file would not result in
-                // exception so this is a problem reading the file. Attempt remediation.
-                if (handleBadFile()) {
-                    // Successfully remediated bad state! Mark ready to use.
-                    mDataLoaded.set(true);
-                } else {
-                    // Failed to remediate bad state. Feature disabled.
-                    mDataLoaded.set(false);
-                }
-                // Return either way as {@link handleBadFile} handles the entirety of remediating
-                // the bad state and the remainder of this method is no longer applicable.
-                return;
-            }
-            if (bytes.length == 0) {
+            if (mPersistFile.length() == 0) {
                 // Empty file, nothing to load. This is an expected state for before the feature
                 // persists so mark ready to use and return.
                 if (DEBUG) Log.d(TAG, "Persist file is empty, skipping load from disk.");
@@ -444,14 +401,19 @@ public abstract class RateLimiterBase {
                 return;
             }
 
-            // Parse file bytes to proto
-            RateLimiterRecordsWrapper outerWrapper;
-            try {
-                outerWrapper = RateLimiterRecordsWrapper.parseFrom(bytes);
-            } catch (Exception e) {
-                // Failed to parse. Attempt remediation.
-                Log.e(TAG, "Error parsing proto from persisted bytes", e);
+            // Read the file and parse to proto.
+            RateLimiterRecordsWrapper outerWrapper =
+                    FilePersistenceHelper.readProto(
+                            mPersistFile, RateLimiterRecordsWrapper.parser());
+
+            if (outerWrapper == null) {
+                Log.wtf(TAG, "Exception reading persist file or file corrupt");
+                StatsLogger.logStorageFailure(
+                        StatsLogger.STORAGE_FAILURE_READ_PERSIST_FILE_IO_EXCEPTION);
                 mHadStorageFailures = true;
+
+                // We already handled no file case above, so if it is null it is either IOException
+                // or parse error. Attempt remediation.
                 if (handleBadFile()) {
                     // Successfully remediated bad state! Mark ready to use.
                     mDataLoaded.set(true);
