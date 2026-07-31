@@ -16,10 +16,16 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_ADD;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_DIV;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_MUL;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_SUB;
+
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.os.profiling.anomaly.AstNode;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -27,7 +33,7 @@ import java.util.Objects;
 
 /** Evaluation node for mathematical operations. */
 @Hide
-public class MathNode extends EvaluationNode {
+public final class MathNode extends EvaluationNode {
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({OP_ADD, OP_SUB, OP_MUL, OP_DIV})
     public @interface Op {}
@@ -41,10 +47,29 @@ public class MathNode extends EvaluationNode {
     private final EvaluationNode mLeft;
     private final EvaluationNode mRight;
 
-    public MathNode(@Op int op, @NonNull EvaluationNode left, @NonNull EvaluationNode right) {
+    private MathNode(@Op int op, @NonNull EvaluationNode left, @NonNull EvaluationNode right) {
         mOp = op;
         mLeft = Objects.requireNonNull(left);
         mRight = Objects.requireNonNull(right);
+    }
+
+    static MathNode from(@NonNull AstNode astNode) {
+        EvaluationNodeFactory.validateChildCount(astNode, 2);
+        @Op int op = parseOp(astNode.getNodeType());
+        return new MathNode(
+                op,
+                EvaluationNodeFactory.createChild(astNode, 0),
+                EvaluationNodeFactory.createChild(astNode, 1));
+    }
+
+    private static @Op int parseOp(int nodeType) {
+        return switch (nodeType) {
+            case NODE_TYPE_ADD -> OP_ADD;
+            case NODE_TYPE_SUB -> OP_SUB;
+            case NODE_TYPE_MUL -> OP_MUL;
+            case NODE_TYPE_DIV -> OP_DIV;
+            default -> throw new IllegalArgumentException("Unknown math node type: " + nodeType);
+        };
     }
 
     @Override

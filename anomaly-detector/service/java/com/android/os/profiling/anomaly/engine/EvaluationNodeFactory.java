@@ -84,78 +84,18 @@ public final class EvaluationNodeFactory {
                 });
 
         // Relational Operators
-        map.put(
-                AstNode.NODE_TYPE_GT,
-                node -> {
-                    validateChildCount(node, 2);
-                    return new RelationalNode(
-                            RelationalNode.OP_GT, createChild(node, 0), createChild(node, 1));
-                });
-        map.put(
-                AstNode.NODE_TYPE_LT,
-                node -> {
-                    validateChildCount(node, 2);
-                    return new RelationalNode(
-                            RelationalNode.OP_LT, createChild(node, 0), createChild(node, 1));
-                });
-        map.put(
-                AstNode.NODE_TYPE_GTE,
-                node -> {
-                    validateChildCount(node, 2);
-                    return new RelationalNode(
-                            RelationalNode.OP_GTE, createChild(node, 0), createChild(node, 1));
-                });
-        map.put(
-                AstNode.NODE_TYPE_LTE,
-                node -> {
-                    validateChildCount(node, 2);
-                    return new RelationalNode(
-                            RelationalNode.OP_LTE, createChild(node, 0), createChild(node, 1));
-                });
-        map.put(
-                AstNode.NODE_TYPE_EQ,
-                node -> {
-                    validateChildCount(node, 2);
-                    return new RelationalNode(
-                            RelationalNode.OP_EQ, createChild(node, 0), createChild(node, 1));
-                });
-        map.put(
-                AstNode.NODE_TYPE_NEQ,
-                node -> {
-                    validateChildCount(node, 2);
-                    return new RelationalNode(
-                            RelationalNode.OP_NEQ, createChild(node, 0), createChild(node, 1));
-                });
+        map.put(AstNode.NODE_TYPE_GT, RelationalNode::from);
+        map.put(AstNode.NODE_TYPE_LT, RelationalNode::from);
+        map.put(AstNode.NODE_TYPE_GTE, RelationalNode::from);
+        map.put(AstNode.NODE_TYPE_LTE, RelationalNode::from);
+        map.put(AstNode.NODE_TYPE_EQ, RelationalNode::from);
+        map.put(AstNode.NODE_TYPE_NEQ, RelationalNode::from);
 
-        // Math Operators
-        map.put(
-                AstNode.NODE_TYPE_ADD,
-                node -> {
-                    validateChildCount(node, 2);
-                    return new MathNode(
-                            MathNode.OP_ADD, createChild(node, 0), createChild(node, 1));
-                });
-        map.put(
-                AstNode.NODE_TYPE_SUB,
-                node -> {
-                    validateChildCount(node, 2);
-                    return new MathNode(
-                            MathNode.OP_SUB, createChild(node, 0), createChild(node, 1));
-                });
-        map.put(
-                AstNode.NODE_TYPE_MUL,
-                node -> {
-                    validateChildCount(node, 2);
-                    return new MathNode(
-                            MathNode.OP_MUL, createChild(node, 0), createChild(node, 1));
-                });
-        map.put(
-                AstNode.NODE_TYPE_DIV,
-                node -> {
-                    validateChildCount(node, 2);
-                    return new MathNode(
-                            MathNode.OP_DIV, createChild(node, 0), createChild(node, 1));
-                });
+        // Arithmetic Operators
+        map.put(AstNode.NODE_TYPE_ADD, MathNode::from);
+        map.put(AstNode.NODE_TYPE_SUB, MathNode::from);
+        map.put(AstNode.NODE_TYPE_MUL, MathNode::from);
+        map.put(AstNode.NODE_TYPE_DIV, MathNode::from);
 
         // Array Reduction Operators
         map.put(
