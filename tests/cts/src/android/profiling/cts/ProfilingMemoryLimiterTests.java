@@ -144,7 +144,7 @@ public class ProfilingMemoryLimiterTests {
         String pid = executeShellCmd("pidof " + STUB_PACKAGE_NAME).trim();
 
         // Set a 10MB limit to trigger the anomaly quickly.
-        executeShellCmd("am memory-limiter manual -p %s 10MB", pid);
+        executeShellCmd("am memory-limiter manual %s 10", pid);
 
         Log.d(TAG, "Waiting for broadcast receiver");
         if (!mResultReceiverFilter.waitForBroadcast()) {
