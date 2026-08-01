@@ -16,10 +16,18 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_EQ;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_GT;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_GTE;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_LT;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_LTE;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_NEQ;
+
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.os.profiling.anomaly.AstNode;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -27,7 +35,7 @@ import java.util.Objects;
 
 /** Evaluation node for relational operations. */
 @Hide
-public class RelationalNode extends EvaluationNode {
+public final class RelationalNode extends EvaluationNode {
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({OP_GT, OP_LT, OP_GTE, OP_LTE, OP_EQ, OP_NEQ})
     public @interface Op {}
@@ -43,10 +51,33 @@ public class RelationalNode extends EvaluationNode {
     private final EvaluationNode mLeft;
     private final EvaluationNode mRight;
 
-    public RelationalNode(@Op int op, @NonNull EvaluationNode left, @NonNull EvaluationNode right) {
+    private RelationalNode(
+            @Op int op, @NonNull EvaluationNode left, @NonNull EvaluationNode right) {
         mOp = op;
         mLeft = Objects.requireNonNull(left);
         mRight = Objects.requireNonNull(right);
+    }
+
+    static RelationalNode from(@NonNull AstNode astNode) {
+        EvaluationNodeFactory.validateChildCount(astNode, 2);
+        @Op int op = parseOp(astNode.getNodeType());
+        return new RelationalNode(
+                op,
+                EvaluationNodeFactory.createChild(astNode, 0),
+                EvaluationNodeFactory.createChild(astNode, 1));
+    }
+
+    private static @Op int parseOp(int nodeType) {
+        return switch (nodeType) {
+            case NODE_TYPE_GT -> OP_GT;
+            case NODE_TYPE_LT -> OP_LT;
+            case NODE_TYPE_GTE -> OP_GTE;
+            case NODE_TYPE_LTE -> OP_LTE;
+            case NODE_TYPE_EQ -> OP_EQ;
+            case NODE_TYPE_NEQ -> OP_NEQ;
+            default ->
+                    throw new IllegalArgumentException("Unknown relational node type: " + nodeType);
+        };
     }
 
     @Override
