@@ -383,7 +383,7 @@ public final class AstNode implements Parcelable {
 
     /**
      * Returns the PersistableBundle parameter associated with the given key. This is typically used
-     * for nested configurations like query_params.
+     * for nested configurations like {@link #PARAM_KEY_QUERY_PARAMS}.
      *
      * @param key the parameter key to look up
      * @return the PersistableBundle value, or an empty bundle if the key does not exist
