@@ -22,6 +22,7 @@ import static android.os.profiling.anomaly.AstNode.NODE_TYPE_NULL;
 import static android.os.profiling.anomaly.AstNode.NODE_TYPE_SIGNAL_TIMESTAMP;
 import static android.os.profiling.anomaly.AstNode.NODE_TYPE_SIGNAL_VALUE;
 
+import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_COLLECTION;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_FIELD;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_QUERY_PARAMS;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_SOURCE;
@@ -63,6 +64,24 @@ final class AstTestUtils {
         return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
     }
 
+    static AstNode constNode(int[] value) {
+        PersistableBundle params = new PersistableBundle();
+        params.putIntArray(PARAM_KEY_VALUE, value);
+        return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
+    }
+
+    static AstNode constNode(double[] value) {
+        PersistableBundle params = new PersistableBundle();
+        params.putDoubleArray(PARAM_KEY_VALUE, value);
+        return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
+    }
+
+    static AstNode constNode(String[] value) {
+        PersistableBundle params = new PersistableBundle();
+        params.putStringArray(PARAM_KEY_VALUE, value);
+        return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
+    }
+
     static AstNode booleanNode(boolean value) {
         PersistableBundle params = new PersistableBundle();
         params.putBoolean(PARAM_KEY_VALUE, value);
@@ -93,7 +112,15 @@ final class AstTestUtils {
         return new AstNode.Builder(NODE_TYPE_SIGNAL_TIMESTAMP).build();
     }
 
-    public static AstNode astNode(int nodeType, AstNode... children) {
+    static AstNode collectionNode(AstNode... elements) {
+        AstNode.Builder builder = new AstNode.Builder(NODE_TYPE_COLLECTION);
+        for (AstNode element : elements) {
+            builder.addChild(element);
+        }
+        return builder.build();
+    }
+
+    static AstNode astNode(int nodeType, AstNode... children) {
         AstNode.Builder builder = new AstNode.Builder(nodeType);
         for (AstNode child : children) {
             builder.addChild(child);

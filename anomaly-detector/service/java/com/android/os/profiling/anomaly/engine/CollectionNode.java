@@ -19,6 +19,7 @@ package com.android.os.profiling.anomaly.engine;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.os.profiling.anomaly.AstNode;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,8 +29,13 @@ import java.util.List;
 public class CollectionNode extends EvaluationNode {
     private final List<EvaluationNode> mElements;
 
-    public CollectionNode(@NonNull List<EvaluationNode> elements) {
+    private CollectionNode(@NonNull List<EvaluationNode> elements) {
         mElements = List.copyOf(elements);
+    }
+
+    static CollectionNode from(@NonNull AstNode astNode) {
+        return new CollectionNode(
+                EvaluationNodeFactory.createChildList(astNode.getChildren()));
     }
 
     @Override

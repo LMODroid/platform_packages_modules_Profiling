@@ -19,6 +19,7 @@ package com.android.os.profiling.anomaly.engine;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.os.profiling.anomaly.AstNode;
 
 import java.util.List;
 import java.util.Objects;
@@ -29,10 +30,17 @@ public class ContainsAllNode extends EvaluationNode {
     private final EvaluationNode mSuperSetNode;
     private final EvaluationNode mSubSetNode;
 
-    public ContainsAllNode(
+    private ContainsAllNode(
             @NonNull EvaluationNode superSetNode, @NonNull EvaluationNode subSetNode) {
         mSuperSetNode = Objects.requireNonNull(superSetNode);
         mSubSetNode = Objects.requireNonNull(subSetNode);
+    }
+
+    static ContainsAllNode from(@NonNull AstNode astNode) {
+        EvaluationNodeFactory.validateChildCount(astNode, 2);
+        return new ContainsAllNode(
+                EvaluationNodeFactory.createChild(astNode, 0),
+                EvaluationNodeFactory.createChild(astNode, 1));
     }
 
     @Override

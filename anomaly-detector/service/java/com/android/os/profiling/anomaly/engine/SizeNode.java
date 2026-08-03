@@ -19,6 +19,7 @@ package com.android.os.profiling.anomaly.engine;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.os.profiling.anomaly.AstNode;
 
 import java.util.List;
 import java.util.Objects;
@@ -28,8 +29,13 @@ import java.util.Objects;
 public class SizeNode extends EvaluationNode {
     private final EvaluationNode mCollectionNode;
 
-    public SizeNode(@NonNull EvaluationNode collectionNode) {
+    private SizeNode(@NonNull EvaluationNode collectionNode) {
         mCollectionNode = Objects.requireNonNull(collectionNode);
+    }
+
+    static SizeNode from(@NonNull AstNode astNode) {
+        EvaluationNodeFactory.validateChildCount(astNode, 1);
+        return new SizeNode(EvaluationNodeFactory.createChild(astNode, 0));
     }
 
     @Override
