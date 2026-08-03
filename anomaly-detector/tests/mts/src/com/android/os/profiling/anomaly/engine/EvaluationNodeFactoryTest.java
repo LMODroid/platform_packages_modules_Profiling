@@ -20,9 +20,9 @@ import static com.android.os.profiling.anomaly.engine.AstTestUtils.astNode;
 
 import static com.google.common.truth.Truth.assertThat;
 
-import android.os.profiling.anomaly.AstNode;
-
 import androidx.test.runner.AndroidJUnit4;
+
+import com.android.os.profiling.anomaly.core.AstNode;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -38,17 +38,25 @@ public class EvaluationNodeFactoryTest {
     }
 
     @Test
-    public void create_invalidChildCount_returnsNullNode() {
+    public void create_invalidChildCount_throwsException() {
         AstNode invalidSignal =
                 astNode(AstNode.NODE_TYPE_SIGNAL_TIMESTAMP, astNode(AstNode.NODE_TYPE_UNKNOWN));
-        EvaluationNode result = EvaluationNodeFactory.create(invalidSignal);
-        assertThat(result).isInstanceOf(NullNode.class);
+        try {
+            EvaluationNodeFactory.create(invalidSignal);
+            org.junit.Assert.fail("Expected exception");
+        } catch (IllegalArgumentException e) {
+            // expected
+        }
     }
 
     @Test
-    public void create_missingRequiredParams_returnsNullNode() {
+    public void create_missingRequiredParams_throwsException() {
         AstNode invalidSignal = astNode(AstNode.NODE_TYPE_SIGNAL_VALUE);
-        EvaluationNode result = EvaluationNodeFactory.create(invalidSignal);
-        assertThat(result).isInstanceOf(NullNode.class);
+        try {
+            EvaluationNodeFactory.create(invalidSignal);
+            org.junit.Assert.fail("Expected exception");
+        } catch (IllegalArgumentException e) {
+            // expected
+        }
     }
 }

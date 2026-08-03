@@ -16,13 +16,13 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_ARRAY_MAX;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_ARRAY_MIN;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_ARRAY_SUM;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.astNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.collectionNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.constNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.nullNode;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_ARRAY_MAX;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_ARRAY_MIN;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_ARRAY_SUM;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_CONTAINS_ALL;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_CONTAINS_ANY;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_IN;
@@ -32,11 +32,11 @@ import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE
 import static com.google.common.truth.Truth.assertThat;
 
 import android.os.Bundle;
-import android.os.profiling.anomaly.AstNode;
 
 import androidx.test.runner.AndroidJUnit4;
 
 import com.android.os.profiling.anomaly.collector.SignalCollectorData;
+import com.android.os.profiling.anomaly.core.AstNode;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;

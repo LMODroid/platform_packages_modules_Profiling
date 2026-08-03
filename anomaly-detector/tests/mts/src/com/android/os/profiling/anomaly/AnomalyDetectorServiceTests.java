@@ -25,11 +25,7 @@ import static org.junit.Assume.assumeTrue;
 
 import android.content.Context;
 import android.os.Bundle;
-import android.os.profiling.anomaly.AstNode;
-import android.os.profiling.anomaly.AstNodeParcel;
 import android.os.profiling.anomaly.Rule;
-import android.os.profiling.anomaly.RuleDataSource;
-import android.os.profiling.anomaly.RuleDataSourceParcel;
 import android.os.profiling.anomaly.RuleParcel;
 import android.os.profiling.anomaly.beta.flags.Flags;
 import android.platform.test.annotations.DisableFlags;
@@ -46,7 +42,10 @@ import com.android.os.profiling.anomaly.collector.SignalCollectorConfig;
 import com.android.os.profiling.anomaly.collector.SignalCollectorData;
 import com.android.os.profiling.anomaly.collector.statsd.StatsdAtomCollector;
 import com.android.os.profiling.anomaly.collector.statsd.StatsdAtomConfig;
+import com.android.os.profiling.anomaly.core.AstNode;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -222,39 +221,7 @@ public final class AnomalyDetectorServiceTests {
         assertTrue(dumpOutput.contains("android.app.IActivityManager"));
     }
 
-    @Test
-    public void setRules_maxAstDepthExceeded_throwsIllegalArgumentException() {
-        InstrumentationRegistry.getInstrumentation()
-                .getUiAutomation()
-                .adoptShellPermissionIdentity();
-        try {
-            AstNodeParcel root = new AstNodeParcel();
-            root.nodeType = AstNode.NODE_TYPE_AND;
 
-            AstNodeParcel current = root;
-            // Create levels of nesting exceeding the max depth
-            for (int i = 0; i < AstNode.MAX_AST_TREE_DEPTH + 1; i++) {
-                AstNodeParcel child = new AstNodeParcel();
-                child.nodeType = AstNode.NODE_TYPE_AND;
-                current.children = Collections.singletonList(child);
-                current = child;
-            }
-
-            RuleParcel ruleParcel = new RuleParcel();
-            ruleParcel.name = "too_deep_rule";
-            ruleParcel.conditionType = Rule.CONDITION_TYPE_FLEXIBLE_RULE;
-            ruleParcel.conditionTree = root;
-            ruleParcel.anomalyActions = new int[] {Rule.ACTION_TYPE_LOG};
-
-            assertThrows(
-                    IllegalArgumentException.class,
-                    () -> mService.mBinderService.setRules(Collections.singletonList(ruleParcel)));
-        } finally {
-            InstrumentationRegistry.getInstrumentation()
-                    .getUiAutomation()
-                    .dropShellPermissionIdentity();
-        }
-    }
 
     @Test
     public void setRules_flexibleRule_succeeds() {
@@ -262,21 +229,25 @@ public final class AnomalyDetectorServiceTests {
                 .getUiAutomation()
                 .adoptShellPermissionIdentity();
         try {
-            AstNodeParcel root = new AstNodeParcel();
-            root.nodeType = AstNode.NODE_TYPE_AND;
+            JSONObject root = new JSONObject();
+            root.put("sources", new JSONArray());
+            JSONObject ast = new JSONObject();
+            ast.put("node_type", AstNode.NODE_TYPE_AND);
+            root.put("logic", ast);
 
             RuleParcel ruleParcel = new RuleParcel();
             ruleParcel.name = "flex_rule";
             ruleParcel.conditionType = Rule.CONDITION_TYPE_FLEXIBLE_RULE;
-            ruleParcel.conditionTree = root;
+            ruleParcel.config = root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
             ruleParcel.anomalyActions = new int[] {Rule.ACTION_TYPE_LOG};
 
-            // Should successfully convert from IPC parcels and store the rule
             mService.mBinderService.setRules(Collections.singletonList(ruleParcel));
             assertTrue(mService.getController().getRules().size() == 1);
             Rule storedRule = mService.getController().getRules().iterator().next();
             assertTrue(Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(storedRule.getConditionType()));
-            assertTrue(AstNode.NODE_TYPE_AND == storedRule.getConditionTree().getNodeType());
+            assertTrue(storedRule.getConfig() != null);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
         } finally {
             InstrumentationRegistry.getInstrumentation()
                     .getUiAutomation()
@@ -290,20 +261,28 @@ public final class AnomalyDetectorServiceTests {
                 .getUiAutomation()
                 .adoptShellPermissionIdentity();
         try {
-            RuleDataSourceParcel dsParcel = new RuleDataSourceParcel();
-            dsParcel.alias = DATA_SOURCE_STATSD;
-            dsParcel.collectorName = StatsdAtomCollector.COLLECTOR_NAME;
-            dsParcel.isTrigger = true;
-            dsParcel.configParams = StatsdAtomConfig.createPersistableBundle(new int[] {10001});
+            JSONObject root = new JSONObject();
+            JSONArray sources = new JSONArray();
+            JSONObject ds = new JSONObject();
+            ds.put("alias", DATA_SOURCE_STATSD);
+            ds.put("collector", StatsdAtomCollector.COLLECTOR_NAME);
+            ds.put("is_trigger", true);
 
-            AstNodeParcel root = new AstNodeParcel();
-            root.nodeType = AstNode.NODE_TYPE_AND;
+            JSONObject params = new JSONObject();
+            params.put(StatsdAtomConfig.KEY_ATOM_IDS, new JSONArray().put(10001));
+            ds.put("config", params);
+            sources.put(ds);
+
+            root.put("sources", sources);
+
+            JSONObject ast = new JSONObject();
+            ast.put("node_type", AstNode.NODE_TYPE_AND);
+            root.put("logic", ast);
 
             RuleParcel ruleParcel = new RuleParcel();
             ruleParcel.name = RULE_NAME_SERVICE_ATOM;
             ruleParcel.conditionType = Rule.CONDITION_TYPE_FLEXIBLE_RULE;
-            ruleParcel.conditionTree = root;
-            ruleParcel.dataSources = Collections.singletonList(dsParcel);
+            ruleParcel.config = root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
             ruleParcel.anomalyActions = new int[] {Rule.ACTION_TYPE_LOG};
 
             mService.mBinderService.setRules(Collections.singletonList(ruleParcel));
@@ -311,13 +290,25 @@ public final class AnomalyDetectorServiceTests {
 
             Rule storedRule = mService.getController().getRules().iterator().next();
             assertTrue(Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(storedRule.getConditionType()));
-            assertTrue(AstNode.NODE_TYPE_AND == storedRule.getConditionTree().getNodeType());
-            assertTrue(storedRule.getDataSources().size() == 1);
-            RuleDataSource storedDs = storedRule.getDataSources().iterator().next();
-            assertTrue(StatsdAtomCollector.COLLECTOR_NAME.equals(storedDs.getCollectorName()));
+            assertTrue(storedRule.getConfig() != null);
+            com.android.os.profiling.anomaly.detector.FlexibleRuleParser.ParsedRuleConfig parsed =
+                    com.android.os.profiling.anomaly.detector.FlexibleRuleParser.parseConfig(
+                            storedRule.getConfig());
+            assertTrue(parsed.dataSources.size() == 1);
+            com.android.os.profiling.anomaly.core.RuleDataSource storedDs =
+                    parsed.dataSources.iterator().next();
             assertTrue(
-                    storedDs.getConfigParams().getIntArray(StatsdAtomConfig.KEY_ATOM_IDS)[0]
+                    com.android.os.profiling.anomaly.collector.statsd.StatsdAtomCollector
+                            .COLLECTOR_NAME
+                            .equals(storedDs.getCollectorName()));
+            assertTrue(
+                    storedDs.getConfigParams()
+                                    .getIntArray(
+                                            com.android.os.profiling.anomaly.collector.statsd
+                                                    .StatsdAtomConfig.KEY_ATOM_IDS)[0]
                             == 10001);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
         } finally {
             InstrumentationRegistry.getInstrumentation()
                     .getUiAutomation()

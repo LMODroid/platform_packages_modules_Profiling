@@ -33,15 +33,8 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.OutcomeReceiver;
 import android.os.ParcelFileDescriptor;
-import android.os.PersistableBundle;
-import android.os.profiling.anomaly.AstNode;
-import android.os.profiling.anomaly.AstNodeParcel;
 import android.os.profiling.anomaly.IAnomalyDetectorService;
 import android.os.profiling.anomaly.Rule;
-import android.os.profiling.anomaly.RuleDataSource;
-import android.os.profiling.anomaly.RuleDataSourceParcel;
-import android.os.profiling.anomaly.RuleEnablement;
-import android.os.profiling.anomaly.RuleEnablementParcel;
 import android.os.profiling.anomaly.RuleParcel;
 import android.os.profiling.anomaly.flags.Flags;
 import android.util.ArraySet;
@@ -91,8 +84,6 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -378,53 +369,8 @@ public final class AnomalyDetectorService extends SystemService {
                                 .setConditionType(ruleParcel.conditionType);
                 if (Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(ruleParcel.conditionType)) {
                     ruleBuilder.setRuleId(ruleParcel.ruleId);
-                    if (ruleParcel.dataSources != null) {
-                        for (RuleDataSourceParcel sourceParcel : ruleParcel.dataSources) {
-                            if (sourceParcel != null) {
-                                if (sourceParcel.alias == null) {
-                                    throw new IllegalArgumentException(
-                                            "RuleDataSourceParcel alias cannot be null");
-                                }
-                                if (sourceParcel.collectorName == null) {
-                                    throw new IllegalArgumentException(
-                                            "RuleDataSourceParcel collectorName cannot be null");
-                                }
-                                RuleDataSource source =
-                                        new RuleDataSource.Builder(
-                                                        sourceParcel.alias,
-                                                        sourceParcel.collectorName)
-                                                .setTrigger(sourceParcel.isTrigger)
-                                                .setConfigParams(
-                                                        sourceParcel.configParams != null
-                                                                ? sourceParcel.configParams
-                                                                : new PersistableBundle())
-                                                .build();
-                                ruleBuilder.addDataSource(source);
-                            }
-                        }
-                    }
-                    if (ruleParcel.conditionTree != null) {
-                        ruleBuilder.setConditionTree(
-                                convertAstNodeParcelToInternal(
-                                        ruleParcel.conditionTree, /* depth= */ 0));
-                    }
-                    if (ruleParcel.reportConfig != null) {
-                        ruleBuilder.setReportConfigInternal(ruleParcel.reportConfig);
-                    }
-                    if (ruleParcel.rulesToEnable != null) {
-                        List<RuleEnablement> enablements = new ArrayList<>();
-                        for (RuleEnablementParcel enablementParcel : ruleParcel.rulesToEnable) {
-                            if (enablementParcel != null) {
-                                enablements.add(
-                                        new RuleEnablement(
-                                                enablementParcel.ruleId,
-                                                Duration.ofMillis(enablementParcel.ttlMillis)));
-                            }
-                        }
-                        ruleBuilder.addRulesToEnable(enablements);
-                    }
-                    if (ruleParcel.rulesToDisable != null) {
-                        ruleBuilder.addRulesToDisable(ruleParcel.rulesToDisable);
+                    if (ruleParcel.config != null) {
+                        ruleBuilder.setConfig(ruleParcel.config);
                     }
                 } else {
                     ruleBuilder.setRuleCondition(ruleParcel.ruleCondition);
@@ -437,30 +383,6 @@ public final class AnomalyDetectorService extends SystemService {
             return rules;
         }
 
-        private static AstNode convertAstNodeParcelToInternal(AstNodeParcel parcel, int depth) {
-            if (depth > AstNode.MAX_AST_TREE_DEPTH) {
-                throw new IllegalArgumentException("AST tree depth exceeded maximum limit");
-            }
-            if (parcel.nodeType == AstNode.NODE_TYPE_UNKNOWN) {
-                throw new IllegalArgumentException("AstNodeParcel nodeType cannot be unknown");
-            }
-            List<AstNode> children = new ArrayList<>();
-            if (parcel.children != null) {
-                for (AstNodeParcel childParcel : parcel.children) {
-                    if (childParcel != null) {
-                        children.add(convertAstNodeParcelToInternal(childParcel, depth + 1));
-                    }
-                }
-            }
-            AstNode.Builder builder = new AstNode.Builder(parcel.nodeType);
-            if (!children.isEmpty()) {
-                builder.addChildren(children);
-            }
-            if (parcel.params != null) {
-                builder.setParamsInternal(parcel.params);
-            }
-            return builder.build();
-        }
     }
 
     /**

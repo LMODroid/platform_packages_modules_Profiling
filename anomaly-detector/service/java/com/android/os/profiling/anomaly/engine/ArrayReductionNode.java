@@ -16,15 +16,16 @@
 
 package com.android.os.profiling.anomaly.engine;
 
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_ARRAY_MAX;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_ARRAY_MIN;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_ARRAY_SUM;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_ARRAY_MAX;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_ARRAY_MIN;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_ARRAY_SUM;
 
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.os.profiling.anomaly.AstNode;
+
+import com.android.os.profiling.anomaly.core.AstNode;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;

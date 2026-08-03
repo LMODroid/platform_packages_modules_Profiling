@@ -19,7 +19,8 @@ package com.android.os.profiling.anomaly.engine;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.os.profiling.anomaly.AstNode;
+
+import com.android.os.profiling.anomaly.core.AstNode;
 
 import java.util.List;
 import java.util.Objects;

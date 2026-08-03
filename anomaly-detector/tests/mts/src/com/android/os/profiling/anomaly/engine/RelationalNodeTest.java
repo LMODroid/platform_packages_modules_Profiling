@@ -16,13 +16,12 @@
 
 package com.android.os.profiling.anomaly.engine;
 
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_EQ;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_GT;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_GTE;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_LT;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_LTE;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_NEQ;
-
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_EQ;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_GT;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_GTE;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_LT;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_LTE;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_NEQ;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.astNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.constNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.nullNode;
