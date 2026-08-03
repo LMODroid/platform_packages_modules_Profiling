@@ -26,7 +26,11 @@ filegroup {
         "java/**/*.java",
         ":framework-profiling-aidl-sources",
     ],
-    visibility: ["//packages/modules/Profiling/framework:__subpackages__"],
+    visibility: [
+        // To help detect AIDL stub calls -> API impls call in xTS tests.
+        "//cts/tools/shell-api-extractor",
+        "//packages/modules/Profiling/framework:__subpackages__",
+    ],
 }
 
 java_sdk_library {
