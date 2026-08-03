@@ -16,10 +16,15 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_ARRAY_MAX;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_ARRAY_MIN;
+import static android.os.profiling.anomaly.AstNode.NODE_TYPE_ARRAY_SUM;
+
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.os.profiling.anomaly.AstNode;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -28,7 +33,7 @@ import java.util.Objects;
 
 /** Evaluation node that reduces a collection of numbers to a single scalar Double. */
 @Hide
-public class ArrayReductionNode extends EvaluationNode {
+public final class ArrayReductionNode extends EvaluationNode {
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({OP_MAX, OP_MIN, OP_SUM})
     public @interface Op {}
@@ -40,9 +45,26 @@ public class ArrayReductionNode extends EvaluationNode {
     private final @Op int mOp;
     private final EvaluationNode mCollectionNode;
 
-    public ArrayReductionNode(@Op int op, @NonNull EvaluationNode collectionNode) {
+    private ArrayReductionNode(@Op int op, @NonNull EvaluationNode collectionNode) {
         mOp = op;
         mCollectionNode = Objects.requireNonNull(collectionNode);
+    }
+
+    static ArrayReductionNode from(@NonNull AstNode astNode) {
+        EvaluationNodeFactory.validateChildCount(astNode, 1);
+        int op = parseOp(astNode.getNodeType());
+        return new ArrayReductionNode(op, EvaluationNodeFactory.createChild(astNode, 0));
+    }
+
+    private static int parseOp(int nodeType) {
+        return switch (nodeType) {
+            case NODE_TYPE_ARRAY_MAX -> OP_MAX;
+            case NODE_TYPE_ARRAY_MIN -> OP_MIN;
+            case NODE_TYPE_ARRAY_SUM -> OP_SUM;
+            default ->
+                    throw new IllegalArgumentException(
+                            "Unknown ArrayReduction node type: " + nodeType);
+        };
     }
 
     @Override

@@ -19,6 +19,7 @@ package com.android.os.profiling.anomaly.engine;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.os.profiling.anomaly.AstNode;
 
 import java.util.List;
 import java.util.Objects;
@@ -29,9 +30,16 @@ public class InNode extends EvaluationNode {
     private final EvaluationNode mScalarNode;
     private final EvaluationNode mCollectionNode;
 
-    public InNode(@NonNull EvaluationNode scalarNode, @NonNull EvaluationNode collectionNode) {
+    private InNode(@NonNull EvaluationNode scalarNode, @NonNull EvaluationNode collectionNode) {
         mScalarNode = Objects.requireNonNull(scalarNode);
         mCollectionNode = Objects.requireNonNull(collectionNode);
+    }
+
+    static InNode from(@NonNull AstNode astNode) {
+        EvaluationNodeFactory.validateChildCount(astNode, 2);
+        return new InNode(
+                EvaluationNodeFactory.createChild(astNode, 0),
+                EvaluationNodeFactory.createChild(astNode, 1));
     }
 
     @Override

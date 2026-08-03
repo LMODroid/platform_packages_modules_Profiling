@@ -26,11 +26,10 @@ import com.android.internal.annotations.VisibleForTesting;
 
 /** Leaf node that represents a boolean value. */
 @Hide
-public class BooleanNode extends EvaluationNode {
+public final class BooleanNode extends EvaluationNode {
     private final boolean mValue;
 
-    @VisibleForTesting
-    BooleanNode(boolean value) {
+    private BooleanNode(boolean value) {
         mValue = value;
     }
 
