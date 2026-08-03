@@ -16,6 +16,8 @@
 
 package com.android.os.profiling.anomaly.internal;
 
+import static android.os.profiling.anomaly.beta.flags.Flags.anomalyDetectorRuleEngine;
+
 import android.annotation.Hide;
 import android.os.OutcomeReceiver;
 import android.os.profiling.anomaly.Rule;
@@ -23,6 +25,7 @@ import android.util.ArrayMap;
 import android.util.ArraySet;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.os.profiling.anomaly.core.AnomalyDetector;
 import com.android.os.profiling.anomaly.core.AnomalyDetectorController;
 import com.android.os.profiling.anomaly.core.AnomalyDetectorRegistry;
@@ -56,6 +59,11 @@ public class AnomalyDetectorControllerImpl
     private final AnomalyHandlerRegistry mAnomalyHandlerRegistry;
     private final AnomalyDetectorRegistry mAnomalyDetectorRegistry;
     private final Executor mExecutor;
+
+    @VisibleForTesting
+    public AnomalyDetectorRegistry getAnomalyDetectorRegistry() {
+        return mAnomalyDetectorRegistry;
+    }
 
     private final Object mLock = new Object();
 
@@ -269,6 +277,18 @@ public class AnomalyDetectorControllerImpl
             SignalTypeId signalTypeId) {
         @Rule.ConditionType String conditionType = entry.getKey();
         AnomalyDetector detector = entry.getValue();
+
+        if (anomalyDetectorRuleEngine()
+                && Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(conditionType)) {
+            sLog.i(
+                    "Notifying flexible detector for condition "
+                            + conditionType
+                            + " of unregistered collector "
+                            + signalTypeId);
+            detector.onSignalCollectorUnregistered(signalTypeId);
+            return false;
+        }
+
         AnomalyDetector.AnomalyDetectorFactory factory =
                 mAnomalyDetectorRegistry.getFactory(conditionType);
 
