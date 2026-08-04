@@ -26,7 +26,6 @@ import static org.junit.Assume.assumeTrue;
 import android.content.Context;
 import android.os.Bundle;
 import android.os.profiling.anomaly.AnomalyDetectorManager;
-import android.os.profiling.anomaly.AstNode;
 import android.os.profiling.anomaly.Rule;
 import android.os.profiling.anomaly.flags.Flags;
 import android.platform.test.annotations.RequiresFlagsEnabled;
@@ -145,42 +144,11 @@ public final class AnomalyDetectorManagerTest {
                 .getUiAutomation()
                 .adoptShellPermissionIdentity();
         try {
-            AstNode tree = new AstNode.Builder(AstNode.NODE_TYPE_AND).build();
             Rule rule =
                     new Rule.Builder()
                             .setRuleId(12345L)
                             .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
-                            .setConditionTree(tree)
-                            .addAnomalyAction(Rule.ACTION_TYPE_LOG)
-                            .build();
-
-            // This should not throw an exception.
-            mManager.setAnomalyDetectorRules(Collections.singleton(rule));
-        } finally {
-            InstrumentationRegistry.getInstrumentation()
-                    .getUiAutomation()
-                    .dropShellPermissionIdentity();
-        }
-    }
-
-    @Test
-    @ApiTest(apis = "android.os.profiling.anomaly.AnomalyDetectorManager#setAnomalyDetectorRules")
-    @RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-    public void setAnomalyDetectorRules_flexibleRuleNested_doesNotThrow() {
-        InstrumentationRegistry.getInstrumentation()
-                .getUiAutomation()
-                .adoptShellPermissionIdentity();
-        try {
-            AstNode tree = new AstNode.Builder(AstNode.NODE_TYPE_AND).build();
-            // Create a nested tree 5 levels deep
-            for (int i = 0; i < 5; i++) {
-                tree = new AstNode.Builder(AstNode.NODE_TYPE_AND).addChild(tree).build();
-            }
-            Rule rule =
-                    new Rule.Builder()
-                            .setRuleId(12345L)
-                            .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
-                            .setConditionTree(tree)
+                            .setConfig(new byte[] {1, 2, 3, 4})
                             .addAnomalyAction(Rule.ACTION_TYPE_LOG)
                             .build();
 

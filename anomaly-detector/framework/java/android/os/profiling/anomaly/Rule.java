@@ -22,15 +22,12 @@ import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
-import android.annotation.Nullable;
 import android.annotation.RequiresApi;
 import android.annotation.StringDef;
-import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.os.Bundle;
 import android.os.Parcel;
 import android.os.Parcelable;
-import android.os.PersistableBundle;
 import android.os.profiling.anomaly.flags.Flags;
 import android.util.ArraySet;
 
@@ -40,8 +37,6 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -248,11 +243,7 @@ public final class Rule implements Parcelable {
      */
     private final Bundle mRuleCondition;
 
-    private final Set<RuleDataSource> mDataSources;
-    private final AstNode mConditionTree;
-    private final PersistableBundle mReportConfig;
-    private final Set<RuleEnablement> mRulesToEnable;
-    private final long[] mRulesToDisable;
+    private final byte[] mConfig;
 
     // Private constructor used by the Builder.
     private Rule(Builder builder) {
@@ -261,12 +252,7 @@ public final class Rule implements Parcelable {
         mAnomalyActions = new ArrayList<>(builder.mAnomalyActions);
         mConditionType = builder.mConditionType;
         mRuleCondition = builder.mRuleCondition;
-        mDataSources = Collections.unmodifiableSet(new ArraySet<>(builder.mDataSources));
-        mConditionTree = builder.mConditionTree;
-        mReportConfig = builder.mReportConfig;
-        mRulesToEnable = Collections.unmodifiableSet(new ArraySet<>(builder.mRulesToEnable));
-        mRulesToDisable =
-                builder.mRulesToDisable.stream().mapToLong(l -> l).distinct().sorted().toArray();
+        mConfig = builder.mConfig != null ? builder.mConfig.clone() : new byte[0];
     }
 
     @Hide
@@ -287,30 +273,8 @@ public final class Rule implements Parcelable {
         mConditionType = conditionType != null ? conditionType : "";
         mRuleCondition = in.readBundle(getClass().getClassLoader());
 
-        int dataSourcesSize = in.readInt();
-        if (dataSourcesSize < 0) dataSourcesSize = 0;
-        Set<RuleDataSource> dataSources = new ArraySet<>();
-        for (int i = 0; i < dataSourcesSize; i++) {
-            dataSources.add(RuleDataSource.CREATOR.createFromParcel(in));
-        }
-        mDataSources = Collections.unmodifiableSet(dataSources);
-
-        mConditionTree = in.readParcelable(AstNode.class.getClassLoader(), AstNode.class);
-        mReportConfig = in.readPersistableBundle(getClass().getClassLoader());
-
-        int rulesToEnableSize = in.readInt();
-        if (rulesToEnableSize < 0) rulesToEnableSize = 0;
-        Set<RuleEnablement> rulesToEnable = new ArraySet<>();
-        for (int i = 0; i < rulesToEnableSize; i++) {
-            rulesToEnable.add(RuleEnablement.CREATOR.createFromParcel(in));
-        }
-        mRulesToEnable = Collections.unmodifiableSet(rulesToEnable);
-
-        long[] rulesToDisable = in.createLongArray();
-        mRulesToDisable =
-                rulesToDisable != null
-                        ? java.util.Arrays.stream(rulesToDisable).distinct().sorted().toArray()
-                        : new long[0];
+        byte[] config = in.createByteArray();
+        mConfig = config != null ? config : new byte[0];
     }
 
     /**
@@ -392,113 +356,15 @@ public final class Rule implements Parcelable {
     }
 
     /**
-     * Returns the required data sources for flexible rules.
+     * Returns the raw JSON configuration payload for flexible rules.
      *
-     * @return a list of data sources
+     * @return a byte array containing the configuration
      */
     @NonNull
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
     @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-    public Set<RuleDataSource> getDataSources() {
-        return mDataSources;
-    }
-
-    /**
-     * Returns the AST root node for flexible rules.
-     *
-     * @return the AST condition tree
-     * @throws IllegalStateException if this rule does not have a condition tree (e.g., legacy
-     *     rules)
-     */
-    @NonNull
-    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-    public AstNode getConditionTree() {
-        if (mConditionTree == null) {
-            throw new IllegalStateException(
-                    "Condition tree is not available for condition type: " + getConditionType());
-        }
-        return mConditionTree;
-    }
-
-    /**
-     * Returns the string report parameter associated with the given key.
-     *
-     * @param key the parameter key to look up
-     * @return the string value, or null if the key does not exist or the value is not a string
-     */
-    @Nullable
-    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-    public String getReportParameterString(@NonNull String key) {
-        return mReportConfig != null ? mReportConfig.getString(key) : null;
-    }
-
-    /**
-     * Returns the string array report parameter associated with the given key.
-     *
-     * @param key the parameter key to look up
-     * @return the string array value, or an empty array if the key does not exist or the value is
-     *     not a string array
-     */
-    @NonNull
-    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-    public String[] getReportParameterStringArray(@NonNull String key) {
-        if (mReportConfig != null) {
-            String[] array = mReportConfig.getStringArray(key);
-            if (array != null) {
-                return array.clone();
-            }
-        }
-        return new String[0];
-    }
-
-    /**
-     * Returns the long report parameter associated with the given key.
-     *
-     * @param key the parameter key to look up
-     * @param defaultValue the value to return if the key does not exist
-     * @return the long value
-     */
-    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-    public long getReportParameterLong(@NonNull String key, long defaultValue) {
-        return mReportConfig != null ? mReportConfig.getLong(key, defaultValue) : defaultValue;
-    }
-
-    @Hide
-    public PersistableBundle getReportConfigInternal() {
-        return mReportConfig != null
-                ? new PersistableBundle(mReportConfig)
-                : new PersistableBundle();
-    }
-
-    /**
-     * Returns the rules to enable when this rule triggers.
-     *
-     * @return a list of rules to enable. Can be empty.
-     */
-    @NonNull
-    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-    @SuppressLint("MethodNameTense")
-    public Set<RuleEnablement> getRulesToEnable() {
-        return mRulesToEnable;
-    }
-
-    /**
-     * Returns the rules to disable when this rule triggers.
-     *
-     * @return an array of rule IDs to disable
-     * @see #getRuleId()
-     */
-    @NonNull
-    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-    @SuppressLint("MethodNameTense")
-    public long[] getRulesToDisable() {
-        return mRulesToDisable.clone();
+    public byte[] getConfig() {
+        return mConfig.clone();
     }
 
     @Override
@@ -531,24 +397,7 @@ public final class Rule implements Parcelable {
             return false;
         }
 
-        if (!Objects.equals(mConditionTree, rule.mConditionTree)) {
-            return false;
-        }
-
-        if (!mDataSources.equals(rule.mDataSources)) {
-            return false;
-        }
-
-        // Compare mReportConfig
-        if (!AstNode.persistableBundleEquals(mReportConfig, rule.mReportConfig)) {
-            return false;
-        }
-
-        if (!mRulesToEnable.equals(rule.mRulesToEnable)) {
-            return false;
-        }
-
-        if (!Arrays.equals(mRulesToDisable, rule.mRulesToDisable)) {
+        if (!Arrays.equals(mConfig, rule.mConfig)) {
             return false;
         }
 
@@ -557,27 +406,12 @@ public final class Rule implements Parcelable {
 
     @Override
     public int hashCode() {
-        int result =
-                Objects.hash(
-                        mName,
-                        mRuleId,
-                        mConditionType,
-                        mConditionTree,
-                        mDataSources,
-                        mRulesToEnable);
-
+        int result = Objects.hash(mName, mRuleId, mConditionType);
         // Hash for mAnomalyActions, order-independent
         result = 31 * result + new ArraySet<>(mAnomalyActions).hashCode();
-
-        // Hash for mRulesToDisable
-        result = 31 * result + Arrays.hashCode(mRulesToDisable);
-
         // Hash for mRuleCondition, order-independent for keys
         result = 31 * result + bundleHashCode(mRuleCondition);
-
-        // Hash for mReportConfig, order-independent for keys
-        result = 31 * result + AstNode.persistableBundleHashCode(mReportConfig);
-
+        result = 31 * result + Arrays.hashCode(mConfig);
         return result;
     }
 
@@ -593,7 +427,7 @@ public final class Rule implements Parcelable {
                 if (!bundleEquals((android.os.Bundle) valA, (android.os.Bundle) valB)) return false;
             } else if (valA instanceof android.os.PersistableBundle
                     && valB instanceof android.os.PersistableBundle) {
-                if (!AstNode.persistableBundleEquals(
+                if (!persistableBundleEquals(
                         (android.os.PersistableBundle) valA, (android.os.PersistableBundle) valB)) {
                     return false;
                 }
@@ -602,6 +436,44 @@ public final class Rule implements Parcelable {
             }
         }
         return true;
+    }
+
+    private static boolean persistableBundleEquals(
+            android.os.PersistableBundle a, android.os.PersistableBundle b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        if (a.size() != b.size()) return false;
+        for (String key : a.keySet()) {
+            if (!b.containsKey(key)) return false;
+            Object valA = a.get(key);
+            Object valB = b.get(key);
+            if (valA instanceof android.os.PersistableBundle
+                    && valB instanceof android.os.PersistableBundle) {
+                if (!persistableBundleEquals(
+                        (android.os.PersistableBundle) valA, (android.os.PersistableBundle) valB)) {
+                    return false;
+                }
+            } else if (!java.util.Objects.deepEquals(valA, valB)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int persistableBundleHashCode(android.os.PersistableBundle b) {
+        if (b == null) return 0;
+        int hash = 0;
+        for (String key : b.keySet()) {
+            Object val = b.get(key);
+            int valHash;
+            if (val instanceof android.os.PersistableBundle) {
+                valHash = persistableBundleHashCode((android.os.PersistableBundle) val);
+            } else {
+                valHash = java.util.Arrays.deepHashCode(new Object[] {val});
+            }
+            hash += java.util.Objects.hash(key, valHash);
+        }
+        return hash;
     }
 
     private static int bundleHashCode(android.os.Bundle b) {
@@ -613,7 +485,7 @@ public final class Rule implements Parcelable {
             if (val instanceof android.os.Bundle) {
                 valHash = bundleHashCode((android.os.Bundle) val);
             } else if (val instanceof android.os.PersistableBundle) {
-                valHash = AstNode.persistableBundleHashCode((android.os.PersistableBundle) val);
+                valHash = persistableBundleHashCode((android.os.PersistableBundle) val);
             } else {
                 valHash = java.util.Arrays.deepHashCode(new Object[] {val});
             }
@@ -637,17 +509,7 @@ public final class Rule implements Parcelable {
         }
         dest.writeString(mConditionType);
         dest.writeBundle(mRuleCondition);
-        dest.writeInt(mDataSources.size());
-        for (RuleDataSource dataSource : mDataSources) {
-            dataSource.writeToParcel(dest, flags);
-        }
-        dest.writeParcelable(mConditionTree, flags);
-        dest.writePersistableBundle(mReportConfig);
-        dest.writeInt(mRulesToEnable.size());
-        for (RuleEnablement ruleEnablement : mRulesToEnable) {
-            ruleEnablement.writeToParcel(dest, flags);
-        }
-        dest.writeLongArray(mRulesToDisable);
+        dest.writeByteArray(mConfig);
     }
 
     @NonNull
@@ -674,11 +536,7 @@ public final class Rule implements Parcelable {
         private final Set<@AnomalyActionType Integer> mAnomalyActions = new ArraySet<>();
         private @ConditionType String mConditionType;
         private Bundle mRuleCondition;
-        private Set<RuleDataSource> mDataSources = new ArraySet<>();
-        private AstNode mConditionTree;
-        private PersistableBundle mReportConfig;
-        private Set<RuleEnablement> mRulesToEnable = new ArraySet<>();
-        private List<Long> mRulesToDisable = new ArrayList<>();
+        private byte[] mConfig;
 
         /**
          * Sets the name of the rule.
@@ -781,185 +639,79 @@ public final class Rule implements Parcelable {
         }
 
         /**
-         * Adds a data source to the flexible rule.
+         * Sets the raw configuration payload for flexible rules.
          *
-         * @param dataSource the data source to add
+         * <p>This payload expects a UTF-8 encoded JSON object containing the data source
+         * dependencies and the logical AST evaluation tree. It must conform to the following schema
+         * structure:
+         *
+         * <ul>
+         *   <li><b>{@code sources}</b>: An array of data sources the rule depends on. Each source
+         *       contains:
+         *       <ul>
+         *         <li><b>{@code alias}</b>: The local string identifier that the AST will use to
+         *             reference this specific collector in expressions.
+         *         <li><b>{@code collector}</b>: The internal name of the native telemetry collector
+         *             registered in the system (e.g., "binder_spam", "cpu_collector").
+         *         <li><b>{@code is_trigger}</b>: A boolean flag dictating the pull/push lifecycle.
+         *             If {@code true}, the engine passively listens for asynchronous events pushed
+         *             by this collector to initiate an AST evaluation cycle. If {@code false}, the
+         *             engine synchronously polls the collector for the freshest data snapshot
+         *             during evaluation.
+         *         <li><b>{@code config}</b>: A JSON object containing arbitrary configuration
+         *             parameters (e.g., thresholds, scopes) passed directly to the specific
+         *             collector during subscription initialization. Isolates collector constraints
+         *             from AST logic. For example, the existing StatsD collector requires an {@code
+         *             atom_ids} integer array parameter to be defined here.
+         *       </ul>
+         *   <li><b>{@code logic}</b>: The root node of the logical AST evaluation tree. Each node
+         *       is an object containing:
+         *       <ul>
+         *         <li><b>{@code node_type}</b>: The specific operation, mapped via an integer
+         *             constant representing the node's conceptual behavior. Common behaviors and
+         *             their corresponding numeric values and {@code params} schemas include:
+         *             <ul>
+         *               <li><b>Logical / Relational / Math</b>: No parameters. Evaluates purely
+         *                   against its {@code children} operands. Supported numeric types: AND
+         *                   (1), OR (2), NOT (3), GT (4), LT (5), GTE (6), LTE (7), EQ (8), NEQ
+         *                   (9), ADD (10), SUB (11), MUL (12), DIV (13).
+         *               <li><b>Array Operations</b>: No parameters. Evaluates against a collection
+         *                   child node. Supported numeric types: ARRAY_MAX (14), ARRAY_MIN (15),
+         *                   ARRAY_SUM (16).
+         *               <li><b>Regex Match (17)</b>: Requires a {@code pattern} string parameter to
+         *                   evaluate against string inputs.
+         *               <li><b>Is Null / Null (18, 21)</b>: No parameters. Evaluates data
+         *                   existence.
+         *               <li><b>Constant (19)</b>: Requires a {@code value} parameter (Double or
+         *                   String) to inject immutable literals into the AST.
+         *               <li><b>Boolean (20)</b>: Requires a {@code value} boolean parameter.
+         *               <li><b>Signal Value (22)</b>: Requires {@code source} (matching a defined
+         *                   collector alias) and {@code field} string parameters to extract metric
+         *                   data. May optionally include a {@code query_params} JSON object to pass
+         *                   dynamically interpolated context to synchronously polled data sources.
+         *               <li><b>Signal Timestamp (23)</b>: Requires a {@code source} string
+         *                   parameter to extract the timestamp of a specific collector event.
+         *             </ul>
+         *         <li><b>{@code params}</b>: (Optional) A JSON object of scalar properties directly
+         *             providing configuration required by the chosen {@code node_type} (as defined
+         *             above).
+         *         <li><b>{@code children}</b>: (Optional) A JSON array of child logic nodes in the
+         *             AST (e.g., the left and right operands of an operator gate, or the nested
+         *             child input of an aggregation window). Each element in this array is itself a
+         *             JSON object conforming to this exact same {@code logic} node schema, allowing
+         *             for deeply nested, recursive evaluation trees.
+         *       </ul>
+         * </ul>
+         *
+         * @param config the UTF-8 encoded JSON configuration byte array
          * @return This Builder instance for chaining
          */
         @NonNull
         @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
         @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-        public Builder addDataSource(@NonNull RuleDataSource dataSource) {
-            Objects.requireNonNull(dataSource, "dataSource cannot be null");
-            mDataSources.add(dataSource);
-            return this;
-        }
-
-        /**
-         * Adds a collection of data sources to the flexible rule.
-         *
-         * @param dataSources the data sources to add
-         * @return This Builder instance for chaining
-         */
-        @NonNull
-        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-        public Builder addDataSources(@NonNull Collection<RuleDataSource> dataSources) {
-            Objects.requireNonNull(dataSources, "dataSources cannot be null");
-            for (RuleDataSource source : dataSources) {
-                addDataSource(source);
-            }
-            return this;
-        }
-
-        /**
-         * Sets the condition tree for the flexible rule.
-         *
-         * @param conditionTree the AST condition tree
-         * @return This Builder instance for chaining
-         */
-        @NonNull
-        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-        public Builder setConditionTree(@NonNull AstNode conditionTree) {
-            Objects.requireNonNull(conditionTree, "conditionTree cannot be null");
-            mConditionTree = conditionTree;
-            return this;
-        }
-
-        /**
-         * Sets a string parameter for dynamic reporting.
-         *
-         * @param key the parameter key
-         * @param value the string value
-         * @return this builder instance
-         */
-        @NonNull
-        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-        @SuppressLint("MissingGetterMatchingBuilder")
-        public Builder setReportParameter(@NonNull String key, @NonNull String value) {
-            if (mReportConfig == null) {
-                mReportConfig = new PersistableBundle();
-            }
-            mReportConfig.putString(key, value);
-            return this;
-        }
-
-        /**
-         * Sets a string array parameter for dynamic reporting.
-         *
-         * @param key the parameter key
-         * @param values the string array values
-         * @return this builder instance
-         */
-        @NonNull
-        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-        @SuppressLint("MissingGetterMatchingBuilder")
-        public Builder setReportParameter(@NonNull String key, @NonNull String[] values) {
-            if (mReportConfig == null) {
-                mReportConfig = new PersistableBundle();
-            }
-            mReportConfig.putStringArray(key, values.clone());
-            return this;
-        }
-
-        /**
-         * Sets a long parameter for dynamic reporting.
-         *
-         * @param key the parameter key
-         * @param value the long value
-         * @return this builder instance
-         */
-        @NonNull
-        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-        @SuppressLint("MissingGetterMatchingBuilder")
-        public Builder setReportParameter(@NonNull String key, long value) {
-            if (mReportConfig == null) {
-                mReportConfig = new PersistableBundle();
-            }
-            mReportConfig.putLong(key, value);
-            return this;
-        }
-
-        /**
-         * Sets the report config internally.
-         *
-         * @param reportConfig the reporting configuration
-         * @return This Builder instance for chaining
-         */
-        @Hide
-        public Builder setReportConfigInternal(@NonNull PersistableBundle reportConfig) {
-            mReportConfig = reportConfig;
-            return this;
-        }
-
-        /**
-         * Adds a rule to enable when this rule triggers.
-         *
-         * @param ruleToEnable the rule to enable
-         * @return This Builder instance for chaining
-         */
-        @NonNull
-        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-        @SuppressLint({"MethodNameTense", "MissingGetterMatchingBuilder"})
-        public Builder addRuleToEnable(@NonNull RuleEnablement ruleToEnable) {
-            Objects.requireNonNull(ruleToEnable, "ruleToEnable cannot be null");
-            mRulesToEnable.add(ruleToEnable);
-            return this;
-        }
-
-        /**
-         * Adds rules to enable when this rule triggers.
-         *
-         * @param rulesToEnable the collection of rules to enable
-         * @return This Builder instance for chaining
-         */
-        @NonNull
-        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-        @SuppressLint({"MethodNameTense", "MissingGetterMatchingBuilder"})
-        public Builder addRulesToEnable(@NonNull Collection<RuleEnablement> rulesToEnable) {
-            Objects.requireNonNull(rulesToEnable, "rulesToEnable cannot be null");
-            for (RuleEnablement rule : rulesToEnable) {
-                addRuleToEnable(rule);
-            }
-            return this;
-        }
-
-        /**
-         * Adds a rule ID to disable when this rule triggers.
-         *
-         * @param ruleToDisable the rule ID to disable
-         * @return This Builder instance for chaining
-         */
-        @NonNull
-        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-        @SuppressLint({"MethodNameTense", "MissingGetterMatchingBuilder"})
-        public Builder addRuleToDisable(long ruleToDisable) {
-            mRulesToDisable.add(ruleToDisable);
-            return this;
-        }
-
-        /**
-         * Adds rule IDs to disable when this rule triggers.
-         *
-         * @param rulesToDisable the array of rule IDs to disable
-         * @return This Builder instance for chaining
-         */
-        @NonNull
-        @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-        @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-        @SuppressLint({"MethodNameTense", "MissingGetterMatchingBuilder"})
-        public Builder addRulesToDisable(@NonNull long... rulesToDisable) {
-            Objects.requireNonNull(rulesToDisable, "rulesToDisable cannot be null");
-            for (long rule : rulesToDisable) {
-                addRuleToDisable(rule);
-            }
+        public Builder setConfig(@NonNull byte[] config) {
+            Objects.requireNonNull(config, "config cannot be null");
+            mConfig = config.clone();
             return this;
         }
 
@@ -988,9 +740,8 @@ public final class Rule implements Parcelable {
             }
 
             if (CONDITION_TYPE_FLEXIBLE_RULE.equals(mConditionType)) {
-                if (mConditionTree == null) {
-                    throw new IllegalStateException(
-                            "ConditionTree must be set for flexible rules.");
+                if (mConfig == null || mConfig.length == 0) {
+                    throw new IllegalStateException("Config must be set for flexible rules.");
                 }
                 if (!mIsRuleIdSet) {
                     throw new IllegalStateException("RuleId must be set for flexible rules.");
@@ -999,37 +750,13 @@ public final class Rule implements Parcelable {
                     throw new IllegalArgumentException(
                             "RuleCondition Bundle must not be set for flexible rules.");
                 }
-
-                Set<Long> enableIds = new ArraySet<>();
-                for (RuleEnablement enablement : mRulesToEnable) {
-                    if (!enableIds.add(enablement.getRuleId())) {
-                        throw new IllegalArgumentException(
-                                "Duplicate Rule ID '"
-                                        + enablement.getRuleId()
-                                        + "' in rulesToEnable.");
-                    }
-                }
-                for (long disableId : mRulesToDisable) {
-                    if (enableIds.contains(disableId)) {
-                        throw new IllegalArgumentException(
-                                "Rule ID '"
-                                        + disableId
-                                        + "' cannot be in both rulesToEnable and rulesToDisable.");
-                    }
-                }
             } else {
                 if (mRuleCondition == null) {
                     throw new IllegalStateException("RuleCondition Bundle must be set.");
                 }
-                if (mConditionTree != null
-                        || !mDataSources.isEmpty()
-                        || mReportConfig != null
-                        || !mRulesToEnable.isEmpty()
-                        || !mRulesToDisable.isEmpty()) {
+                if (mConfig != null && mConfig.length > 0) {
                     throw new IllegalArgumentException(
-                            "Flexible rule fields (ConditionTree, DataSources, PersistableBundle, "
-                                    + "RulesToEnable, RulesToDisable) "
-                                    + "cannot be set for non-flexible condition types.");
+                            "Config byte array cannot be set for non-flexible condition types.");
                 }
                 validateRuleConditionBundle();
             }

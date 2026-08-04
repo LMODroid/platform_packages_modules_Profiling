@@ -14,16 +14,10 @@
  * limitations under the License.
  */
 
-package android.os.profiling.anomaly;
+package com.android.os.profiling.anomaly.core;
 
-import static android.os.profiling.anomaly.beta.flags.Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE;
-
-import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.NonNull;
-import android.annotation.SystemApi;
-import android.os.Parcel;
-import android.os.Parcelable;
 import android.os.PersistableBundle;
 
 import java.util.Objects;
@@ -45,12 +39,9 @@ import java.util.Objects;
  *       evaluation (initiated by a trigger), a specific node may query this collector to pull the
  *       latest state synchronously.
  * </ul>
- *
- * @see Rule.Builder#addDataSource(RuleDataSource)
  */
-@SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-@FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-public final class RuleDataSource implements Parcelable {
+@Hide
+public final class RuleDataSource {
 
     private final String mAlias;
     private final String mCollectorName;
@@ -128,43 +119,6 @@ public final class RuleDataSource implements Parcelable {
     }
 
     @Hide
-    private RuleDataSource(@NonNull Parcel in) {
-        String alias = in.readString();
-        mAlias = alias != null ? alias : "";
-        String collectorName = in.readString();
-        mCollectorName = collectorName != null ? collectorName : "";
-        mIsTrigger = in.readBoolean();
-        PersistableBundle configParams = in.readPersistableBundle(getClass().getClassLoader());
-        mConfigParams = configParams != null ? configParams : new PersistableBundle();
-    }
-
-    @Override
-    public void writeToParcel(@NonNull Parcel dest, int flags) {
-        dest.writeString(mAlias);
-        dest.writeString(mCollectorName);
-        dest.writeBoolean(mIsTrigger);
-        dest.writePersistableBundle(mConfigParams);
-    }
-
-    @Override
-    public int describeContents() {
-        return 0;
-    }
-
-    @NonNull
-    public static final Parcelable.Creator<RuleDataSource> CREATOR =
-            new Parcelable.Creator<RuleDataSource>() {
-                @Override
-                public RuleDataSource createFromParcel(Parcel in) {
-                    return new RuleDataSource(in);
-                }
-
-                @Override
-                public RuleDataSource[] newArray(int size) {
-                    return new RuleDataSource[size];
-                }
-            };
-
     @Override
     @SuppressWarnings({"deprecation"})
     public boolean equals(Object o) {
@@ -187,8 +141,6 @@ public final class RuleDataSource implements Parcelable {
     }
 
     /** Builder class for creating {@link RuleDataSource} instances. */
-    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
     public static final class Builder {
         private final String mAlias;
         private final String mCollectorName;
@@ -204,6 +156,12 @@ public final class RuleDataSource implements Parcelable {
         public Builder(@NonNull String alias, @NonNull String collectorName) {
             Objects.requireNonNull(alias, "alias cannot be null");
             Objects.requireNonNull(collectorName, "collectorName cannot be null");
+            if (alias.trim().isEmpty()) {
+                throw new IllegalArgumentException("alias cannot be empty");
+            }
+            if (collectorName.trim().isEmpty()) {
+                throw new IllegalArgumentException("collectorName cannot be empty");
+            }
             mAlias = alias;
             mCollectorName = collectorName;
         }

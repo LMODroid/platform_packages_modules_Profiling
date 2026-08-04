@@ -6,74 +6,14 @@ package android.os.profiling.anomaly {
     method @RequiresPermission(android.Manifest.permission.CONFIGURE_ANOMALY_DETECTOR) public void setAnomalyDetectorRules(@NonNull java.util.Set<android.os.profiling.anomaly.Rule>);
   }
 
-  @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public final class AstNode implements android.os.Parcelable {
-    method public int describeContents();
-    method public boolean getBooleanParameter(@NonNull String, boolean);
-    method @NonNull public java.util.List<android.os.profiling.anomaly.AstNode> getChildren();
-    method public double getDoubleParameter(@NonNull String, double);
-    method public int getIntParameter(@NonNull String, int);
-    method public int getNodeType();
-    method @NonNull public android.os.PersistableBundle getPersistableBundleParameter(@NonNull String);
-    method @Nullable public String getStringParameter(@NonNull String);
-    method public void writeToParcel(@NonNull android.os.Parcel, int);
-    field @NonNull public static final android.os.Parcelable.Creator<android.os.profiling.anomaly.AstNode> CREATOR;
-    field public static final int NODE_TYPE_ADD = 10; // 0xa
-    field public static final int NODE_TYPE_AND = 1; // 0x1
-    field public static final int NODE_TYPE_ARRAY_MAX = 14; // 0xe
-    field public static final int NODE_TYPE_ARRAY_MIN = 15; // 0xf
-    field public static final int NODE_TYPE_ARRAY_SUM = 16; // 0x10
-    field public static final int NODE_TYPE_BOOLEAN = 20; // 0x14
-    field public static final int NODE_TYPE_CONST = 19; // 0x13
-    field public static final int NODE_TYPE_DIV = 13; // 0xd
-    field public static final int NODE_TYPE_EQ = 8; // 0x8
-    field public static final int NODE_TYPE_GT = 4; // 0x4
-    field public static final int NODE_TYPE_GTE = 6; // 0x6
-    field public static final int NODE_TYPE_IS_NULL = 18; // 0x12
-    field public static final int NODE_TYPE_LT = 5; // 0x5
-    field public static final int NODE_TYPE_LTE = 7; // 0x7
-    field public static final int NODE_TYPE_MUL = 12; // 0xc
-    field public static final int NODE_TYPE_NEQ = 9; // 0x9
-    field public static final int NODE_TYPE_NOT = 3; // 0x3
-    field public static final int NODE_TYPE_NULL = 21; // 0x15
-    field public static final int NODE_TYPE_OR = 2; // 0x2
-    field public static final int NODE_TYPE_REGEX_MATCH = 17; // 0x11
-    field public static final int NODE_TYPE_SIGNAL_TIMESTAMP = 23; // 0x17
-    field public static final int NODE_TYPE_SIGNAL_VALUE = 22; // 0x16
-    field public static final int NODE_TYPE_SUB = 11; // 0xb
-    field public static final int NODE_TYPE_UNKNOWN = 0; // 0x0
-    field public static final String PARAM_KEY_FIELD = "field";
-    field public static final String PARAM_KEY_PATTERN = "pattern";
-    field public static final String PARAM_KEY_QUERY_PARAMS = "query_params";
-    field public static final String PARAM_KEY_SOURCE = "source";
-    field public static final String PARAM_KEY_VALUE = "value";
-  }
-
-  @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public static final class AstNode.Builder {
-    ctor public AstNode.Builder(int);
-    method @NonNull public android.os.profiling.anomaly.AstNode.Builder addChild(@NonNull android.os.profiling.anomaly.AstNode);
-    method @NonNull public android.os.profiling.anomaly.AstNode.Builder addChildren(@NonNull java.util.List<android.os.profiling.anomaly.AstNode>);
-    method @NonNull public android.os.profiling.anomaly.AstNode build();
-    method @NonNull public android.os.profiling.anomaly.AstNode.Builder setParameter(@NonNull String, @NonNull android.os.PersistableBundle);
-    method @NonNull public android.os.profiling.anomaly.AstNode.Builder setParameter(@NonNull String, boolean);
-    method @NonNull public android.os.profiling.anomaly.AstNode.Builder setParameter(@NonNull String, double);
-    method @NonNull public android.os.profiling.anomaly.AstNode.Builder setParameter(@NonNull String, int);
-    method @NonNull public android.os.profiling.anomaly.AstNode.Builder setParameter(@NonNull String, @NonNull String);
-  }
-
   @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public final class Rule implements android.os.Parcelable {
     method public int describeContents();
     method @NonNull public java.util.List<Integer> getAnomalyActions();
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.AstNode getConditionTree();
     method @NonNull public String getConditionType();
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public java.util.Set<android.os.profiling.anomaly.RuleDataSource> getDataSources();
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public byte[] getConfig();
     method @NonNull public String getName();
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public long getReportParameterLong(@NonNull String, long);
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @Nullable public String getReportParameterString(@NonNull String);
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public String[] getReportParameterStringArray(@NonNull String);
     method @NonNull public android.os.Bundle getRuleCondition();
     method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public long getRuleId();
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public long[] getRulesToDisable();
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public java.util.Set<android.os.profiling.anomaly.RuleEnablement> getRulesToEnable();
     method public void writeToParcel(@NonNull android.os.Parcel, int);
     field public static final int ACTION_TYPE_COLLECT_PROFILE = 2; // 0x2
     field @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public static final int ACTION_TYPE_CRASH = 3; // 0x3
@@ -95,47 +35,12 @@ package android.os.profiling.anomaly {
   @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public static final class Rule.Builder {
     ctor public Rule.Builder();
     method @NonNull public android.os.profiling.anomaly.Rule.Builder addAnomalyAction(int);
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder addDataSource(@NonNull android.os.profiling.anomaly.RuleDataSource);
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder addDataSources(@NonNull java.util.Collection<android.os.profiling.anomaly.RuleDataSource>);
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder addRuleToDisable(long);
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder addRuleToEnable(@NonNull android.os.profiling.anomaly.RuleEnablement);
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder addRulesToDisable(@NonNull long...);
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder addRulesToEnable(@NonNull java.util.Collection<android.os.profiling.anomaly.RuleEnablement>);
     method @NonNull public android.os.profiling.anomaly.Rule build();
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder setConditionTree(@NonNull android.os.profiling.anomaly.AstNode);
     method @NonNull public android.os.profiling.anomaly.Rule.Builder setConditionType(@NonNull String);
+    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder setConfig(@NonNull byte[]);
     method @NonNull public android.os.profiling.anomaly.Rule.Builder setName(@NonNull String);
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder setReportParameter(@NonNull String, @NonNull String);
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder setReportParameter(@NonNull String, @NonNull String[]);
-    method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder setReportParameter(@NonNull String, long);
     method @NonNull public android.os.profiling.anomaly.Rule.Builder setRuleCondition(@NonNull android.os.Bundle);
     method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @NonNull public android.os.profiling.anomaly.Rule.Builder setRuleId(long);
-  }
-
-  @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public final class RuleDataSource implements android.os.Parcelable {
-    method public int describeContents();
-    method @NonNull public String getAlias();
-    method @NonNull public String getCollectorName();
-    method @NonNull public android.os.PersistableBundle getConfigParams();
-    method public boolean isTrigger();
-    method public void writeToParcel(@NonNull android.os.Parcel, int);
-    field @NonNull public static final android.os.Parcelable.Creator<android.os.profiling.anomaly.RuleDataSource> CREATOR;
-  }
-
-  @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public static final class RuleDataSource.Builder {
-    ctor public RuleDataSource.Builder(@NonNull String, @NonNull String);
-    method @NonNull public android.os.profiling.anomaly.RuleDataSource build();
-    method @NonNull public android.os.profiling.anomaly.RuleDataSource.Builder setConfigParams(@NonNull android.os.PersistableBundle);
-    method @NonNull public android.os.profiling.anomaly.RuleDataSource.Builder setTrigger(boolean);
-  }
-
-  @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public final class RuleEnablement implements android.os.Parcelable {
-    ctor public RuleEnablement(long, @NonNull java.time.Duration);
-    method public int describeContents();
-    method public long getRuleId();
-    method @NonNull public java.time.Duration getTtl();
-    method public void writeToParcel(@NonNull android.os.Parcel, int);
-    field @NonNull public static final android.os.Parcelable.Creator<android.os.profiling.anomaly.RuleEnablement> CREATOR;
   }
 
 }

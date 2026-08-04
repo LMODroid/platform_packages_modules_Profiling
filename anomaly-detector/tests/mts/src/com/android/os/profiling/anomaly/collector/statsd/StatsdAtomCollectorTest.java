@@ -23,7 +23,6 @@ import static com.google.common.truth.Truth.assertThat;
 import android.os.Bundle;
 import android.os.OutcomeReceiver;
 import android.os.PersistableBundle;
-import android.os.profiling.anomaly.RuleDataSource;
 import android.os.profiling.anomaly.beta.flags.Flags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.SparseArray;
@@ -33,6 +32,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.android.os.profiling.anomaly.collector.FlexibleConfig;
 import com.android.os.profiling.anomaly.collector.FlexibleData;
 import com.android.os.profiling.anomaly.collector.SubscriptionId;
+import com.android.os.profiling.anomaly.core.RuleDataSource;
 import com.android.os.profiling.anomaly.internal.StatsdWrapper;
 
 import org.junit.After;

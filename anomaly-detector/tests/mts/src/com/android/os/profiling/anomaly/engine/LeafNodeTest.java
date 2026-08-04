@@ -16,9 +16,8 @@
 
 package com.android.os.profiling.anomaly.engine;
 
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_IS_NULL;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_REGEX_MATCH;
-
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_IS_NULL;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_REGEX_MATCH;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.booleanNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.constNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.nullNode;
@@ -29,11 +28,11 @@ import static com.google.common.truth.Truth.assertThat;
 
 import android.os.Bundle;
 import android.os.PersistableBundle;
-import android.os.profiling.anomaly.AstNode;
 
 import androidx.test.runner.AndroidJUnit4;
 
 import com.android.os.profiling.anomaly.collector.SignalCollectorData;
+import com.android.os.profiling.anomaly.core.AstNode;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;

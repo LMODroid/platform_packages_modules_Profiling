@@ -20,7 +20,8 @@ import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Bundle;
-import android.os.profiling.anomaly.AstNode;
+
+import com.android.os.profiling.anomaly.core.AstNode;
 
 import java.util.Map;
 import java.util.Objects;

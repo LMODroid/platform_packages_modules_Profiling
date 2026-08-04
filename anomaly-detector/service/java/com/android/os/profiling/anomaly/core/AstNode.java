@@ -14,20 +14,14 @@
  * limitations under the License.
  */
 
-package android.os.profiling.anomaly;
+package com.android.os.profiling.anomaly.core;
 
-import static android.os.profiling.anomaly.beta.flags.Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE;
-
-import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
-import android.annotation.SystemApi;
 import android.os.Bundle;
-import android.os.Parcel;
-import android.os.Parcelable;
 import android.os.PersistableBundle;
 
 import java.lang.annotation.Retention;
@@ -82,12 +76,9 @@ import java.util.Objects;
  * <p>To ensure forward-compatibility with future node types, specific configuration values (like
  * the value of a constant) are passed via a generic {@link Bundle} rather than strongly-typed
  * fields.
- *
- * @see Rule.Builder#setConditionTree(AstNode)
  */
-@SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-@FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
-public final class AstNode implements Parcelable {
+@Hide
+public final class AstNode {
     @Hide public static final int MAX_AST_TREE_DEPTH = 100;
 
     @Hide
@@ -280,15 +271,6 @@ public final class AstNode implements Parcelable {
                         : new PersistableBundle();
     }
 
-    private AstNode(Parcel in) {
-        mNodeType = in.readInt();
-        List<AstNode> children = new ArrayList<>();
-        in.readTypedList(children, AstNode.CREATOR);
-        mChildren = Collections.unmodifiableList(children);
-        PersistableBundle params = in.readPersistableBundle(getClass().getClassLoader());
-        mParams = params != null ? params : new PersistableBundle();
-    }
-
     /**
      * Returns the type of operation this node performs.
      *
@@ -422,13 +404,6 @@ public final class AstNode implements Parcelable {
         return result;
     }
 
-    @Override
-    public void writeToParcel(@NonNull Parcel dest, int flags) {
-        dest.writeInt(mNodeType);
-        dest.writeTypedList(mChildren);
-        dest.writePersistableBundle(mParams);
-    }
-
     /** Helper method to perform a deep equality check on PersistableBundles. */
     @Hide
     public static boolean persistableBundleEquals(
@@ -471,33 +446,12 @@ public final class AstNode implements Parcelable {
         return hash;
     }
 
-    @Override
-    public int describeContents() {
-        return 0;
-    }
-
-    @NonNull
-    public static final Parcelable.Creator<AstNode> CREATOR =
-            new Parcelable.Creator<AstNode>() {
-                @Override
-                public AstNode createFromParcel(Parcel in) {
-                    return new AstNode(in);
-                }
-
-                @Override
-                public AstNode[] newArray(int size) {
-                    return new AstNode[size];
-                }
-            };
-
     /**
      * Builder class for creating {@link AstNode} instances.
      *
      * <p>This builder follows a recursive pattern, allowing developers to construct deep trees of
      * AST nodes before finally passing the root node to the {@link Rule.Builder}.
      */
-    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-    @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
     public static final class Builder {
         private @NodeType int mNodeType;
         private List<AstNode> mChildren = new ArrayList<>();

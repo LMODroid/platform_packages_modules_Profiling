@@ -20,9 +20,8 @@ import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.PersistableBundle;
-import android.os.profiling.anomaly.AstNode;
 
-import com.android.internal.annotations.VisibleForTesting;
+import com.android.os.profiling.anomaly.core.AstNode;
 
 /**
  * Leaf AST node that wraps a constant evaluation value.
