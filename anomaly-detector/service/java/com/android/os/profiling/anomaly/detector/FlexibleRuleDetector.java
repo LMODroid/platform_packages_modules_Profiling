@@ -86,6 +86,24 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
         mRegistry = Objects.requireNonNull(registry, "registry cannot be null");
     }
 
+    public static final AnomalyDetector.AnomalyDetectorFactory FACTORY =
+            new AnomalyDetector.AnomalyDetectorFactory() {
+                @Override
+                public AnomalyDetector create(SignalCollectorRegistry registry) {
+                    return new FlexibleRuleDetector(registry);
+                }
+
+                @Override
+                public String getConditionType() {
+                    return Rule.CONDITION_TYPE_FLEXIBLE_RULE;
+                }
+
+                @Override
+                public Set<SignalTypeId> getRequiredSignalCollectorTypes() {
+                    return Set.of();
+                }
+            };
+
     @Override
     public void setRules(@Nullable Set<Rule> rules) {
         List<RuleState> statesToUnsubscribe = new ArrayList<>();

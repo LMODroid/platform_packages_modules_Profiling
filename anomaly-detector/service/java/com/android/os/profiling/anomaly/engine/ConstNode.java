@@ -35,8 +35,7 @@ import com.android.internal.annotations.VisibleForTesting;
 public class ConstNode extends EvaluationNode {
     private final Object mValue;
 
-    @VisibleForTesting
-    ConstNode(@Nullable Object value) {
+    private ConstNode(@Nullable Object value) {
         mValue = value;
     }
 

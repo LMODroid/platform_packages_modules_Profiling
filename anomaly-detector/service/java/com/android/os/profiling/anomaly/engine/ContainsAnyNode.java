@@ -19,19 +19,27 @@ package com.android.os.profiling.anomaly.engine;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.os.profiling.anomaly.AstNode;
 
 import java.util.List;
 import java.util.Objects;
 
-/** Evaluation node that evaluates intersections between two collections. */
+/** Evaluation node that returns whether the intersection between two collections is non-empty. */
 @Hide
 public class ContainsAnyNode extends EvaluationNode {
     private final EvaluationNode mColl1;
     private final EvaluationNode mColl2;
 
-    public ContainsAnyNode(@NonNull EvaluationNode coll1, @NonNull EvaluationNode coll2) {
+    private ContainsAnyNode(@NonNull EvaluationNode coll1, @NonNull EvaluationNode coll2) {
         mColl1 = Objects.requireNonNull(coll1);
         mColl2 = Objects.requireNonNull(coll2);
+    }
+
+    static ContainsAnyNode from(@NonNull AstNode astNode) {
+        EvaluationNodeFactory.validateChildCount(astNode, 2);
+        return new ContainsAnyNode(
+                EvaluationNodeFactory.createChild(astNode, 0),
+                EvaluationNodeFactory.createChild(astNode, 1));
     }
 
     @Override
