@@ -51,6 +51,7 @@ import android.os.SharedMemory;
 import android.os.SystemClock;
 import android.system.ErrnoException;
 import android.util.Log;
+import android.view.View;
 import android.view.WindowManager;
 
 import java.io.File;
@@ -73,6 +74,15 @@ public class ProfilingTriggerTestActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        setContentView(new View(this));
+        setShowWhenLocked(true);
+        setTurnScreenOn(true);
+        getWindow()
+                .addFlags(
+                        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                                | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                                | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+                                | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
 
         int action = getIntent().getIntExtra(ACTION_KEY, -1);
         if (action == -1) {
@@ -254,13 +264,6 @@ public class ProfilingTriggerTestActivity extends Activity {
                 },
                 new IntentFilter(ACTION_ANR),
                 Context.RECEIVER_EXPORTED);
-
-        getWindow()
-                .addFlags(
-                        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                                | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-                                | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
-                                | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
     }
 
     /**
