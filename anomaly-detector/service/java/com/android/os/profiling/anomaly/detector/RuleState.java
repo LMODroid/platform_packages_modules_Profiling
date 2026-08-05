@@ -19,12 +19,12 @@ package com.android.os.profiling.anomaly.detector;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.profiling.anomaly.Rule;
-import android.os.profiling.anomaly.RuleDataSource;
 
 import com.android.os.profiling.anomaly.collector.FlexibleConfig;
 import com.android.os.profiling.anomaly.collector.FlexibleData;
 import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SubscriptionId;
+import com.android.os.profiling.anomaly.core.RuleDataSource;
 import com.android.os.profiling.anomaly.engine.EvaluationNode;
 
 import java.util.Map;

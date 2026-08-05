@@ -64,6 +64,8 @@ public final class AnomalyDetectorManager {
      * </ul>
      *
      * @param rules A Set of {@link Rule} objects to be enforced.
+     * @throws IllegalArgumentException if any flexible rule configuration payload is malformed,
+     *     structurally invalid, or fails semantic evaluation.
      */
     @RequiresApi(37)
     @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
@@ -90,30 +92,7 @@ public final class AnomalyDetectorManager {
                     ruleParcel.anomalyActions = convertListToIntArray(rule.getAnomalyActions());
                     ruleParcel.conditionType = rule.getConditionType();
                     if (Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(rule.getConditionType())) {
-                        ruleParcel.dataSources = new ArrayList<>();
-                        for (RuleDataSource source : rule.getDataSources()) {
-                            RuleDataSourceParcel sourceParcel = new RuleDataSourceParcel();
-                            sourceParcel.alias = source.getAlias();
-                            sourceParcel.collectorName = source.getCollectorName();
-                            sourceParcel.isTrigger = source.isTrigger();
-                            sourceParcel.configParams = source.getConfigParams();
-                            ruleParcel.dataSources.add(sourceParcel);
-                        }
-                        if (rule.getConditionTree() != null) {
-                            ruleParcel.conditionTree =
-                                    convertAstNodeToParcel(rule.getConditionTree(), /* depth= */ 0);
-                        }
-                        ruleParcel.reportConfig = rule.getReportConfigInternal();
-
-                        ruleParcel.rulesToEnable = new ArrayList<>();
-                        for (RuleEnablement enablement : rule.getRulesToEnable()) {
-                            RuleEnablementParcel enablementParcel = new RuleEnablementParcel();
-                            enablementParcel.ruleId = enablement.getRuleId();
-                            enablementParcel.ttlMillis = enablement.getTtl().toMillis();
-                            ruleParcel.rulesToEnable.add(enablementParcel);
-                        }
-
-                        ruleParcel.rulesToDisable = rule.getRulesToDisable();
+                        ruleParcel.config = rule.getConfig();
                     } else {
                         ruleParcel.ruleCondition = rule.getRuleCondition();
                     }
@@ -122,21 +101,6 @@ public final class AnomalyDetectorManager {
         return ruleParcels;
     }
 
-    private static AstNodeParcel convertAstNodeToParcel(AstNode node, int depth) {
-        if (depth > AstNode.MAX_AST_TREE_DEPTH) {
-            throw new IllegalArgumentException("AST tree depth exceeded maximum limit");
-        }
-        AstNodeParcel parcel = new AstNodeParcel();
-        parcel.nodeType = node.getNodeType();
-        parcel.params = node.getParamsInternal();
-        parcel.children = new ArrayList<>();
-        if (node.getChildren() != null) {
-            for (AstNode child : node.getChildren()) {
-                parcel.children.add(convertAstNodeToParcel(child, depth + 1));
-            }
-        }
-        return parcel;
-    }
 
     private static int[] convertListToIntArray(List<Integer> anomalyAction) {
         int anomalyActionSize = anomalyAction.size();

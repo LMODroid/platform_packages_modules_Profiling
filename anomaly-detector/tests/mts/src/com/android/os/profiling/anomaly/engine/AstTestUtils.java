@@ -16,12 +16,11 @@
 
 package com.android.os.profiling.anomaly.engine;
 
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_BOOLEAN;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_CONST;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_NULL;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_SIGNAL_TIMESTAMP;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_SIGNAL_VALUE;
-
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_BOOLEAN;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_CONST;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_NULL;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_SIGNAL_TIMESTAMP;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_SIGNAL_VALUE;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_COLLECTION;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_FIELD;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_QUERY_PARAMS;
@@ -29,7 +28,8 @@ import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARA
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_VALUE;
 
 import android.os.PersistableBundle;
-import android.os.profiling.anomaly.AstNode;
+
+import com.android.os.profiling.anomaly.core.AstNode;
 
 import java.util.Map;
 

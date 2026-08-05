@@ -20,8 +20,8 @@ import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.PersistableBundle;
-import android.os.profiling.anomaly.AstNode;
 
+import com.android.os.profiling.anomaly.core.AstNode;
 import com.android.os.profiling.anomaly.util.LogUtil;
 
 import java.util.ArrayList;
@@ -138,12 +138,7 @@ public final class EvaluationNodeFactory {
             sLog.w("Unknown node type: " + nodeType + ", returning NullNode");
             return new NullNode();
         }
-        try {
-            return creator.apply(node);
-        } catch (RuntimeException e) {
-            sLog.w("Failed to create node of type " + nodeType + ", returning NullNode", e);
-            return new NullNode();
-        }
+        return creator.apply(node);
     }
 
     /** Validates that an AST internal node has the expected number of children. */

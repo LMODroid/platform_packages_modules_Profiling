@@ -22,9 +22,7 @@ import android.annotation.Nullable;
 import android.annotation.RequiresFlag;
 import android.os.Bundle;
 import android.os.OutcomeReceiver;
-import android.os.profiling.anomaly.AstNode;
 import android.os.profiling.anomaly.Rule;
-import android.os.profiling.anomaly.RuleDataSource;
 import android.os.profiling.anomaly.beta.flags.Flags;
 import android.util.LongSparseArray;
 
@@ -38,6 +36,8 @@ import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SubscriptionId;
 import com.android.os.profiling.anomaly.core.AnomalyDetector;
 import com.android.os.profiling.anomaly.core.AnomalyReport;
+import com.android.os.profiling.anomaly.core.AstNode;
+import com.android.os.profiling.anomaly.core.RuleDataSource;
 import com.android.os.profiling.anomaly.core.SignalCollectorRegistry;
 import com.android.os.profiling.anomaly.core.SignalTypeId;
 import com.android.os.profiling.anomaly.engine.EvaluationContext;
@@ -45,6 +45,8 @@ import com.android.os.profiling.anomaly.engine.EvaluationNode;
 import com.android.os.profiling.anomaly.engine.EvaluationNodeFactory;
 import com.android.os.profiling.anomaly.internal.AnomalyReportImpl;
 import com.android.os.profiling.anomaly.util.LogUtil;
+
+import org.json.JSONException;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -173,7 +175,17 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
             return;
         }
 
-        Set<RuleDataSource> sources = rule.getDataSources();
+        byte[] config = rule.getConfig();
+
+        FlexibleRuleParser.ParsedRuleConfig parsedConfig;
+        try {
+            parsedConfig = FlexibleRuleParser.parseConfig(config);
+        } catch (JSONException e) {
+            sLog.e("Failed to parse JSON config for rule ID " + rule.getRuleId(), e);
+            return;
+        }
+
+        Set<RuleDataSource> sources = parsedConfig.dataSources;
         if (sources == null || sources.isEmpty()) {
             return;
         }
@@ -186,13 +198,19 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
             return;
         }
 
-        AstNode conditionTree = rule.getConditionTree();
+        AstNode conditionTree = parsedConfig.conditionTree;
         if (conditionTree == null) {
             sLog.w("Rule ID " + rule.getRuleId() + " has null condition tree");
             return;
         }
 
-        EvaluationNode rootNode = EvaluationNodeFactory.create(conditionTree);
+        EvaluationNode rootNode;
+        try {
+            rootNode = EvaluationNodeFactory.create(conditionTree);
+        } catch (IllegalArgumentException e) {
+            sLog.e("Invalid AST for rule ID " + rule.getRuleId(), e);
+            return;
+        }
         Map<String, SubscriptionId> subscriptionIdsMap = new HashMap<>();
 
         try {
@@ -287,6 +305,9 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
                         ? collector.subscribe(
                                 config, createTriggerReceiver(rule.getRuleId(), alias))
                         : collector.subscribe(config);
+        if (subId == null) {
+            throw new RuntimeException("Subscription failure: returned null for " + alias);
+        }
         outSubscriptionIdsMap.put(alias, subId);
     }
 

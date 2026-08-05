@@ -16,16 +16,17 @@
 
 package com.android.os.profiling.anomaly.engine;
 
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_ADD;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_DIV;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_MUL;
-import static android.os.profiling.anomaly.AstNode.NODE_TYPE_SUB;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_ADD;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_DIV;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_MUL;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_SUB;
 
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.os.profiling.anomaly.AstNode;
+
+import com.android.os.profiling.anomaly.core.AstNode;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;

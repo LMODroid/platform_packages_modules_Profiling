@@ -21,7 +21,8 @@ import android.annotation.NonNull;
 import android.os.BaseBundle;
 import android.os.Bundle;
 import android.os.PersistableBundle;
-import android.os.profiling.anomaly.RuleDataSource;
+
+import com.android.os.profiling.anomaly.core.RuleDataSource;
 
 import java.util.Arrays;
 import java.util.Objects;

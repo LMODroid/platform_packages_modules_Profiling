@@ -16,7 +16,6 @@
 
 package android.os.profiling.anomaly;
 
-import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doNothing;
 
@@ -52,46 +51,18 @@ public class AnomalyDetectorManagerFacadeTest {
     }
 
     @Test
-    public void testSetAnomalyDetectorRules_flexibleRuleNested_doesNotThrow() {
-        AstNode tree = new AstNode.Builder(AstNode.NODE_TYPE_UNKNOWN).build();
-        // Create a nested tree up to the max depth
-        for (int i = 0; i < AstNode.MAX_AST_TREE_DEPTH; i++) {
-            tree = new AstNode.Builder(AstNode.NODE_TYPE_UNKNOWN).addChild(tree).build();
-        }
-
+    public void testSetAnomalyDetectorRules_flexibleRule_doesNotThrow() {
         Rule rule =
                 new Rule.Builder()
                         .setName("test_rule")
                         .setRuleId(12345L)
                         .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
-                        .setConditionTree(tree)
+                        .setConfig(new byte[] {1, 2, 3})
                         .addAnomalyAction(Rule.ACTION_TYPE_LOG)
                         .build();
 
-        // Should successfully convert to IPC parcels without throwing depth exception
+        // Should successfully convert to IPC parcels without throwing
         mManager.setAnomalyDetectorRules(Collections.singleton(rule));
-    }
-
-    @Test
-    public void testSetAnomalyDetectorRules_flexibleRuleTooDeep_throwsIllegalArgumentException() {
-        AstNode tree = new AstNode.Builder(AstNode.NODE_TYPE_UNKNOWN).build();
-        // Exceed the max depth
-        for (int i = 0; i < AstNode.MAX_AST_TREE_DEPTH + 1; i++) {
-            tree = new AstNode.Builder(AstNode.NODE_TYPE_UNKNOWN).addChild(tree).build();
-        }
-
-        Rule rule =
-                new Rule.Builder()
-                        .setName("test_rule")
-                        .setRuleId(12345L)
-                        .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
-                        .setConditionTree(tree)
-                        .addAnomalyAction(Rule.ACTION_TYPE_LOG)
-                        .build();
-
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> mManager.setAnomalyDetectorRules(Collections.singleton(rule)));
     }
 
     @Test
