@@ -16,6 +16,9 @@
 
 package android.os.profiling;
 
+import static android.os.Build.VERSION.SDK_INT_FULL;
+import static android.os.Build.VERSION_CODES_FULL.CINNAMON_BUN_2;
+
 import android.os.ProfilingResult;
 import android.text.TextUtils;
 import android.util.Log;
@@ -214,7 +217,6 @@ public final class TraceRedactor {
     }
 
     private boolean isAtLeast26Q4() {
-        // TODO(b/527428650): Change this to CINNAMON_BUN_2 (26Q4).
-        return android.os.Build.VERSION.SDK_INT_FULL >= 3700002;
+        return SDK_INT_FULL >= CINNAMON_BUN_2;
     }
 }
