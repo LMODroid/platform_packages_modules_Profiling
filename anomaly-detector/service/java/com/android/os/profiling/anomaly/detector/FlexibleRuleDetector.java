@@ -137,8 +137,8 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
                 }
             }
         }
-        for (RuleState oldState : statesToUnsubscribe) {
-            unsubscribeState(oldState);
+        for (int i = 0; i < statesToUnsubscribe.size(); i++) {
+            unsubscribeState(statesToUnsubscribe.get(i));
         }
     }
 
@@ -337,8 +337,36 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
 
     @Override
     public void onSignalCollectorUnregistered(@NonNull SignalTypeId signalTypeId) {
-        // TODO(b/528358346): Implemented in descendant change: dynamic collector
-        // unregistration handling.
+        String collectorName = signalTypeId.name();
+        if (collectorName == null) {
+            return;
+        }
+        List<RuleState> statesToUnsubscribe = new ArrayList<>();
+        // Guarded by mWriteLock to serialize copy-on-write modifications to mActiveRules against
+        // concurrent setRules() or unregistration calls, preventing lost updates.
+        synchronized (mWriteLock) {
+            LongSparseArray<RuleState> remainingActive = new LongSparseArray<>();
+            for (int i = 0; i < mActiveRules.size(); i++) {
+                long ruleId = mActiveRules.keyAt(i);
+                RuleState state = mActiveRules.valueAt(i);
+                boolean usesUnregisteredCollector = false;
+                for (RuleDataSource source : state.dataSources().values()) {
+                    if (collectorName.equals(source.getCollectorName())) {
+                        usesUnregisteredCollector = true;
+                        break;
+                    }
+                }
+                if (usesUnregisteredCollector) {
+                    statesToUnsubscribe.add(state);
+                } else {
+                    remainingActive.append(ruleId, state);
+                }
+            }
+            mActiveRules = remainingActive;
+        }
+        for (int i = 0; i < statesToUnsubscribe.size(); i++) {
+            unsubscribeState(statesToUnsubscribe.get(i));
+        }
     }
 
     /** Handles incoming asynchronous trigger events from signal collectors. */
