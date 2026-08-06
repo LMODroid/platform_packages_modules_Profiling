@@ -30,6 +30,7 @@ import com.android.server.anomaly.proto.BundleValue;
 import com.android.server.anomaly.proto.RuleProto;
 import com.android.server.anomaly.proto.RuleSetProto;
 
+import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
 
 import java.io.File;
@@ -151,8 +152,13 @@ public final class RuleStorageImpl implements RuleStorage {
     @Nullable
     private RuleProto convertRuleToProto(Rule rule) {
         if (Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(rule.getConditionType())) {
-            // TODO(b/528358473): Flexible rules are not yet supported by the proto.
-            return null;
+            return RuleProto.newBuilder()
+                    .setName(rule.getName())
+                    .addAllAnomalyActions(rule.getAnomalyActions())
+                    .setConditionType(rule.getConditionType())
+                    .setRuleId(rule.getRuleId())
+                    .setConfig(ByteString.copyFrom(rule.getConfig()))
+                    .build();
         }
 
         RuleProto.Builder ruleBuilder =
@@ -206,6 +212,30 @@ public final class RuleStorageImpl implements RuleStorage {
                     "Skipping rule with missing condition type. Actions: "
                             + proto.getAnomalyActionsList());
             return null;
+        }
+
+        if (Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(proto.getConditionType())) {
+            if (!proto.hasConfig() || !proto.hasRuleId()) {
+                sLog.w("Skipping malformed flexible rule in proto: " + proto.getName());
+                return null;
+            }
+            Rule.Builder builder =
+                    new Rule.Builder()
+                            .setNameInternal(proto.getName())
+                            .setConditionType(proto.getConditionType())
+                            .setRuleId(proto.getRuleId())
+                            .setConfig(proto.getConfig().toByteArray());
+
+            for (@Rule.AnomalyActionType int action : proto.getAnomalyActionsList()) {
+                builder.addAnomalyAction(action);
+            }
+
+            try {
+                return builder.build();
+            } catch (RuntimeException e) {
+                sLog.e("Failed to build flexible rule from proto", e);
+                return null;
+            }
         }
 
         Bundle bundle = new Bundle();

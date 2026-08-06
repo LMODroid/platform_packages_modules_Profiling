@@ -33,6 +33,7 @@ import com.android.server.anomaly.proto.BundleValue;
 import com.android.server.anomaly.proto.RuleProto;
 import com.android.server.anomaly.proto.RuleSetProto;
 
+import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
 
 import org.junit.After;
@@ -48,6 +49,7 @@ import org.mockito.junit.MockitoRule;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -315,5 +317,159 @@ public final class RuleStorageImplTests {
             // Clean up the directory we created
             newFile.delete();
         }
+    }
+
+    @Test
+    public void saveAndLoad_flexibleRule() {
+        byte[] config = "{\"sources\": [], \"logic\": {}}".getBytes(StandardCharsets.UTF_8);
+        Rule flexibleRule =
+                new Rule.Builder()
+                        .setName("flexible_rule")
+                        .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
+                        .setRuleId(12345L)
+                        .setConfig(config)
+                        .addAnomalyAction(1)
+                        .build();
+
+        mRuleStorage.save(Set.of(flexibleRule), mDirectExecutor, mSaveCallback);
+        verify(mSaveCallback).onResult(null);
+
+        mRuleStorage.load(mDirectExecutor, mLoadCallback);
+        verify(mLoadCallback).onResult(mRuleSetCaptor.capture());
+
+        Set<Rule> loadedRules = mRuleSetCaptor.getValue();
+        assertThat(loadedRules).isNotNull();
+        assertThat(loadedRules).hasSize(1);
+        Rule loadedRule = loadedRules.iterator().next();
+
+        assertThat(loadedRule.getName()).isEqualTo("flexible_rule");
+        assertThat(loadedRule.getConditionType()).isEqualTo(Rule.CONDITION_TYPE_FLEXIBLE_RULE);
+        assertThat(loadedRule.getRuleId()).isEqualTo(12345L);
+        assertThat(loadedRule.getConfig()).isEqualTo(config);
+        assertThat(loadedRule.getAnomalyActions()).containsExactly(1);
+    }
+
+    @Test
+    public void load_skipsFlexibleRuleWithMissingConfig() throws IOException {
+        RuleProto missingConfigProto =
+                RuleProto.newBuilder()
+                        .setName("missing_config_rule")
+                        .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
+                        .setRuleId(101L)
+                        .addAnomalyActions(1)
+                        .build(); // No config
+
+        RuleSetProto ruleSetProto =
+                RuleSetProto.newBuilder().addRules(missingConfigProto).build();
+
+        try (FileOutputStream fos = new FileOutputStream(mTestFile)) {
+            fos.write(ruleSetProto.toByteArray());
+        }
+
+        mRuleStorage.load(mDirectExecutor, mLoadCallback);
+        verify(mLoadCallback).onResult(mRuleSetCaptor.capture());
+
+        assertThat(mRuleSetCaptor.getValue()).isEmpty();
+    }
+
+    @Test
+    public void load_skipsFlexibleRuleWithMissingRuleId() throws IOException {
+        RuleProto missingRuleIdProto =
+                RuleProto.newBuilder()
+                        .setName("missing_rule_id_rule")
+                        .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
+                        .setConfig(ByteString.copyFromUtf8("{\"test\": 2}"))
+                        .addAnomalyActions(1)
+                        .build(); // No ruleId
+
+        RuleSetProto ruleSetProto =
+                RuleSetProto.newBuilder().addRules(missingRuleIdProto).build();
+
+        try (FileOutputStream fos = new FileOutputStream(mTestFile)) {
+            fos.write(ruleSetProto.toByteArray());
+        }
+
+        mRuleStorage.load(mDirectExecutor, mLoadCallback);
+        verify(mLoadCallback).onResult(mRuleSetCaptor.capture());
+
+        assertThat(mRuleSetCaptor.getValue()).isEmpty();
+    }
+
+    @Test
+    public void load_skipsFlexibleRuleWhenBuildFails() throws IOException {
+        // No anomaly actions -> builder.build() throws IllegalStateException
+        RuleProto invalidProto =
+                RuleProto.newBuilder()
+                        .setName("invalid_flexible_rule")
+                        .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
+                        .setRuleId(201L)
+                        .setConfig(ByteString.copyFromUtf8("{\"test\": 2}"))
+                        .build();
+
+        RuleSetProto ruleSetProto =
+                RuleSetProto.newBuilder().addRules(invalidProto).build();
+
+        try (FileOutputStream fos = new FileOutputStream(mTestFile)) {
+            fos.write(ruleSetProto.toByteArray());
+        }
+
+        mRuleStorage.load(mDirectExecutor, mLoadCallback);
+        verify(mLoadCallback).onResult(mRuleSetCaptor.capture());
+
+        assertThat(mRuleSetCaptor.getValue()).isEmpty();
+    }
+
+    @Test
+    public void saveAndLoad_mixedLegacyAndFlexibleRules() {
+        Bundle bundle = new Bundle();
+        bundle.putString("key", "value");
+        Rule legacyRule =
+                new Rule.Builder()
+                        .setName("legacy_rule")
+                        .setConditionType("LEGACY_TYPE")
+                        .setRuleCondition(bundle)
+                        .addAnomalyAction(1)
+                        .build();
+
+        byte[] config = "{\"sources\": [], \"logic\": {}}".getBytes(StandardCharsets.UTF_8);
+        Rule flexibleRule =
+                new Rule.Builder()
+                        .setName("flexible_rule")
+                        .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
+                        .setRuleId(300L)
+                        .setConfig(config)
+                        .addAnomalyAction(2)
+                        .build();
+
+        mRuleStorage.save(Set.of(legacyRule, flexibleRule), mDirectExecutor, mSaveCallback);
+        verify(mSaveCallback).onResult(null);
+
+        mRuleStorage.load(mDirectExecutor, mLoadCallback);
+        verify(mLoadCallback).onResult(mRuleSetCaptor.capture());
+
+        Set<Rule> loadedRules = mRuleSetCaptor.getValue();
+        assertThat(loadedRules).isNotNull();
+        assertThat(loadedRules).hasSize(2);
+
+        Rule loadedLegacy =
+                loadedRules.stream()
+                        .filter(r -> r.getName().equals("legacy_rule"))
+                        .findFirst()
+                        .get();
+        Rule loadedFlexible =
+                loadedRules.stream()
+                        .filter(r -> r.getName().equals("flexible_rule"))
+                        .findFirst()
+                        .get();
+
+        assertThat(loadedLegacy.getConditionType()).isEqualTo("LEGACY_TYPE");
+        assertThat(loadedLegacy.getRuleCondition().getString("key")).isEqualTo("value");
+        assertThat(loadedLegacy.getAnomalyActions()).containsExactly(1);
+
+        assertThat(loadedFlexible.getConditionType())
+                .isEqualTo(Rule.CONDITION_TYPE_FLEXIBLE_RULE);
+        assertThat(loadedFlexible.getRuleId()).isEqualTo(300L);
+        assertThat(loadedFlexible.getConfig()).isEqualTo(config);
+        assertThat(loadedFlexible.getAnomalyActions()).containsExactly(2);
     }
 }
