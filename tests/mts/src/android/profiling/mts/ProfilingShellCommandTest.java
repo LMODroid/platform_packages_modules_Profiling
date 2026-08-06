@@ -282,7 +282,7 @@ public final class ProfilingShellCommandTest {
 
         verify(mShellCommand).onCommand(eq("clear-queue"));
         verify(mShellCommand).clearQueue(any());
-        verify(mService).clearQueue();
+        verify(mService).clearPendingProfilingResultStore();
     }
 
     @Test

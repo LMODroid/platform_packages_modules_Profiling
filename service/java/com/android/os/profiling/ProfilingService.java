@@ -49,11 +49,8 @@ import android.os.ProfilingManager;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
 import android.os.ProfilingTriggerValueParcel;
-import android.os.ProfilingTriggersWrapper;
-import android.os.QueuedResultsWrapper;
 import android.os.RemoteException;
 import android.os.Trace;
-import android.profiling.utils.FilePersistenceHelper;
 import android.profiling.utils.PerfettoMetadata;
 import android.profiling.utils.RateLimiterBase;
 import android.provider.DeviceConfig;
@@ -95,7 +92,6 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Consumer;
 import java.util.function.Function;
 
 public class ProfilingService extends IProfilingService.Stub {
@@ -186,7 +182,7 @@ public class ProfilingService extends IProfilingService.Stub {
 
     private static final String PERSIST_SYSTEM_DIR = "system";
     private static final String PERSIST_STORE_DIR = "profiling_service_data";
-    private static final String QUEUED_RESULTS_INFO_FILE = "profiling_queued_results_info";
+    private static final String PROFILING_RESULTS_INFO_FILE = "profiling_queued_results_info";
     private static final String APP_TRIGGERS_INFO_FILE = "profiling_app_triggers_info";
 
     // Used for unique session name only, not filename.
@@ -222,12 +218,12 @@ public class ProfilingService extends IProfilingService.Stub {
     private static final int CLEAR_TEMPORARY_DIRECTORY_FREQUENCY_DEFAULT_MS = 24 * 60 * 60 * 1000;
     private static final int CLEAR_TEMPORARY_DIRECTORY_BOOT_DELAY_DEFAULT_MS = 5 * 60 * 1000;
 
-    // The longest amount of time that we will retain a queued result and continue retrying to
-    // deliver it. After this amount of time the result will be discarded.
+    // The longest amount of time that we will retain a profiling session result and continue
+    // retrying to deliver it. After this amount of time the result will be discarded.
     @VisibleForTesting
-    public static final int QUEUED_RESULT_MAX_RETAINED_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
+    public static final int PROFILING_RESULT_MAX_RETAINED_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 
-    // Determines the amount of time between writing queue and app triggers to storage. This
+    // Determines the amount of time between writing result store and app triggers to storage. This
     // value should be small enough to reduce the risk of data loss but higher than 0 to batch
     // redundant disk writes in a short period of time.
     private static final int PERSIST_TO_DISK_DEFAULT_FREQUENCY_MS = 5 * 60 * 1000;
@@ -299,20 +295,17 @@ public class ProfilingService extends IProfilingService.Stub {
     private long mLastStartedSystemTriggeredTraceMs = 0;
 
     /**
-     * Map of uid + package name to a sparse array of trigger objects.
+     * Store and persistence manager for registered application profiling triggers.
      *
-     * <p>Adding items to this data structure must only be done using {@link
-     * #addTrigger(ProfilingTriggerData, boolean)} which validates the added triggers.
+     * <p>Maintains registered {@link ProfilingTriggerData} indexed by package name, calling UID,
+     * and trigger type, and handles serialization to disk.
      */
-    @VisibleForTesting
-    public ProcessMap<SparseArray<ProfilingTriggerData>> mAppTriggers = new ProcessMap<>();
+    public ProfilingAppTriggers mAppTriggers;
 
     @VisibleForTesting public boolean mAppTriggersLoaded = false;
 
-    // uid indexed storage of completed tracing sessions that have not yet successfully handled the
-    // result.
-    @VisibleForTesting
-    public SparseArray<List<TracingSession>> mQueuedTracingResults = new SparseArray<>();
+    /** In-memory store for pending profiling results. */
+    public PendingProfilingResultStore mPendingProfilingResultStore;
 
     private boolean mPersistScheduled = false;
 
@@ -338,7 +331,7 @@ public class ProfilingService extends IProfilingService.Stub {
                         }
                         // Persist immediately on shutdown to avoid data loss.
                         synchronized (mLock) {
-                            persistQueueToDisk();
+                            persistPendingProfilingResultStoreToDisk();
                             persistAppTriggersToDisk();
                         }
                         if (mRateLimiter != null) {
@@ -354,8 +347,8 @@ public class ProfilingService extends IProfilingService.Stub {
     /** The path to the directory which includes all persisted results from this class. */
     @VisibleForTesting public File mPersistStoreDir = null;
 
-    /** The queued results data file, persisted in the storage. */
-    @VisibleForTesting public File mPersistQueueFile = null;
+    /** The profiling result store data file, persisted in storage. */
+    @VisibleForTesting public File mPersistResultsFile = null;
 
     /** The app triggers results data file, persisted in the storage. */
     @VisibleForTesting public File mPersistAppTriggersFile = null;
@@ -437,11 +430,11 @@ public class ProfilingService extends IProfilingService.Stub {
      *   <li>REQUESTED - Local only, not in any data structure.
      *   <li>APPROVED - Local only, not in any data structure.
      *   <li>PROFILING_STARTED - Stored in {@link mActiveTracingSessions}.
-     *   <li>PROFILING_FINISHED - Stored in {@link mQueuedTracingResults}.
-     *   <li>REDACTED - Stored in {@link mQueuedTracingResults}.
-     *   <li>COPIED_FILE - Stored in {@link mQueuedTracingResults}.
-     *   <li>ERROR_OCCURRED - Stored in {@link mQueuedTracingResults}.
-     *   <li>NOTIFIED_REQUESTER - Stored in {@link mQueuedTracingResults}.
+     *   <li>PROFILING_FINISHED - Stored in {@link mPendingProfilingResultStore}.
+     *   <li>REDACTED - Stored in {@link mPendingProfilingResultStore}.
+     *   <li>COPIED_FILE - Stored in {@link mPendingProfilingResultStore}.
+     *   <li>ERROR_OCCURRED - Stored in {@link mPendingProfilingResultStore}.
+     *   <li>NOTIFIED_REQUESTER - Stored in {@link mPendingProfilingResultStore}.
      *   <li>CLEANED_UP - Local only, not in any data structure.
      * </ul>
      */
@@ -768,9 +761,18 @@ public class ProfilingService extends IProfilingService.Stub {
                         },
                         mClearTemporaryDirectoryBootDelayMs);
 
-        // Load the queue and triggers right away.
-        loadQueueFromPersistedData();
-        loadAppTriggersFromPersistedData();
+        // Load the result store and triggers right away.
+        try {
+            setupPersistPendingProfilingResultStoreFiles();
+            setupPersistAppTriggerFiles();
+        } catch (SecurityException e) {
+            Log.e(TAG, "Failed setting up pending profiling result store persist files", e);
+        }
+        mPendingProfilingResultStore = new PendingProfilingResultStore(mPersistResultsFile);
+        mPendingProfilingResultStore.loadFromDisk();
+        mAppTriggers = new ProfilingAppTriggers(mPersistAppTriggersFile);
+        mAppTriggers.loadFromDisk();
+        mAppTriggersLoaded = true;
 
         registerIntentReceivers();
     }
@@ -795,105 +797,7 @@ public class ProfilingService extends IProfilingService.Stub {
                         args);
     }
 
-    /**
-     * Load persisted queue entries. If any issue is encountered reading/parsing the file, delete it
-     * and return as failure to load queue does not block the feature.
-     */
-    @VisibleForTesting
-    public void loadQueueFromPersistedData() {
-        // Setup persist files
-        try {
-            if (mPersistQueueFile == null) {
-                if (!setupPersistQueueFiles()) {
-                    if (debugLogsEnabled()) {
-                        Log.d(TAG, "Failed to setup queue persistence directory/files.");
-                    }
-                    return;
-                }
-            }
-        } catch (SecurityException e) {
-            if (debugLogsEnabled()) {
-                Log.e(TAG, "Failed to setup queue persistence directory/files.", e);
-            }
-            return;
-        }
 
-        // Read the file and parse proto.
-        QueuedResultsWrapper wrapper =
-                FilePersistenceHelper.readProto(mPersistQueueFile, QueuedResultsWrapper.parser());
-        boolean success = wrapper != null;
-        if (success) {
-            // Populate in memory records store
-            for (int i = 0; i < wrapper.getSessionsCount(); i++) {
-                QueuedResultsWrapper.TracingSession sessionsProto = wrapper.getSessions(i);
-                TracingSession session = new TracingSession(sessionsProto);
-                // Since we're populating the in memory store from the persisted queue we don't want
-                // to trigger a persist, so pass param false. If we did trigger the persist from
-                // here, it would overwrite the file with the first record only and then queue
-                // the remaining records for later, thereby leaving the persisted queue with
-                // less data than it currently contains and potentially leading to lost data in
-                // event of shutdown before the scheduled persist occurs.
-                moveSessionToQueue(session, false);
-            }
-        }
-        if ((!success || wrapper.getSessionsCount() == 0)
-                && mPersistQueueFile != null
-                && mPersistQueueFile.exists()) {
-            deletePersistQueueFile();
-        }
-    }
-
-    /**
-     * Load persisted app triggers from disk.
-     *
-     * <p>If any issue is encountered during loading, mark as completed and delete the file.
-     * Persisted app triggers will be lost.
-     */
-    @VisibleForTesting
-    public void loadAppTriggersFromPersistedData() {
-        // Setup persist files
-        try {
-            if (mPersistAppTriggersFile == null) {
-                if (!setupPersistAppTriggerFiles()) {
-                    if (debugLogsEnabled()) {
-                        Log.d(TAG, "Failed to setup app trigger persistence directory/files.");
-                    }
-                    return;
-                }
-            }
-        } catch (SecurityException e) {
-            Log.w(TAG, "Failed to setup app trigger persistence directory/files.", e);
-            return;
-        }
-
-        // Read the file and parse proto.
-        ProfilingTriggersWrapper wrapper =
-                FilePersistenceHelper.readProto(
-                        mPersistAppTriggersFile, ProfilingTriggersWrapper.parser());
-        boolean success = wrapper != null;
-        if (success) {
-            // Populate in memory app triggers store
-            for (int i = 0; i < wrapper.getTriggersCount(); i++) {
-                ProfilingTriggersWrapper.ProfilingTrigger triggerProto = wrapper.getTriggers(i);
-                try {
-                    addTrigger(new ProfilingTriggerData(triggerProto), false);
-                } catch (IllegalArgumentException e) {
-                    // If this exception is thrown, then a trigger was added with an unsupported
-                    // type.
-                    // Ignore and continue.
-                    if (debugLogsEnabled()) {
-                        Log.w(TAG, "Trigger loaded from storage with invalid type", e);
-                    }
-                }
-            }
-        }
-        if ((!success || wrapper.getTriggersCount() == 0)
-                && mPersistAppTriggersFile != null
-                && mPersistAppTriggersFile.exists()) {
-            deletePersistAppTriggersFile();
-        }
-        mAppTriggersLoaded = true;
-    }
 
     /** Register intent receivers for package changes and system shutdown. */
     private void registerIntentReceivers() {
@@ -940,41 +844,25 @@ public class ProfilingService extends IProfilingService.Stub {
         boolean removedTriggers = false;
 
         if (packageName != null) {
-            mAppTriggers.getMap().remove(packageName);
+            mAppTriggers.removePackage(packageName);
             removedTriggers = true;
         }
 
         if (uid != -1) {
             synchronized (mLock) {
-                List<TracingSession> sessions = mQueuedTracingResults.get(uid);
+                List<TracingSession> sessions = mPendingProfilingResultStore.remove(uid);
                 if (sessions != null) {
                     for (int i = 0; i < sessions.size(); i++) {
                         deleteProfilingFiles(sessions.get(i), true, true);
                     }
-                    mQueuedTracingResults.remove(uid);
                 }
             }
 
             if (!removedTriggers) {
-                // This should not happen: we should always have a package name from
-                // the intent, but just in case.
-                ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>>
-                        packageTriggersMap = mAppTriggers.getMap();
-
-                // Iterate backwards so we can remove as we go.
-                for (int i = packageTriggersMap.size() - 1; i >= 0; i--) {
-                    SparseArray<SparseArray<ProfilingTriggerData>> uidTriggersMap =
-                            packageTriggersMap.valueAt(i);
-                    if (uidTriggersMap != null) {
-                        uidTriggersMap.remove(uid);
-                        if (uidTriggersMap.size() == 0) {
-                            packageTriggersMap.removeAt(i);
-                        }
-                    }
-                }
+                mAppTriggers.removeUid(uid);
             }
 
-            persistQueueToDisk();
+            persistPendingProfilingResultStoreToDisk();
             persistAppTriggersToDisk();
         } else {
             // This should never happen: uid should always be provided by the
@@ -983,15 +871,15 @@ public class ProfilingService extends IProfilingService.Stub {
         }
     }
 
-    /** Setup the directory and file for persisting queue. */
+    /** Setup the directory and file for persisting the pending profiling result store. */
     @VisibleForTesting
-    public boolean setupPersistQueueFiles() {
+    public boolean setupPersistPendingProfilingResultStoreFiles() {
         if (mPersistStoreDir == null) {
             if (!setupPersistDir()) {
                 return false;
             }
         }
-        mPersistQueueFile = new File(mPersistStoreDir, QUEUED_RESULTS_INFO_FILE);
+        mPersistResultsFile = new File(mPersistStoreDir, PROFILING_RESULTS_INFO_FILE);
         return true;
     }
 
@@ -1014,38 +902,6 @@ public class ProfilingService extends IProfilingService.Stub {
         File systemDir = new File(dataDir, PERSIST_SYSTEM_DIR);
         mPersistStoreDir = new File(systemDir, PERSIST_STORE_DIR);
         return createDir(mPersistStoreDir);
-    }
-
-    /** Delete the persist queue file. */
-    @VisibleForTesting
-    public void deletePersistQueueFile() {
-        try {
-            mPersistQueueFile.delete();
-            if (debugLogsEnabled()) {
-                Log.d(TAG, "Deleted queue persist file.");
-            }
-        } catch (SecurityException e) {
-            // Can't delete file.
-            if (debugLogsEnabled()) {
-                Log.d(TAG, "Failed to delete queue persist file", e);
-            }
-        }
-    }
-
-    /** Delete the persist app triggers file. */
-    @VisibleForTesting
-    public void deletePersistAppTriggersFile() {
-        try {
-            mPersistAppTriggersFile.delete();
-            if (debugLogsEnabled()) {
-                Log.d(TAG, "Deleted app triggers persist file.");
-            }
-        } catch (SecurityException e) {
-            // Can't delete file.
-            if (debugLogsEnabled()) {
-                Log.d(TAG, "Failed to delete app triggers persist file", e);
-            }
-        }
     }
 
     private static boolean createDir(File dir) throws SecurityException {
@@ -1134,7 +990,7 @@ public class ProfilingService extends IProfilingService.Stub {
      *
      * <p>The passed newState represents the state that was just completed. Passing null for new
      * state will continue using the current state as the last completed state, this is intended
-     * only for resuming the queue.
+     * only for resuming pending sessions.
      *
      * <p>Generally, this should be the last call in a method before returning.
      */
@@ -1148,9 +1004,9 @@ public class ProfilingService extends IProfilingService.Stub {
         }
         if (newState == null) {
             if (session.getRetryCount() == 0) {
-                // The new state should only be null if this is triggered from the queue in which
-                // case the retry count should be greater than 0. If retry count is 0 here then
-                // we're in an unexpected state. Cleanup and discard. Result will be lost.
+                // The new state should only be null if this is triggered from the result store
+                // in which case the retry count should be greater than 0. If retry count is 0
+                // here then we're in an unexpected state. Cleanup and discard. Result will be lost.
                 if (debugLogsEnabled()) {
                     Log.d(TAG, "advanceTracingSession error: unexpected null state");
                 }
@@ -1161,7 +1017,7 @@ public class ProfilingService extends IProfilingService.Stub {
             // This should never happen.
             // If the state is not actually changing then we may find ourselves in an infinite
             // loop. Terminate this attempt and increment the retry count to ensure there's a
-            // path to breaking out of a potential infinite queue retries.
+            // path to breaking out of potential infinite retries.
             session.incrementRetryCount();
             if (debugLogsEnabled()) {
                 Log.d(TAG, "advanceTracingSession error: trying to set same state as before");
@@ -1290,12 +1146,12 @@ public class ProfilingService extends IProfilingService.Stub {
                 processTracingSessionResultCallback(
                         session, false /* Continue advancing session */);
 
-                // This is a good place to persist the queue if possible because the processing work
-                // is complete and we tried to send a callback to the app. If the callback
-                // succeeded, then we will already have recursed on this method with new state of
-                // NOTIFIED_REQUESTER and the only potential remaining work to be repeated will be
-                // cleanup. If the callback failed, then we won't have recursed here and we'll pick
-                // back up this stage next time thereby minimizing repeated work.
+                // This is a good place to persist the result store if possible because the
+                // processing work is complete and we tried to send a callback to the app. If the
+                // callback succeeded, then we will already have recursed on this method with new
+                // state of NOTIFIED_REQUESTER and the only potential remaining work to be repeated
+                // will be cleanup. If the callback failed, then we won't have recursed here and
+                // we'll pick back up this stage next time thereby minimizing repeated work.
                 maybePersistToDisk();
                 break;
             case ERROR_OCCURRED:
@@ -1303,12 +1159,12 @@ public class ProfilingService extends IProfilingService.Stub {
                 processTracingSessionResultCallback(
                         session, false /* Continue advancing session */);
 
-                // This is a good place to persist the queue if possible because the processing work
-                // is complete and we tried to send a callback to the app. If the callback
-                // succeeded, then we will already have recursed on this method with new state of
-                // NOTIFIED_REQUESTER and the only potential remaining work to be repeated will be
-                // cleanup. If the callback failed, then we won't have recursed here and we'll pick
-                // back up this stage next time thereby minimizing repeated work.
+                // This is a good place to persist the result store if possible because the
+                // processing work is complete and we tried to send a callback to the app. If the
+                // callback succeeded, then we will already have recursed on this method with new
+                // state of NOTIFIED_REQUESTER and the only potential remaining work to be repeated
+                // will be cleanup. If the callback failed, then we won't have recursed here and
+                // we'll pick back up this stage next time thereby minimizing repeated work.
                 maybePersistToDisk();
                 break;
             case NOTIFIED_REQUESTER:
@@ -1407,7 +1263,7 @@ public class ProfilingService extends IProfilingService.Stub {
 
     /**
      * Return a list of all filenames that are currently tracked in either the in progress
-     * collections or the queued results, including both redacted and unredacted.
+     * collections or the pending results, including both redacted and unredacted.
      */
     private List<String> getTrackedFilenames() {
         List<String> filenames = new ArrayList<String>();
@@ -1427,25 +1283,8 @@ public class ProfilingService extends IProfilingService.Stub {
             }
         }
 
-        // If queued sessions is not empty, iterate through and add the filenames from each.
-        if (mQueuedTracingResults.size() != 0) {
-            for (int i = 0; i < mQueuedTracingResults.size(); i++) {
-                List<TracingSession> perUidSessions = mQueuedTracingResults.valueAt(i);
-                if (!perUidSessions.isEmpty()) {
-                    for (int j = 0; j < perUidSessions.size(); j++) {
-                        TracingSession session = perUidSessions.get(j);
-                        String filename = session.getFileName();
-                        if (filename != null) {
-                            filenames.add(filename);
-                        }
-                        String redactedFilename = session.getRedactedFileName();
-                        if (redactedFilename != null) {
-                            filenames.add(redactedFilename);
-                        }
-                    }
-                }
-            }
-        }
+        // If pending sessions is not empty, iterate through and add the filenames from each.
+        filenames.addAll(mPendingProfilingResultStore.getAllFilenames());
 
         return filenames;
     }
@@ -1807,7 +1646,7 @@ public class ProfilingService extends IProfilingService.Stub {
      */
     public void generalListenerAdded() {
         int callingUid = Binder.getCallingUid();
-        handleQueuedResults(callingUid);
+        handlePendingResults(callingUid);
         LoggingHelper.logGlobalListenerRegister(callingUid);
     }
 
@@ -1833,29 +1672,23 @@ public class ProfilingService extends IProfilingService.Stub {
     /** Call from manager to notify that the result has been successfully delivered to the app. */
     public void notifyResultDelivered(long keyMostSigBits, long keyLeastSigBits) {
         int uid = Binder.getCallingUid();
-        List<TracingSession> sessions = mQueuedTracingResults.get(uid);
-        if (sessions == null) {
+        String searchKey = new UUID(keyMostSigBits, keyLeastSigBits).toString();
+        TracingSession session = mPendingProfilingResultStore.getSession(uid, searchKey);
+        if (session == null) {
             return;
         }
 
-        String searchKey = new UUID(keyMostSigBits, keyLeastSigBits).toString();
-        for (int i = 0; i < sessions.size(); i++) {
-            TracingSession session = sessions.get(i);
-            if (session.getKey().equals(searchKey)) {
-                TracingState state = session.getState();
-                if (state == TracingState.COPIED_FILE || state == TracingState.ERROR_OCCURRED) {
-                    advanceTracingSession(session, TracingState.NOTIFIED_REQUESTER);
-                } else {
-                    if (debugLogsEnabled()) {
-                        Log.w(
-                                TAG,
-                                "Received delivery notify for session "
-                                        + searchKey
-                                        + " in unexpected state: "
-                                        + state);
-                    }
-                }
-                return;
+        TracingState state = session.getState();
+        if (state == TracingState.COPIED_FILE || state == TracingState.ERROR_OCCURRED) {
+            advanceTracingSession(session, TracingState.NOTIFIED_REQUESTER);
+        } else {
+            if (debugLogsEnabled()) {
+                Log.w(
+                        TAG,
+                        "Received delivery notify for session "
+                                + searchKey
+                                + " in unexpected state: "
+                                + state);
             }
         }
     }
@@ -1889,25 +1722,12 @@ public class ProfilingService extends IProfilingService.Stub {
     public void removeProfilingTriggers(int[] triggerTypesToRemove, String packageName) {
         enforceCallerMatchesPackageName(packageName);
 
-        SparseArray<ProfilingTriggerData> triggers =
-                mAppTriggers.get(packageName, Binder.getCallingUid());
-
-        if (triggers == null) {
-            return;
-        }
-
+        int uid = Binder.getCallingUid();
         boolean removed = false;
         for (int i = 0; i < triggerTypesToRemove.length; i++) {
-            int index = triggers.indexOfKey(triggerTypesToRemove[i]);
-            if (index >= 0) {
-                triggers.removeAt(index);
+            if (mAppTriggers.removeTrigger(packageName, uid, triggerTypesToRemove[i])) {
                 removed = true;
             }
-        }
-
-        if (triggers.size() == 0) {
-            // Nothing left, remove.
-            mAppTriggers.remove(packageName, Binder.getCallingUid());
         }
 
         if (removed) {
@@ -1934,8 +1754,8 @@ public class ProfilingService extends IProfilingService.Stub {
      */
     public void receiveFileDescriptor(
             ParcelFileDescriptor fileDescriptor, long keyMostSigBits, long keyLeastSigBits) {
-        List<TracingSession> sessions = mQueuedTracingResults.get(Binder.getCallingUid());
-        if (sessions == null) {
+        int uid = Binder.getCallingUid();
+        if (!mPendingProfilingResultStore.contains(uid)) {
             // No sessions for this uid, so no profiling result to write to this file descriptor.
             // Attempt to cleanup.
             finishReceiveFileDescriptor(
@@ -1948,18 +1768,8 @@ public class ProfilingService extends IProfilingService.Stub {
             return;
         }
 
-        TracingSession session = null;
-        // Iterate through and try to find the session this file is associated with using the
-        // key values. Key values were provided from the session to the generate file call that
-        // triggered this.
         String key = (new UUID(keyMostSigBits, keyLeastSigBits)).toString();
-        for (int i = 0; i < sessions.size(); i++) {
-            TracingSession tempSession = sessions.get(i);
-            if (tempSession.getKey().equals(key)) {
-                session = tempSession;
-                break;
-            }
-        }
+        TracingSession session = mPendingProfilingResultStore.getSession(uid, key);
         if (session == null) {
             // No session for the provided key, nothing to do with this file descriptor. Attempt
             // to cleanup.
@@ -2154,7 +1964,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 advanceTracingSession(session, TracingState.COPIED_FILE);
             } else {
                 // Couldn't move file. File is still in temp directory and will be tried later.
-                // Leave state unchanged so it can get triggered again from the queue, but update
+                // Leave state unchanged so it can get triggered again from the store, but update
                 // the error and trigger a callback.
                 if (debugLogsEnabled()) {
                     Log.d(TAG, "Couldn't move file to app storage.");
@@ -2331,7 +2141,7 @@ public class ProfilingService extends IProfilingService.Stub {
                     LoggingHelper.REQUEST_RESULT_INVALID,
                     "FAILED_ERROR",
                     "Failed to generate config bytes: " + e.getMessage());
-            // Don't bother adding the session to the queue as there is no real value in trying to
+            // Don't bother adding the session to the store as there is no real value in trying to
             // deliver this error callback again later in the case that the app no longer has a
             // registered listener.
             advanceTracingSession(session, TracingState.ERROR_OCCURRED);
@@ -2385,7 +2195,7 @@ public class ProfilingService extends IProfilingService.Stub {
                     "FAILED_ERROR_EXECUTING",
                     "Trace couldn't be started.");
 
-            // Don't bother adding the session to the queue as there is no real value in trying to
+            // Don't bother adding the session to the store as there is no real value in trying to
             // deliver this error callback again later in the case that the app no longer has a
             // registered listener.
             advanceTracingSession(session, TracingState.ERROR_OCCURRED);
@@ -3120,7 +2930,7 @@ public class ProfilingService extends IProfilingService.Stub {
             // so whether rate limiting was disabled has no impact on anomaly sessions.
             session.setErrorMessage(RATE_LIMITER_DISABLED_ERROR_MESSAGE);
         }
-        moveSessionToQueue(session, true);
+        moveSessionToPendingProfilingResultStore(session, true);
 
         // Check whether any remaining apps have quota and if not stop the background trace.
         checkAndEndSystemTriggeredTraceIfNoEligibleApps();
@@ -3148,40 +2958,18 @@ public class ProfilingService extends IProfilingService.Stub {
     @VisibleForTesting
     public ProfilingTriggerData getTriggerDataObject(
             int uid, @NonNull String packageName, int triggerType) {
-        SparseArray<ProfilingTriggerData> perProcessTriggers = mAppTriggers.get(packageName, uid);
-        if (perProcessTriggers == null) {
-            // This uid/package hasn't registered any triggers.
+        ProfilingTriggerData trigger = mAppTriggers.getTrigger(packageName, uid, triggerType);
+        if (trigger == null) {
             if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
                         String.format(
-                                "Profiling triggered for uid %d with no registered " + "triggers",
-                                uid));
+                                "Profiling triggered for uid %d and trigger %d, but app has not"
+                                        + " registered for this trigger type or all triggers.",
+                                uid, triggerType));
             }
             return null;
         }
-
-        ProfilingTriggerData trigger = perProcessTriggers.get(triggerType);
-
-        if (trigger == null) {
-            // This uid hasn't registered a trigger for this type. Check if they've registered for
-            // all triggers.
-            trigger = perProcessTriggers.get(ProfilingTriggerData.TRIGGER_ALL);
-
-            if (trigger == null) {
-                // This uid hasn't registered a trigger for this type or for all types.
-                if (debugLogsEnabled()) {
-                    Log.d(
-                            TAG,
-                            String.format(
-                                    "Profiling triggered for uid %d and trigger %d, but app has not"
-                                            + " registered for this trigger type or all triggers.",
-                                    uid, triggerType));
-                }
-                return null;
-            }
-        }
-
         return trigger;
     }
 
@@ -3320,7 +3108,8 @@ public class ProfilingService extends IProfilingService.Stub {
         }
 
         // Now that it's approved by both rate limiters, update the last run value.
-        trigger.setLastTriggeredTimeMs(System.currentTimeMillis());
+        mAppTriggers.updateLastTriggeredTime(
+                packageName, uid, triggerType, System.currentTimeMillis());
 
         return true;
     }
@@ -3344,24 +3133,13 @@ public class ProfilingService extends IProfilingService.Stub {
     @VisibleForTesting
     public void addTrigger(ProfilingTriggerData trigger, boolean maybePersist) {
 
-
         if (!ProfilingTrigger.isValidRequestTriggerType(trigger.getTriggerType())
                 && trigger.getTriggerType() != ProfilingTriggerData.TRIGGER_ALL) {
             Log.w(TAG, "Attempted to add invalid profiling trigger.");
             throw new IllegalArgumentException("Trigger type is not supported");
         }
 
-        SparseArray<ProfilingTriggerData> perProcessTriggers =
-                mAppTriggers.get(trigger.getPackageName(), trigger.getUid());
-
-        if (perProcessTriggers == null) {
-            perProcessTriggers = new SparseArray<ProfilingTriggerData>();
-            mAppTriggers.put(trigger.getPackageName(), trigger.getUid(), perProcessTriggers);
-        }
-
-        // Only 1 trigger is allowed per uid + trigger type so this will override any previous
-        // triggers of this type registered for this uid.
-        perProcessTriggers.put(trigger.getTriggerType(), trigger);
+        mAppTriggers.addTrigger(trigger);
 
         LoggingHelper.logProfilingTriggerRegister(trigger.getUid(), trigger.getTriggerType(), null);
 
@@ -3442,7 +3220,7 @@ public class ProfilingService extends IProfilingService.Stub {
                                 // up as expired.
                                 session.setProfilingStartTimeMs(System.currentTimeMillis());
 
-                                moveSessionToQueue(session, true);
+                                moveSessionToPendingProfilingResultStore(session, true);
                                 advanceTracingSession(session, TracingState.PROFILING_FINISHED);
                             }
                         });
@@ -3559,74 +3337,20 @@ public class ProfilingService extends IProfilingService.Stub {
      */
     private BackgroundTraceEligibility getBackgroundTraceEligibility(boolean collectPackageNames) {
         Set<String> packageNames = new ArraySet<>();
-
-        // Iterate over all packages that have registered triggers.
-        ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>> packageTriggersMap =
-                mAppTriggers.getMap();
-        boolean anyAppHasQuota = mDebugPackageName != null;
-
-        for (int i = 0; i < packageTriggersMap.size(); i++) {
-            String packageName = packageTriggersMap.keyAt(i);
-            SparseArray<SparseArray<ProfilingTriggerData>> uidTriggersMap =
-                    packageTriggersMap.valueAt(i);
-            boolean added = false;
-
-            // Iterate over all UIDs that have registered triggers for this package.
-            for (int j = 0; j < uidTriggersMap.size(); j++) {
-                int uid = uidTriggersMap.keyAt(j);
-                SparseArray<ProfilingTriggerData> triggersByType = uidTriggersMap.valueAt(j);
-
-                // Iterate over all triggers registered for this UID.
-                for (int k = 0; k < triggersByType.size(); k++) {
-                    ProfilingTriggerData triggerData = triggersByType.valueAt(k);
-                    if (ProfilingTrigger.usesBackgroundSystemTrace(triggerData.getTriggerType())) {
-                        if (collectPackageNames) {
-                            // Add the package name if we're collecting that.
-                            packageNames.add(packageName);
-                        }
-
-                        // Regardless of whether or not we collected the package name, we know that
-                        // this package + uid combination has at least one trigger that requires a
-                        // background system trace, so mark added and exit this loop of triggers.
-                        added = true;
-                        break;
-                    }
-                }
-
-                if (added) {
-                    if (anyAppHasQuota) {
-                        // If we already found an app with quota then we don't need to continue this
-                        // (middle) loop of uids so break.
-                        break;
-                    } else {
-                        // If we haven't found an app with quota yet, then check this uid's quota.
-                        // If this uid has quota then break out of the middle loop, if not continue
-                        // looking for uids associated with this package that may have quota.
-                        int systemRateLimiterResult =
+        boolean anyAppHasQuota =
+                mAppTriggers.getBackgroundTraceEligibility(
+                        mDebugPackageName,
+                        collectPackageNames,
+                        packageNames,
+                        (uid) ->
                                 getRateLimiter()
-                                        .hasQuota(
-                                                uid,
-                                                ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
-                                                true,
-                                                null);
-                        if (systemRateLimiterResult == RateLimiterBase.RATE_LIMIT_RESULT_ALLOWED) {
-                            anyAppHasQuota = true;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (!collectPackageNames && anyAppHasQuota) {
-                // If we're not collecting package names then we can exit the outer loop at the
-                // first occurrence of a uid with quota.
-                break;
-            }
-        }
-
-        if (collectPackageNames && mDebugPackageName != null) {
-            packageNames.add(mDebugPackageName);
-        }
+                                                .hasQuota(
+                                                        uid,
+                                                        ProfilingManager
+                                                                .PROFILING_TYPE_SYSTEM_TRACE,
+                                                        true,
+                                                        null)
+                                        == RateLimiterBase.RATE_LIMIT_RESULT_ALLOWED);
 
         return new BackgroundTraceEligibility(anyAppHasQuota, packageNames.toArray(new String[0]));
     }
@@ -3780,7 +3504,7 @@ public class ProfilingService extends IProfilingService.Stub {
                     session.getTriggerType(),
                     LoggingHelper.PROFILING_STOPPED_REASON_TIMED_OUT);
             session.setProcessResultRunnable(null);
-            moveSessionToQueue(session, true);
+            moveSessionToPendingProfilingResultStore(session, true);
             advanceTracingSession(session, TracingState.PROFILING_FINISHED);
         }
     }
@@ -3882,8 +3606,8 @@ public class ProfilingService extends IProfilingService.Stub {
     /**
      * Cleanup the data structure of active sessions. Non active sessions are never expected to be
      * present in {@link mActiveTracingSessions} as they would be moved to {@link
-     * mQueuedTracingResults} when profiling completes. If a session is present but not running,
-     * remove it. If a session has a not alive process, try to stop it.
+     * mPendingProfilingResultStore} when profiling completes. If a session is present but not
+     * running, remove it. If a session has a not alive process, try to stop it.
      */
     public void cleanupActiveTracingSessions() throws RuntimeException {
         // Create a temporary list to store the keys of sessions to be stopped.
@@ -3907,7 +3631,7 @@ public class ProfilingService extends IProfilingService.Stub {
         }
 
         // If we have any sessions to stop, now is the time. This is not an expected state as
-        // sessions should be moved to queue if they reach this state.
+        // sessions should be moved to store if they reach this state.
         if (!sessionsToStop.isEmpty()) {
             for (int i = 0; i < sessionsToStop.size(); i++) {
                 stopProfiling(sessionsToStop.get(i), LoggingHelper.PROFILING_STOPPED_REASON_ERROR);
@@ -4135,32 +3859,33 @@ public class ProfilingService extends IProfilingService.Stub {
 
     /**
      * Called whenever a new global listener has been added to the specified uid. Attempts to
-     * process queued results if present.
+     * process pending results if present.
      */
     @VisibleForTesting
-    public void handleQueuedResults(int uid) {
-        List<TracingSession> queuedSessions = mQueuedTracingResults.get(uid);
-        if (queuedSessions == null || queuedSessions.isEmpty()) {
-            // No queued results for this uid, nothing to handle. Attempt to cleanup the queue for
-            // all other uids before exiting.
-            maybeCleanupOldQueuedSessions();
+    public void handlePendingResults(int uid) {
+        List<TracingSession> pendingSessions = mPendingProfilingResultStore.getCopy(uid);
+        if (pendingSessions == null || pendingSessions.isEmpty()) {
+            // No pending results for this uid, nothing to handle. Attempt to cleanup pending
+            // sessions for all other uids before exiting.
+            maybeCleanupOldPendingSessions();
             return;
         }
 
-        // Triggering the callbacks may result in the object being removed from the class level
-        // queue list, ensure this remains safe by using a unmodifiable shallow copy of the list.
-        List<TracingSession> unmodifiableQueuedSessions = List.copyOf(queuedSessions);
+        // mPendingProfilingResultStore.getCopy(uid) returns a copy of the list. This is
+        // necessary because triggering the callbacks may result in the session being removed
+        // from the class level store list (mPendingProfilingResultStore), which would cause
+        // ConcurrentModificationException if we iterated over the live list.
         List<TracingSession> sessionsToRemove = new ArrayList<TracingSession>();
 
         String[] packagesArray = mContext.getPackageManager().getPackagesForUid(uid);
         List<String> packages =
                 (packagesArray != null) ? Arrays.asList(packagesArray) : new ArrayList<>();
-        for (int i = 0; i < unmodifiableQueuedSessions.size(); i++) {
-            TracingSession session = unmodifiableQueuedSessions.get(i);
+        for (int i = 0; i < pendingSessions.size(); i++) {
+            TracingSession session = pendingSessions.get(i);
             if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
-                        "handle queued session file="
+                        "handle pending session file="
                                 + session.getFileName()
                                 + ", retries="
                                 + session.getRetryCount()
@@ -4169,15 +3894,15 @@ public class ProfilingService extends IProfilingService.Stub {
             }
 
             if (session.getState() == TracingState.CLEANED_UP) {
-                // This should not occur, sessions are usually removed from the queue during
+                // This should not occur, sessions are usually removed from the store during
                 // NOTIFIED_REQUESTER state, but in case we do find a CLEANED_UP session,
-                // remove it from the queue.
+                // remove it from the store.
                 if (debugLogsEnabled()) {
                     Log.d(
                             TAG,
-                            "Found already cleaned up session in the queued for file="
+                            "Found already cleaned up session in the store for file="
                                     + session.getFileName()
-                                    + ", remove from queue.");
+                                    + ", remove from store.");
                 }
                 // Batch all the updates to do a single attempt to write to storage.
                 sessionsToRemove.add(session);
@@ -4187,7 +3912,7 @@ public class ProfilingService extends IProfilingService.Stub {
             // Confirm that the package that the result is from is actually associated with the uid.
             if (!packages.contains(session.getPackageName())) {
                 // This should never happen. Discard the session and log an error.
-                Log.e(TAG, "Queued session package not associated with uid. Discarding session.");
+                Log.e(TAG, "Pending session package not associated with uid. Discarding session.");
                 cleanupTracingSession(session, /* persistToDisk= */ true);
                 continue;
             }
@@ -4203,94 +3928,74 @@ public class ProfilingService extends IProfilingService.Stub {
             advanceTracingSession(session, null);
         }
 
-        // Now attempt to cleanup the queue.
-        maybeCleanupOldQueuedSessions();
+        // Now attempt to cleanup pending sessions.
+        maybeCleanupOldPendingSessions();
 
         if (!sessionsToRemove.isEmpty()) {
             for (int i = 0; i < sessionsToRemove.size(); i++) {
-                removeSessionFromQueue(sessionsToRemove.get(i));
+                removeSessionFromPendingProfilingResultStore(sessionsToRemove.get(i));
             }
             maybePersistToDisk();
         }
     }
 
-    /** Run through all queued sessions and clean up the ones that are too old. */
-    private void maybeCleanupOldQueuedSessions() {
+    /** Run through all pending sessions and clean up the ones that are too old. */
+    private void maybeCleanupOldPendingSessions() {
         synchronized (mLock) {
-            List<TracingSession> sessionsToCleanup = new ArrayList();
-            // Iterate in reverse so we can remove the index if empty.
-            for (int i = mQueuedTracingResults.size() - 1; i >= 0; i--) {
-                List<TracingSession> sessions = mQueuedTracingResults.valueAt(i);
-                if (sessions != null && !sessions.isEmpty()) {
-                    sessionsToCleanup.clear();
-                    for (int j = 0; j < sessions.size(); j++) {
-                        TracingSession session = sessions.get(j);
-                        if (session.getProfilingStartTimeMs()
-                                        + QUEUED_RESULT_MAX_RETAINED_DURATION_MS
-                                < System.currentTimeMillis()) {
-                            sessionsToCleanup.add(session);
-                        }
+            List<TracingSession> sessionsToCleanup =
+                    mPendingProfilingResultStore.cleanupOldSessions(
+                            PROFILING_RESULT_MAX_RETAINED_DURATION_MS);
+            if (!sessionsToCleanup.isEmpty()) {
+                for (int k = 0; k < sessionsToCleanup.size(); k++) {
+                    if (debugLogsEnabled()) {
+                        Log.d(
+                                TAG,
+                                "Cleaning up old pending session filename: "
+                                        + sessionsToCleanup.get(k).getFileName());
                     }
-                    if (!sessionsToCleanup.isEmpty()) {
-                        for (int k = 0; k < sessionsToCleanup.size(); k++) {
-                            if (debugLogsEnabled()) {
-                                Log.d(
-                                        TAG,
-                                        "Cleaning up old queued session filename: "
-                                                + sessionsToCleanup.get(k).getFileName());
-                            }
-                            cleanupTracingSession(
-                                    sessionsToCleanup.get(k), /* persistToDisk= */ false);
-                        }
-                        maybePersistToDisk();
-                    }
-                } else {
-                    mQueuedTracingResults.removeAt(i);
+                    cleanupTracingSession(sessionsToCleanup.get(k), /* persistToDisk= */ false);
                 }
+                maybePersistToDisk();
             }
         }
     }
 
     /**
-     * Clear the queue of profiling sessions in any state.
+     * Clear the result store of profiling sessions in any state.
      *
      * <p>Used for testing only.
      */
     @VisibleForTesting
-    public void clearQueue() {
+    public void clearPendingProfilingResultStore() {
         synchronized (mLock) {
-            deletePersistQueueFile();
-            for (int i = 0; i < mQueuedTracingResults.size(); i++) {
-                List<TracingSession> sessions = mQueuedTracingResults.valueAt(i);
-                for (int j = 0; j < sessions.size(); j++) {
-                    TracingSession session = sessions.get(j);
-                    deleteProfilingFiles(session, true, true);
+            List<TracingSession> sessions = mPendingProfilingResultStore.clear();
+            persistPendingProfilingResultStoreToDisk();
+            for (int i = 0; i < sessions.size(); i++) {
+                TracingSession session = sessions.get(i);
+                deleteProfilingFiles(session, true, true);
 
-                    CompletableFuture<Boolean> redactionFuture =
-                            mActiveRedactionFutures.remove(session);
-                    if (redactionFuture != null) {
-                        redactionFuture.cancel(true);
-                    }
+                CompletableFuture<Boolean> redactionFuture =
+                        mActiveRedactionFutures.remove(session);
+                if (redactionFuture != null) {
+                    redactionFuture.cancel(true);
                 }
-                sessions.clear();
             }
-            mQueuedTracingResults.clear();
         }
     }
 
     /**
-     * Cleanup will remove the session from the queue and attempt to delete any temporary files
+     * Cleanup will remove the session from the store and attempt to delete any temporary files
      * associated with the session.
      *
      * <p>Cleanup should be called when we are finished with a trace session, whether successful or
      * not.
      *
      * @param session The session to cleanup.
-     * @param persistToDisk Whether to persist the queue to disk after cleanup.
+     * @param persistToDisk Whether to persist the store to disk after cleanup.
      */
     @VisibleForTesting
     public void cleanupTracingSession(TracingSession session, boolean persistToDisk) {
-        removeSessionFromQueue(session);
+        removeSessionFromPendingProfilingResultStore(session);
 
         if (debugLogsEnabled()) {
             Log.d(TAG, "cleanupTracingSession for fileName=" + session.getFileName());
@@ -4310,16 +4015,11 @@ public class ProfilingService extends IProfilingService.Stub {
         }
     }
 
-    /** Helper method to remove a session from the queue */
-    private void removeSessionFromQueue(TracingSession session) {
-        List<TracingSession> queuedSessions = mQueuedTracingResults.get(session.getUid());
-        if (queuedSessions != null) {
-            queuedSessions.remove(session);
-            if (queuedSessions.isEmpty()) {
-                mQueuedTracingResults.remove(session.getUid());
-            }
+    /** Helper method to remove a session from the pending profiling result store */
+    private void removeSessionFromPendingProfilingResultStore(TracingSession session) {
+        if (mPendingProfilingResultStore.removeSession(session.getUid(), session)) {
             if (debugLogsEnabled()) {
-                Log.d(TAG, "Removed queued session filename: " + session.getFileName());
+                Log.d(TAG, "Removed pending session filename: " + session.getFileName());
             }
         }
     }
@@ -4362,48 +4062,44 @@ public class ProfilingService extends IProfilingService.Stub {
     }
 
     /**
-     * Move session to list of queued sessions. Removes the session from the list of active
+     * Move session to list of pending sessions. Removes the session from the list of active
      * sessions, if it is present.
      *
-     * <p>Sessions are expected to be in the queue when their states are between PROFILING_FINISHED
+     * <p>Sessions are expected to be in the store when their states are between PROFILING_FINISHED
      * and NOTIFIED_REQUESTER, inclusive.
      *
-     * <p>Sessions should only be added to the queue with a valid profiling start time. Sessions
+     * <p>Sessions should only be added to the store with a valid profiling start time. Sessions
      * added without a valid start time may be cleaned up in middle of their execution and fail to
      * deliver any result.
      *
-     * @param session the session to move to the queue
-     * @param maybePersist whether to persist the queue to disk if the queue is eligible to be
+     * @param session the session to move to the store
+     * @param maybePersist whether to persist the store to disk if the store is eligible to be
      *     persisted
      */
-    private void moveSessionToQueue(TracingSession session, boolean maybePersist) {
+    private void moveSessionToPendingProfilingResultStore(
+            TracingSession session, boolean maybePersist) {
         if (debugLogsEnabled() && session.getProfilingStartTimeMs() == 0) {
             Log.e(
                     TAG,
-                    "Attempting to move session to queue without a start time set.",
+                    "Attempting to move session to store without a start time set.",
                     new Throwable());
         }
 
         if (debugLogsEnabled()) {
-            Log.d(TAG, "Add to queue session with file=" + session.getFileName());
+            Log.d(TAG, "Add to store session with file=" + session.getFileName());
         }
 
         if (session.isReturnToAnomalyDetectorOnly()) {
-            // Sessions that are returned directly to anomaly detector are not queued as we expect
-            // the service to be up. If the service is not up and able to receive the result, it
-            // will be lost.
+            // Sessions that are returned directly to anomaly detector are not stored in the
+            // pending profiling result store as we expect the service to be up. If the service is
+            // not up and able to receive the result, it will be lost.
             if (debugLogsEnabled()) {
-                Log.d(TAG, "Pulse specific session not added to queue");
+                Log.d(TAG, "Pulse specific session not added to store");
             }
             return;
         }
 
-        List<TracingSession> queuedResults = mQueuedTracingResults.get(session.getUid());
-        if (queuedResults == null) {
-            queuedResults = new ArrayList<TracingSession>();
-            mQueuedTracingResults.put(session.getUid(), queuedResults);
-        }
-        queuedResults.add(session);
+        mPendingProfilingResultStore.addSession(session.getUid(), session);
         mActiveTracingSessions.remove(session.getKey());
 
         if (maybePersist) {
@@ -4620,9 +4316,11 @@ public class ProfilingService extends IProfilingService.Stub {
                             new Runnable() {
                                 @Override
                                 public void run() {
-                                    persistQueueToDisk();
+                                    persistPendingProfilingResultStoreToDisk();
                                     persistAppTriggersToDisk();
-                                    mPersistScheduled = false;
+                                    synchronized (mLock) {
+                                        mPersistScheduled = false;
+                                    }
                                 }
                             };
                 }
@@ -4641,139 +4339,30 @@ public class ProfilingService extends IProfilingService.Stub {
 
         // If we got here then either persist frequency is 0 or it has already been longer than
         // persist frequency since the last persist. Persist immediately.
-        persistQueueToDisk();
+        persistPendingProfilingResultStoreToDisk();
         persistAppTriggersToDisk();
     }
 
-    /** Persist the current queue to disk after cleaning it up. */
-    @VisibleForTesting
-    public void persistQueueToDisk() {
-        if (debugLogsEnabled()) {
-            Log.d(TAG, "Persisting queue to disk.");
-        }
-
-        // Check if file exists
-        try {
-            if (mPersistQueueFile == null) {
-                // Try again to create the necessary files.
-                if (!setupPersistQueueFiles()) {
-                    // No file, nowhere to save.
-                    if (debugLogsEnabled()) {
-                        Log.d(TAG, "Failed setting up queue persist files so nowhere to save to.");
-                    }
-                    return;
-                }
-            }
-        } catch (Exception e) {
-            if (debugLogsEnabled()) {
-                Log.e(TAG, "Exception accessing persisted records store.", e);
-            }
-            return;
-        }
-
-        // Generate proto for queue.
-        QueuedResultsWrapper.Builder builder = QueuedResultsWrapper.newBuilder();
-
-        boolean recordAdded = false;
-
-        for (int i = 0; i < mQueuedTracingResults.size(); i++) {
-            List<TracingSession> perUidSessions = mQueuedTracingResults.valueAt(i);
-            if (!perUidSessions.isEmpty()) {
-                for (int j = 0; j < perUidSessions.size(); j++) {
-                    builder.addSessions(perUidSessions.get(j).toProto());
-
-                    if (!recordAdded) {
-                        recordAdded = true;
-                    }
-                }
-            }
-        }
-
-        if (!recordAdded) {
-            deletePersistQueueFile();
-            if (debugLogsEnabled()) {
-                Log.d(TAG, "No results to persist, deleting persisted queue file.");
-            }
-            return;
-        }
-
-        // Write to disk
-        boolean success = FilePersistenceHelper.writeProto(mPersistQueueFile, builder.build());
-        if (success) {
+    private boolean persistPendingProfilingResultStoreToDisk() {
+        boolean persisted = mPendingProfilingResultStore.persistToDisk();
+        if (persisted) {
             synchronized (mLock) {
                 mLastPersistedTimestampMs = System.currentTimeMillis();
             }
-            if (debugLogsEnabled()) {
-                Log.d(TAG, "Successfully persisted queue to disk.");
-            }
         }
+        return persisted;
     }
 
     /** Persist the current app triggers to disk. */
     @VisibleForTesting
-    public void persistAppTriggersToDisk() {
-        // Check if file exists
-        try {
-            if (mPersistAppTriggersFile == null) {
-                // Try again to create the necessary files.
-                if (!setupPersistAppTriggerFiles()) {
-                    // No file, nowhere to save.
-                    if (debugLogsEnabled()) {
-                        Log.d(
-                                TAG,
-                                "Failed setting up app triggers persist files so nowhere to save"
-                                        + " to.");
-                    }
-                    return;
-                }
-            }
-        } catch (Exception e) {
-            if (debugLogsEnabled()) {
-                Log.e(TAG, "Exception accessing persisted app triggers store.", e);
-            }
-            return;
-        }
-
-        // Generate proto for queue.
-        ProfilingTriggersWrapper.Builder builder = ProfilingTriggersWrapper.newBuilder();
-
-        forEachTrigger(mAppTriggers.getMap(), (trigger) -> builder.addTriggers(trigger.toProto()));
-
-        // Write to disk
-        boolean success =
-                FilePersistenceHelper.writeProto(mPersistAppTriggersFile, builder.build());
-        if (success) {
+    public boolean persistAppTriggersToDisk() {
+        boolean persisted = mAppTriggers.persistToDisk();
+        if (persisted) {
             synchronized (mLock) {
                 mLastPersistedTimestampMs = System.currentTimeMillis();
             }
         }
-    }
-
-    /** Receive a callback with each of the tracked profiling triggers. */
-    private void forEachTrigger(
-            ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>> triggersOuterMap,
-            Consumer<ProfilingTriggerData> callback) {
-
-        for (int i = 0; i < triggersOuterMap.size(); i++) {
-            SparseArray<SparseArray<ProfilingTriggerData>> triggerUidList =
-                    triggersOuterMap.valueAt(i);
-
-            for (int j = 0; j < triggerUidList.size(); j++) {
-                int uidKey = triggerUidList.keyAt(j);
-                SparseArray<ProfilingTriggerData> triggersList = triggerUidList.get(uidKey);
-
-                if (triggersList != null) {
-                    for (int k = 0; k < triggersList.size(); k++) {
-                        int triggerTypeKey = triggersList.keyAt(k);
-                        ProfilingTriggerData trigger = triggersList.get(triggerTypeKey);
-
-                        if (trigger != null) {
-                            callback.accept(trigger);
-                        }
-                    }
-                }
-            }
-        }
+        return persisted;
     }
 
     /** Handle updates to debug package config value. */
@@ -4919,8 +4508,8 @@ public class ProfilingService extends IProfilingService.Stub {
                 // Finally, attempt to stop profiling. Once the profiling is stopped, processing
                 // will continue as usual and will fail at copy to app storage which is the next
                 // step that requires the now dead binder objects. The failure will result in the
-                // session being added to {@link mQueueTracingResults} and being delivered to the
-                // app the next time it registers a general listener.
+                // session being added to {@link mPendingProfilingResultStore} and being delivered
+                // to the app the next time it registers a general listener.
                 stopAllProfilingForUid(mUid, LoggingHelper.PROFILING_STOPPED_REASON_APP_DIED);
             }
         }
@@ -5097,7 +4686,7 @@ public class ProfilingService extends IProfilingService.Stub {
         synchronized (mLock) {
             pw.println("  Active Redaction Futures Count: " + mActiveRedactionFutures.size());
             pw.println(
-                    "  Last Persisted Queue Timestamp: " + formatTime(mLastPersistedTimestampMs));
+                    "  Last Persisted Store Timestamp: " + formatTime(mLastPersistedTimestampMs));
         }
         pw.println();
         pw.println(
@@ -5120,38 +4709,7 @@ public class ProfilingService extends IProfilingService.Stub {
         // 3. REGISTERED APP TRIGGERS
         pw.println("REGISTERED APP TRIGGERS:");
         synchronized (mLock) {
-            pw.println("  Registered Apps Count: " + mAppTriggers.size());
-            if (mAppTriggers.size() == 0) {
-                pw.println("    None");
-            } else {
-                ArrayMap<String, SparseArray<SparseArray<ProfilingTriggerData>>> map =
-                        mAppTriggers.getMap();
-                for (int i = 0; i < map.size(); i++) {
-                    String packageName = map.keyAt(i);
-                    SparseArray<SparseArray<ProfilingTriggerData>> uids = map.valueAt(i);
-                    for (int j = 0; j < uids.size(); j++) {
-                        int uid = uids.keyAt(j);
-                        SparseArray<ProfilingTriggerData> triggers = uids.valueAt(j);
-                        pw.println("  Package: " + packageName + " (UID " + uid + ")");
-                        pw.println("    Triggers:");
-                        if (triggers == null || triggers.size() == 0) {
-                            pw.println("      None");
-                        } else {
-                            for (int k = 0; k < triggers.size(); k++) {
-                                int triggerId = triggers.keyAt(k);
-                                ProfilingTriggerData trigger = triggers.valueAt(k);
-                                pw.println(
-                                        "      * Trigger ID: "
-                                                + triggerId
-                                                + " (Type: "
-                                                + ProfilingTrigger.getTriggerTypeString(
-                                                        trigger.getTriggerType())
-                                                + ")");
-                            }
-                        }
-                    }
-                }
-            }
+            mAppTriggers.dump(pw);
         }
         pw.println();
         pw.println(
@@ -5195,19 +4753,21 @@ public class ProfilingService extends IProfilingService.Stub {
                 "--------------------------------------------------------------------------------");
         pw.println();
 
-        // 5. QUEUED TRACING SESSIONS
-        pw.println("QUEUED TRACING SESSIONS:");
+        // 5. PENDING PROFILING RESULTS
+        pw.println("PENDING PROFILING RESULTS (WAITING FOR DELIVERY):");
         synchronized (mLock) {
-            int queuedCount = 0;
-            for (int i = 0; i < mQueuedTracingResults.size(); i++) {
-                queuedCount += mQueuedTracingResults.valueAt(i).size();
+            SparseArray<List<TracingSession>> storeCopy =
+                    mPendingProfilingResultStore.getResultsCopy();
+            int pendingCount = 0;
+            for (int i = 0; i < storeCopy.size(); i++) {
+                pendingCount += storeCopy.valueAt(i).size();
             }
-            pw.println("  Queued Results (Waiting for Delivery) (" + queuedCount + "):");
-            if (queuedCount == 0) {
+            pw.println("  Pending Results (Waiting for Delivery) (" + pendingCount + "):");
+            if (pendingCount == 0) {
                 pw.println("    None");
             } else {
-                for (int i = 0; i < mQueuedTracingResults.size(); i++) {
-                    List<TracingSession> sessions = mQueuedTracingResults.valueAt(i);
+                for (int i = 0; i < storeCopy.size(); i++) {
+                    List<TracingSession> sessions = storeCopy.valueAt(i);
                     for (TracingSession session : sessions) {
                         pw.println("    * Session: " + session.getKey());
                         pw.println(

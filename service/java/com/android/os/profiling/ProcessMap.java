@@ -64,6 +64,48 @@ public class ProcessMap<E> {
         return false;
     }
 
+    /**
+     * Remove all entries for the given process name.
+     *
+     * @return true if entries were removed, false otherwise.
+     */
+    public boolean remove(String name) {
+        return mMap.remove(name) != null;
+    }
+
+    /**
+     * Remove all entries for the given UID across all process names.
+     *
+     * @return true if any entry was removed, false otherwise.
+     */
+    public boolean removeUid(int uid) {
+        boolean removed = false;
+        for (int i = mMap.size() - 1; i >= 0; i--) {
+            SparseArray<E> uidTriggersMap = mMap.valueAt(i);
+            if (uidTriggersMap != null) {
+                int indexOfUid = uidTriggersMap.indexOfKey(uid);
+                if (indexOfUid >= 0) {
+                    uidTriggersMap.removeAt(indexOfUid);
+                    removed = true;
+                    if (uidTriggersMap.size() == 0) {
+                        mMap.removeAt(i);
+                    }
+                }
+            }
+        }
+        return removed;
+    }
+
+    /** Clears all entries from the map. */
+    public void clear() {
+        mMap.clear();
+    }
+
+    /** Returns whether the map is empty. */
+    public boolean isEmpty() {
+        return mMap.isEmpty();
+    }
+
     public ArrayMap<String, SparseArray<E>> getMap() {
         return mMap;
     }
