@@ -20,11 +20,11 @@ import static android.profiling.cts.ProfilingTestUtils.getDeviceConfig;
 import static android.profiling.cts.ProfilingTestUtils.overrideDeviceConfig;
 import static android.profiling.cts.ProfilingTestUtils.resetOverriddenConfigs;
 import static android.profiling.cts.ProfilingTestUtils.sleep;
-import static android.profiling.utils.RateLimiterBase.StatsLogger.PROFILING_RATE_LIMITER_RESULT_DENIED_DATA_LOAD_FAILED;
-import static android.profiling.utils.RateLimiterBase.StatsLogger.UNSPECIFIED_FIELD;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doNothing;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
+import static com.android.profiling.utils.RateLimiterBase.StatsLogger.PROFILING_RATE_LIMITER_RESULT_DENIED_DATA_LOAD_FAILED;
+import static com.android.profiling.utils.RateLimiterBase.StatsLogger.UNSPECIFIED_FIELD;
 
 import static com.google.common.truth.Truth.assertWithMessage;
 
@@ -89,8 +89,6 @@ import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.profiling.cts.ProfilingTestUtils;
-import android.profiling.utils.PerfettoMetadata;
-import android.profiling.utils.RateLimiterBase;
 import android.util.Log;
 
 import androidx.test.core.app.ApplicationProvider;
@@ -100,6 +98,8 @@ import androidx.test.runner.AndroidJUnit4;
 import com.android.compatibility.common.util.SystemUtil;
 import com.android.modules.utils.testing.ExtendedMockitoRule;
 import com.android.profiling.utils.DeviceConfigHelper;
+import com.android.profiling.utils.PerfettoMetadata;
+import com.android.profiling.utils.RateLimiterBase;
 
 import com.google.common.truth.Expect;
 

@@ -27,10 +27,11 @@ import static org.mockito.Mockito.mock;
 
 import android.os.QueuedResultsWrapper;
 import android.os.profiling.protobuf.MessageLite;
-import android.profiling.utils.FilePersistenceHelper;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+
+import com.android.profiling.utils.FilePersistenceHelper;
 
 import org.junit.After;
 import org.junit.Before;

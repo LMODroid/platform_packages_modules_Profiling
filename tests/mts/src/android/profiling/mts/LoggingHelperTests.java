@@ -49,11 +49,11 @@ import android.os.Bundle;
 import android.os.profiling.LoggingHelper;
 import android.os.profiling.ProfilingStatsLog;
 import android.profiling.cts.ProfilingTestUtils;
-import android.profiling.utils.RateLimiterBase;
 
 import androidx.test.runner.AndroidJUnit4;
 
 import com.android.modules.utils.testing.ExtendedMockitoRule;
+import com.android.profiling.utils.RateLimiterBase;
 
 import org.junit.Before;
 import org.junit.Rule;

@@ -22,7 +22,6 @@ import android.content.pm.PackageManager;
 import android.os.AnomalyProfilingClient;
 import android.os.AnomalyProfilingManager;
 import android.os.ProfilingTrigger;
-import android.profiling.utils.PerfettoMetadata;
 import android.text.TextUtils;
 
 import com.android.internal.annotations.VisibleForTesting;
@@ -36,6 +35,7 @@ import com.android.os.profiling.anomaly.core.AnomalyReport;
 import com.android.os.profiling.anomaly.ratelimiter.ProfilingRateLimiter;
 import com.android.os.profiling.anomaly.util.LogUtil;
 import com.android.os.profiling.anomaly.wrapper.SystemServiceFetcher;
+import com.android.profiling.utils.PerfettoMetadata;
 
 import java.util.ArrayList;
 import java.util.List;

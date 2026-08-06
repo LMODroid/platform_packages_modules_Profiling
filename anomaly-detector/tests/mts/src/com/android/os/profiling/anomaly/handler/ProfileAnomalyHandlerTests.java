@@ -36,7 +36,6 @@ import android.content.pm.PackageManager;
 import android.os.AnomalyProfilingClient;
 import android.os.Bundle;
 import android.os.profiling.anomaly.Rule;
-import android.profiling.utils.PerfettoMetadata;
 
 import androidx.test.runner.AndroidJUnit4;
 
@@ -48,6 +47,7 @@ import com.android.os.profiling.anomaly.config.ProfilingConcurrencyConfig;
 import com.android.os.profiling.anomaly.core.AnomalyReport;
 import com.android.os.profiling.anomaly.ratelimiter.ProfilingRateLimiter;
 import com.android.os.profiling.anomaly.wrapper.SystemServiceFetcher;
+import com.android.profiling.utils.PerfettoMetadata;
 
 import org.junit.Before;
 import org.junit.Test;
