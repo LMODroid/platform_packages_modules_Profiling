@@ -23,6 +23,7 @@ import static com.google.common.truth.Truth.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -45,6 +46,7 @@ import com.android.os.profiling.anomaly.core.AnomalyReport;
 import com.android.os.profiling.anomaly.core.AstNode;
 import com.android.os.profiling.anomaly.core.RuleDataSource;
 import com.android.os.profiling.anomaly.core.SignalCollectorRegistry;
+import com.android.os.profiling.anomaly.core.SignalTypeId;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -57,7 +59,9 @@ import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
+import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 
 /** Unit tests for {@link FlexibleRuleDetector}. */
@@ -110,16 +114,8 @@ public final class FlexibleRuleDetectorTest {
     }
 
     @Test
-    public void setRules_validRule_activatesRuleAndSubscribes() {
-        RuleDataSource triggerSource =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        Rule rule =
-                createFlexibleRule(
-                        TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
+    public void setRules_validRuleWithTriggerCollector_activatesRuleAndSubscribesTrigger() {
+        Rule rule = createDefaultTriggerRule();
 
         mDetector.setRules(Set.of(rule));
 
@@ -128,22 +124,14 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void setRules_validRuleWithTriggerAndPullCollector_subscribesBoth() {
-        RuleDataSource triggerSource =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        RuleDataSource pullSource =
-                new RuleDataSource.Builder(PULL_ALIAS, PULL_COLLECTOR_NAME)
-                        .setTrigger(false)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
+        RuleDataSource triggerSource = createTriggerSource(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME);
+        RuleDataSource pullSource = createPullSource(PULL_ALIAS, PULL_COLLECTOR_NAME);
         AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
         Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID,
                         TEST_RULE_NAME,
-                        Set.of(triggerSource, pullSource),
+                        List.of(triggerSource, pullSource),
                         conditionTree);
 
         mDetector.setRules(Set.of(rule));
@@ -155,17 +143,11 @@ public final class FlexibleRuleDetectorTest {
     @Test
     public void setRules_triggerCollectorNotRegistered_rejectsActivation() {
         String unregisteredTrigger = "unregistered_trigger";
-        RuleDataSource triggerSource =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, unregisteredTrigger)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        Rule rule =
-                createFlexibleRule(
-                        TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
-
         when(mMockRegistry.getSignalCollector(unregisteredTrigger)).thenReturn(null);
+
+        Rule rule =
+                createTriggerRule(
+                        TEST_RULE_ID, TEST_RULE_NAME, TRIGGER_ALIAS, unregisteredTrigger);
 
         mDetector.setRules(Set.of(rule));
 
@@ -175,22 +157,14 @@ public final class FlexibleRuleDetectorTest {
     @Test
     public void setRules_pullCollectorNotRegistered_activatesPartialRule() {
         String unregisteredPull = "unregistered_pull";
-        RuleDataSource triggerSource =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        RuleDataSource pullSource =
-                new RuleDataSource.Builder(PULL_ALIAS, unregisteredPull)
-                        .setTrigger(false)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
+        RuleDataSource triggerSource = createTriggerSource(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME);
+        RuleDataSource pullSource = createPullSource(PULL_ALIAS, unregisteredPull);
         AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
         Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID,
                         TEST_RULE_NAME,
-                        Set.of(triggerSource, pullSource),
+                        List.of(triggerSource, pullSource),
                         conditionTree);
 
         when(mMockRegistry.getSignalCollector(unregisteredPull)).thenReturn(null);
@@ -203,16 +177,7 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void setRules_nullOrEmptyRulesSet_unsubscribesActiveRules() {
-        RuleDataSource triggerSource =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        Rule rule =
-                createFlexibleRule(
-                        TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
-
+        Rule rule = createDefaultTriggerRule();
         SubscriptionId subId = SubscriptionId.generateNew();
         when(mMockTriggerCollector.subscribe(any(FlexibleConfig.class), any())).thenReturn(subId);
 
@@ -224,16 +189,7 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void setRules_nullRulesSet_unsubscribesActiveRules() {
-        RuleDataSource triggerSource =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        Rule rule =
-                createFlexibleRule(
-                        TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
-
+        Rule rule = createDefaultTriggerRule();
         SubscriptionId subId = SubscriptionId.generateNew();
         when(mMockTriggerCollector.subscribe(any(FlexibleConfig.class), any())).thenReturn(subId);
 
@@ -245,20 +201,13 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void tryActivateRule_duplicateAlias_rejectsActivation() {
-        RuleDataSource src1 =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        RuleDataSource src2 =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, PULL_COLLECTOR_NAME)
-                        .setTrigger(false)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
+        RuleDataSource src1 = createTriggerSource(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME);
+        RuleDataSource src2 = createPullSource(TRIGGER_ALIAS, PULL_COLLECTOR_NAME);
 
         AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "val");
         Rule rule =
-                createFlexibleRule(TEST_RULE_ID, TEST_RULE_NAME, Set.of(src1, src2), conditionTree);
+                createFlexibleRule(
+                        TEST_RULE_ID, TEST_RULE_NAME, List.of(src1, src2), conditionTree);
 
         mDetector.setRules(Set.of(rule));
 
@@ -278,7 +227,7 @@ public final class FlexibleRuleDetectorTest {
         AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
         Rule rule =
                 createFlexibleRule(
-                        TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
+                        TEST_RULE_ID, TEST_RULE_NAME, List.of(triggerSource), conditionTree);
 
         mDetector.setRules(Set.of(rule));
 
@@ -287,15 +236,11 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void tryActivateRule_noTriggerSource_rejectsActivation() {
-        RuleDataSource pullOnlySource =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, PULL_COLLECTOR_NAME)
-                        .setTrigger(false)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
+        RuleDataSource pullOnlySource = createPullSource(TRIGGER_ALIAS, PULL_COLLECTOR_NAME);
         AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
         Rule rule =
                 createFlexibleRule(
-                        TEST_RULE_ID, TEST_RULE_NAME, Set.of(pullOnlySource), conditionTree);
+                        TEST_RULE_ID, TEST_RULE_NAME, List.of(pullOnlySource), conditionTree);
 
         mDetector.setRules(Set.of(rule));
 
@@ -316,19 +261,34 @@ public final class FlexibleRuleDetectorTest {
         verify(mMockTriggerCollector, never()).subscribe(any(FlexibleConfig.class), any());
     }
 
-
-
     @Test
-    public void triggerReceiver_onResult_nullData_handlesSafely() {
-        RuleDataSource triggerSource =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
+    public void tryActivateRule_subscribeThrowsException_unsubscribesCreatedSubscriptions() {
+        RuleDataSource triggerSource = createTriggerSource(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME);
+        RuleDataSource pullSource = createPullSource(PULL_ALIAS, PULL_COLLECTOR_NAME);
+
         AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
         Rule rule =
                 createFlexibleRule(
-                        TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
+                        TEST_RULE_ID,
+                        TEST_RULE_NAME,
+                        List.of(triggerSource, pullSource),
+                        conditionTree);
+
+        SubscriptionId triggerSubId = SubscriptionId.generateNew();
+        when(mMockTriggerCollector.subscribe(any(FlexibleConfig.class), any()))
+                .thenReturn(triggerSubId);
+        when(mMockPullCollector.subscribe(any(FlexibleConfig.class)))
+                .thenThrow(new RuntimeException("Pull collector subscribe failed"));
+
+        mDetector.setRules(Set.of(rule));
+
+        // Verify that the trigger subscription created before failure was unsubscribed
+        verify(mMockTriggerCollector).unsubscribe(triggerSubId);
+    }
+
+    @Test
+    public void triggerReceiver_onResult_nullData_handlesSafely() {
+        Rule rule = createDefaultTriggerRule();
 
         mDetector.setRules(Set.of(rule));
 
@@ -342,15 +302,7 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void triggerReceiver_onError_handlesSafely() {
-        RuleDataSource triggerSource =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        Rule rule =
-                createFlexibleRule(
-                        TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
+        Rule rule = createDefaultTriggerRule();
 
         mDetector.setRules(Set.of(rule));
 
@@ -364,15 +316,7 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void setRules_reapplyingExistingRules_keepsExistingSubscriptions() {
-        RuleDataSource triggerSource =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        Rule rule =
-                createFlexibleRule(
-                        TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
+        Rule rule = createDefaultTriggerRule();
 
         SubscriptionId subId = SubscriptionId.generateNew();
         when(mMockTriggerCollector.subscribe(any(FlexibleConfig.class), any())).thenReturn(subId);
@@ -393,21 +337,8 @@ public final class FlexibleRuleDetectorTest {
         long ruleId1 = 101L;
         long ruleId2 = 102L;
 
-        RuleDataSource triggerSource1 =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        RuleDataSource triggerSource2 =
-                new RuleDataSource.Builder("alias2", PULL_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-
-        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-
-        Rule rule1 = createFlexibleRule(ruleId1, "Rule1", Set.of(triggerSource1), conditionTree);
-        Rule rule2 = createFlexibleRule(ruleId2, "Rule2", Set.of(triggerSource2), conditionTree);
+        Rule rule1 = createTriggerRule(ruleId1, "Rule1", TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME);
+        Rule rule2 = createTriggerRule(ruleId2, "Rule2", "alias2", PULL_COLLECTOR_NAME);
 
         SubscriptionId subId1 = SubscriptionId.generateNew();
         SubscriptionId subId2 = SubscriptionId.generateNew();
@@ -428,15 +359,7 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void setRules_collectorUnsubscribeThrowsException_swallowsException() {
-        RuleDataSource triggerSource =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        Rule rule =
-                createFlexibleRule(
-                        TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
+        Rule rule = createDefaultTriggerRule();
 
         SubscriptionId subId = SubscriptionId.generateNew();
         when(mMockTriggerCollector.subscribe(any(FlexibleConfig.class), any())).thenReturn(subId);
@@ -462,7 +385,7 @@ public final class FlexibleRuleDetectorTest {
 
         Rule rule =
                 createFlexibleRule(
-                        TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
+                        TEST_RULE_ID, TEST_RULE_NAME, List.of(triggerSource), conditionTree);
 
         mDetector.setRules(Set.of(rule));
 
@@ -486,18 +409,7 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void onDataAvailable_singleTriggerCollector_evaluatesFalse_noReport() {
-        RuleDataSource triggerSource =
-                new RuleDataSource.Builder(
-                        TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-
-        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-
-        Rule rule =
-                createFlexibleRule(
-                        TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
+        Rule rule = createDefaultTriggerRule();
 
         mDetector.setRules(Set.of(rule));
 
@@ -517,17 +429,8 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void onDataAvailable_triggerAndPullCollectors_interpolatesQueryAndEvaluates() {
-        RuleDataSource triggerSource =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        RuleDataSource pullSource =
-                new RuleDataSource.Builder(
-                        PULL_ALIAS, PULL_COLLECTOR_NAME)
-                        .setTrigger(false)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
+        RuleDataSource triggerSource = createTriggerSource(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME);
+        RuleDataSource pullSource = createPullSource(PULL_ALIAS, PULL_COLLECTOR_NAME);
 
         PersistableBundle queryParams = new PersistableBundle();
         queryParams.putString("target_uid", "{" + TRIGGER_ALIAS + ".uid}");
@@ -547,7 +450,7 @@ public final class FlexibleRuleDetectorTest {
                 createFlexibleRule(
                         TEST_RULE_ID,
                         TEST_RULE_NAME,
-                        Set.of(triggerSource, pullSource),
+                        List.of(triggerSource, pullSource),
                         conditionTree);
 
         SubscriptionId pullSubId = SubscriptionId.generateNew();
@@ -584,7 +487,7 @@ public final class FlexibleRuleDetectorTest {
                         .build();
 
         AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
-        Rule rule = createFlexibleRule(TEST_RULE_ID, TEST_RULE_NAME, Set.of(src), conditionTree);
+        Rule rule = createFlexibleRule(TEST_RULE_ID, TEST_RULE_NAME, List.of(src), conditionTree);
 
         when(mMockTriggerCollector.subscribe(any(FlexibleConfig.class), any()))
                 .thenThrow(new RuntimeException("Subscription failure"));
@@ -595,7 +498,7 @@ public final class FlexibleRuleDetectorTest {
     }
 
     @Test
-    public void tryActivateRule_subscribeThrowsException_unsubscribesCreatedSubscriptions() {
+    public void tryActivateRule_triggerSubscribeThrowsException_unsubscribesCreatedSubscriptions() {
         RuleDataSource triggerSrc =
                 new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
                         .setTrigger(true)
@@ -612,7 +515,7 @@ public final class FlexibleRuleDetectorTest {
                 createFlexibleRule(
                         TEST_RULE_ID,
                         TEST_RULE_NAME,
-                        new java.util.LinkedHashSet<>(java.util.Arrays.asList(pullSrc, triggerSrc)),
+                        List.of(pullSrc, triggerSrc),
                         conditionTree);
 
         SubscriptionId pullSubId = SubscriptionId.generateNew();
@@ -628,30 +531,21 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void tryActivateRule_partialSubscribeFailure_unsubscribesCreatedSubscriptions() {
-        RuleDataSource triggerSrc =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        RuleDataSource pullSrc =
-                new RuleDataSource.Builder("another_src", PULL_COLLECTOR_NAME)
-                        .setTrigger(false)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
+        RuleDataSource triggerSource = createTriggerSource(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME);
+        RuleDataSource pullSource = createPullSource(PULL_ALIAS, PULL_COLLECTOR_NAME);
 
         AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
         Rule rule =
                 createFlexibleRule(
                         TEST_RULE_ID,
                         TEST_RULE_NAME,
-                        new java.util.LinkedHashSet<>(java.util.Arrays.asList(triggerSrc, pullSrc)),
+                        List.of(triggerSource, pullSource),
                         conditionTree);
-
-        when(mMockPullCollector.subscribe(any(FlexibleConfig.class))).thenReturn(null);
 
         SubscriptionId triggerSubId = SubscriptionId.generateNew();
         when(mMockTriggerCollector.subscribe(any(FlexibleConfig.class), any()))
                 .thenReturn(triggerSubId);
+        when(mMockPullCollector.subscribe(any(FlexibleConfig.class))).thenReturn(null);
 
         mDetector.setRules(Set.of(rule));
 
@@ -660,20 +554,13 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void tryActivateRule_pullAliasCollidesWithTrigger_rejectsActivation() {
-        RuleDataSource src1 =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        RuleDataSource src2 =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, PULL_COLLECTOR_NAME)
-                        .setTrigger(false)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
+        RuleDataSource src1 = createTriggerSource(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME);
+        RuleDataSource src2 = createPullSource(TRIGGER_ALIAS, PULL_COLLECTOR_NAME);
 
         AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "val");
         Rule rule =
-                createFlexibleRule(TEST_RULE_ID, TEST_RULE_NAME, Set.of(src1, src2), conditionTree);
+                createFlexibleRule(
+                        TEST_RULE_ID, TEST_RULE_NAME, List.of(src1, src2), conditionTree);
 
         mDetector.setRules(Set.of(rule));
 
@@ -682,15 +569,12 @@ public final class FlexibleRuleDetectorTest {
 
     @Test
     public void onDataAvailable_nestedPersistableBundle_evaluatesField() {
-        RuleDataSource triggerSource =
-                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
-                        .setTrigger(true)
-                        .setConfigParams(new PersistableBundle())
-                        .build();
-        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "nested.is_anomaly");
+        RuleDataSource triggerSource = createTriggerSource(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME);
+        AstNode conditionTree =
+                buildBooleanSignalValueTree(TRIGGER_ALIAS, "nested.is_anomaly");
         Rule rule =
                 createFlexibleRule(
-                        TEST_RULE_ID, TEST_RULE_NAME, Set.of(triggerSource), conditionTree);
+                        TEST_RULE_ID, TEST_RULE_NAME, List.of(triggerSource), conditionTree);
 
         mDetector.setRules(Set.of(rule));
 
@@ -710,6 +594,103 @@ public final class FlexibleRuleDetectorTest {
         verify(mMockListener).onAnomalyDetected(mReportCaptor.capture());
     }
 
+    @Test
+    public void onSignalCollectorUnregistered_matchingCollector_unsubscribesCollector() {
+        Rule rule = createDefaultTriggerRule();
+
+        SubscriptionId subId = SubscriptionId.generateNew();
+        when(mMockTriggerCollector.subscribe(any(FlexibleConfig.class), any())).thenReturn(subId);
+
+        mDetector.setRules(Set.of(rule));
+        mDetector.onSignalCollectorUnregistered(new SignalTypeId(TRIGGER_COLLECTOR_NAME));
+
+        verify(mMockTriggerCollector).unsubscribe(subId);
+    }
+
+    @Test
+    public void onSignalCollectorUnregistered_unmatchedCollector_doesNotUnsubscribeCollector() {
+        Rule rule = createDefaultTriggerRule();
+
+        SubscriptionId subId = SubscriptionId.generateNew();
+        when(mMockTriggerCollector.subscribe(any(FlexibleConfig.class), any())).thenReturn(subId);
+
+        mDetector.setRules(Set.of(rule));
+        mDetector.onSignalCollectorUnregistered(new SignalTypeId("other_collector"));
+
+        verify(mMockTriggerCollector, never()).unsubscribe(any());
+    }
+
+    @Test
+    public void onSignalCollectorUnregistered_multiRuleIsolation_deactivatesOnlyAffectedRule() {
+        String otherTriggerCollectorName = "other_trigger_collector";
+        long otherRuleId = 54321L;
+        String otherRuleName = "OtherFlexibleRule";
+
+        SignalCollector<FlexibleConfig, FlexibleData> mockOtherTriggerCollector =
+                mock(SignalCollector.class);
+        when(mMockRegistry.getSignalCollector(otherTriggerCollectorName))
+                .thenReturn(mockOtherTriggerCollector);
+
+        Rule rule1 = createDefaultTriggerRule();
+        Rule rule2 =
+                createTriggerRule(
+                        otherRuleId, otherRuleName, TRIGGER_ALIAS, otherTriggerCollectorName);
+
+        SubscriptionId subId1 = SubscriptionId.generateNew();
+        SubscriptionId subId2 = SubscriptionId.generateNew();
+
+        when(mMockTriggerCollector.subscribe(any(FlexibleConfig.class), any()))
+                .thenReturn(subId1);
+        when(mockOtherTriggerCollector.subscribe(
+                        any(FlexibleConfig.class), mReceiverCaptor.capture()))
+                .thenReturn(subId2);
+
+        mDetector.setRules(Set.of(rule1, rule2));
+
+        // Unregister the collector used only by rule1
+        mDetector.onSignalCollectorUnregistered(new SignalTypeId(TRIGGER_COLLECTOR_NAME));
+
+        // Verify rule1 collector is unsubscribed, but rule2 collector is NOT unsubscribed
+        verify(mMockTriggerCollector).unsubscribe(subId1);
+        verify(mockOtherTriggerCollector, never()).unsubscribe(any());
+
+        // Verify that triggering rule2 still detects an anomaly (it remains active in mActiveRules)
+        Bundle payload = new Bundle();
+        payload.putBoolean("is_anomaly", true);
+        FlexibleData data = new FlexibleData(1000L, TEST_UID, payload);
+
+        mReceiverCaptor.getValue().onResult(data);
+
+        verify(mMockListener).onAnomalyDetected(mReportCaptor.capture());
+        assertThat(mReportCaptor.getValue().getRule().getRuleId()).isEqualTo(otherRuleId);
+    }
+
+    private static RuleDataSource createTriggerSource(String alias, String collectorName) {
+        return new RuleDataSource.Builder(alias, collectorName)
+                .setTrigger(true)
+                .setConfigParams(new PersistableBundle())
+                .build();
+    }
+
+    private static RuleDataSource createPullSource(String alias, String collectorName) {
+        return new RuleDataSource.Builder(alias, collectorName)
+                .setTrigger(false)
+                .setConfigParams(new PersistableBundle())
+                .build();
+    }
+
+    private static Rule createDefaultTriggerRule() {
+        return createTriggerRule(
+                TEST_RULE_ID, TEST_RULE_NAME, TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME);
+    }
+
+    private static Rule createTriggerRule(
+            long ruleId, String name, String alias, String collectorName) {
+        RuleDataSource triggerSource = createTriggerSource(alias, collectorName);
+        AstNode conditionTree = buildBooleanSignalValueTree(alias, "is_anomaly");
+        return createFlexibleRule(ruleId, name, List.of(triggerSource), conditionTree);
+    }
+
     private static AstNode buildBooleanSignalValueTree(String source, String field) {
         PersistableBundle signalParams = new PersistableBundle();
         signalParams.putString("source", source);
@@ -720,7 +701,10 @@ public final class FlexibleRuleDetectorTest {
     }
 
     private static Rule createFlexibleRule(
-            long ruleId, String name, Set<RuleDataSource> dataSources, AstNode conditionTree) {
+            long ruleId,
+            String name,
+            Collection<RuleDataSource> dataSources,
+            AstNode conditionTree) {
         try {
             JSONObject root = new JSONObject();
             JSONArray sourcesArray = new JSONArray();

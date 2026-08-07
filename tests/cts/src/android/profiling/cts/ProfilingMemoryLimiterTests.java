@@ -120,12 +120,15 @@ public class ProfilingMemoryLimiterTests {
         executeShellCmd("am force-stop " + STUB_PACKAGE_NAME);
     }
 
-    // Return true if the memory limiter is enabled and ready for testing.  This is an indirect
-    // way of testing the memory limiter flags.  The test is somewhat fragile, since it depends on
-    // the output of the shell command.
+    // Return true if the memory limiter is enabled and ready for testing.  The limiter is ready
+    // if its internal version is at least 1.
     private static boolean limiterEnabled() {
-        final String status = executeShellCmd("am memory-limiter status");
-        return (status != null) && status.contains("killing=true");
+        final String status = executeShellCmd("am memory-limiter status version");
+        try {
+            return (status != null) && Integer.parseInt(status.trim()) >= 1;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     @Test
@@ -144,7 +147,7 @@ public class ProfilingMemoryLimiterTests {
         String pid = executeShellCmd("pidof " + STUB_PACKAGE_NAME).trim();
 
         // Set a 10MB limit to trigger the anomaly quickly.
-        executeShellCmd("am memory-limiter manual %s 10", pid);
+        executeShellCmd("am memory-limiter manual -p %s 10MB", pid);
 
         Log.d(TAG, "Waiting for broadcast receiver");
         if (!mResultReceiverFilter.waitForBroadcast()) {
