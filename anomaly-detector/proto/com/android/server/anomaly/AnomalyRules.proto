@@ -27,6 +27,12 @@ message RuleProto {
 
   // The name of the rule.
   optional string name = 4;
+
+  // UTF-8 encoded JSON configuration byte array for flexible rules.
+  optional bytes config = 5;
+
+  // Unique identifier for flexible rules.
+  optional int64 rule_id = 6;
 }
 
 // Represents a single value in an Android Bundle.
