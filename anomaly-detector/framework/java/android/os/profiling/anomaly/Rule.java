@@ -685,13 +685,24 @@ public final class Rule implements Parcelable {
          *                   existence.
          *               <li><b>Constant (19)</b>: Requires a {@code value} parameter (Double or
          *                   String) to inject immutable literals into the AST.
-         *               <li><b>Boolean (20)</b>: Requires a {@code value} boolean parameter.
-         *               <li><b>Signal Value (22)</b>: Requires {@code source} (matching a defined
+         *               <li><b>Boolean (21)</b>: Requires a {@code value} boolean parameter.
+         *               <li><b>Null (22)</b>: Evaluates to null.
+         *               <li><b>Signal Value (23)</b>: Requires {@code source} (matching a defined
          *                   collector alias) and {@code field} string parameters to extract metric
          *                   data. May optionally include a {@code query_params} JSON object to pass
          *                   dynamically interpolated context to synchronously polled data sources.
-         *               <li><b>Signal Timestamp (23)</b>: Requires a {@code source} string
+         *               <li><b>Signal Timestamp (24)</b>: Requires a {@code source} string
          *                   parameter to extract the timestamp of a specific collector event.
+         *               <li><b>Collections</b>: COLLECTION (25), IN (26), CONTAINS_ANY (27),
+         *                   CONTAINS_ALL (28), SIZE (29).
+         *               <li><b>Time Bucketing / Sliding Window Aggregations</b>: Evaluates stateful
+         *                   logic against its child operands over defined rolling windows.
+         *                   Supported numeric types: RATE_OF_CHANGE (30), SLIDING_WINDOW_AVG (31),
+         *                   SLIDING_WINDOW_COUNT (32), SLIDING_WINDOW_MAX (33), SLIDING_WINDOW_MIN
+         *                   (34), SLIDING_WINDOW_PERCENTILE (35), SLIDING_WINDOW_SUM (36). All
+         *                   require {@code duration_ms} and {@code bucket_size_ms} long parameters.
+         *                   SLIDING_WINDOW_PERCENTILE additionally requires a {@code percentile}
+         *                   double parameter.
          *             </ul>
          *         <li><b>{@code params}</b>: (Optional) A JSON object of scalar properties directly
          *             providing configuration required by the chosen {@code node_type} (as defined
