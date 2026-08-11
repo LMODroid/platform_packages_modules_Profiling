@@ -21,11 +21,41 @@ import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
+import com.android.internal.annotations.VisibleForTesting;
+
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.List;
 
-/** Evaluation node for logic operations. */
+/**
+ * Evaluation node for logic operations (AND, OR, NOT).
+ *
+ * <p>This node implements Kleene's Three-Valued Logic (3VL) to handle null values (representing
+ * missing or invalid data) consistently:
+ *
+ * <ul>
+ *   <li><b>AND</b>:
+ *       <ul>
+ *         <li>Returns {@code false} if any child evaluates to {@code false} (short-circuit).
+ *         <li>Returns {@code null} if no child is {@code false} but at least one child is {@code
+ *             null}.
+ *         <li>Returns {@code true} only if all children evaluate to {@code true} (or if empty).
+ *       </ul>
+ *   <li><b>OR</b>:
+ *       <ul>
+ *         <li>Returns {@code true} if any child evaluates to {@code true} (short-circuit).
+ *         <li>Returns {@code null} if no child is {@code true} but at least one child is {@code
+ *             null}.
+ *         <li>Returns {@code false} only if all children evaluate to {@code false} (or if empty).
+ *       </ul>
+ *   <li><b>NOT</b>:
+ *       <ul>
+ *         <li>Returns {@code false} if the child is {@code true}.
+ *         <li>Returns {@code true} if the child is {@code false}.
+ *         <li>Returns {@code null} if the child is {@code null}.
+ *       </ul>
+ * </ul>
+ */
 @Hide
 public class LogicNode extends EvaluationNode {
     @Retention(RetentionPolicy.SOURCE)
@@ -39,7 +69,8 @@ public class LogicNode extends EvaluationNode {
     private final @Op int mOp;
     private final List<EvaluationNode> mChildren;
 
-    public LogicNode(@Op int op, @NonNull List<EvaluationNode> children) {
+    @VisibleForTesting
+    LogicNode(@Op int op, @NonNull List<EvaluationNode> children) {
         mOp = op;
         mChildren = List.copyOf(children);
     }
@@ -66,6 +97,7 @@ public class LogicNode extends EvaluationNode {
                     hasNull = true;
                 }
             }
+            // If no short-circuit on false, return null if any child is null, else true.
             return hasNull ? null : true;
         }
 
@@ -80,6 +112,7 @@ public class LogicNode extends EvaluationNode {
                     hasNull = true;
                 }
             }
+            // If no short-circuit on true, return null if any child is null, else false.
             return hasNull ? null : false;
         }
 

@@ -24,7 +24,6 @@ import android.os.Bundle;
 import com.android.os.profiling.anomaly.collector.FlexibleConfig;
 import com.android.os.profiling.anomaly.collector.FlexibleData;
 import com.android.os.profiling.anomaly.collector.SignalCollector;
-import com.android.os.profiling.anomaly.collector.SignalCollectorData;
 import com.android.os.profiling.anomaly.collector.SubscriptionId;
 import com.android.os.profiling.anomaly.engine.EvaluationContext;
 import com.android.os.profiling.anomaly.util.LogUtil;
@@ -63,7 +62,7 @@ final class EvaluationContextImpl implements EvaluationContext {
 
     @Override
     @Nullable
-    public SignalCollectorData getTriggerData() {
+    public FlexibleData getTriggerData() {
         return mTriggerData;
     }
 

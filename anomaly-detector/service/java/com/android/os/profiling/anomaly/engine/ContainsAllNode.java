@@ -22,7 +22,6 @@ import android.annotation.Nullable;
 
 import com.android.os.profiling.anomaly.core.AstNode;
 
-import java.util.List;
 import java.util.Objects;
 
 /** Evaluation node that evaluates if one collection is a subset of another. */
@@ -54,8 +53,8 @@ public class ContainsAllNode extends EvaluationNode {
             return null;
         }
 
-        List<?> superSet = CollectionUtils.asList(superObj);
-        List<?> subSet = CollectionUtils.asList(subObj);
+        Iterable<?> superSet = CollectionUtils.toIterable(superObj);
+        Iterable<?> subSet = CollectionUtils.toIterable(subObj);
 
         if (superSet == null || subSet == null) {
             return null;

@@ -16,147 +16,61 @@
 
 package com.android.os.profiling.anomaly.engine;
 
-import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_EQ;
-import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_GT;
-import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_GTE;
-import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_LT;
-import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_LTE;
-import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_NEQ;
-import static com.android.os.profiling.anomaly.engine.AstTestUtils.astNode;
-import static com.android.os.profiling.anomaly.engine.AstTestUtils.constNode;
-import static com.android.os.profiling.anomaly.engine.AstTestUtils.nullNode;
 
 import static com.google.common.truth.Truth.assertThat;
 
-import android.os.Bundle;
-
-import androidx.test.runner.AndroidJUnit4;
-
-import com.android.os.profiling.anomaly.collector.SignalCollectorData;
-
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
+import org.junit.runners.Parameterized.Parameters;
+import org.mockito.Mockito;
 
-@RunWith(AndroidJUnit4.class)
+import java.util.Arrays;
+import java.util.Collection;
+
+@RunWith(Parameterized.class)
 public class RelationalNodeTest {
 
-    private final EvaluationContext mCtx =
-            new EvaluationContext() {
-                @Override
-                public Object interpolate(String template) {
-                    return null;
-                }
+    private final EvaluationContext mCtx = Mockito.mock(EvaluationContext.class);
 
-                @Override
-                public void putIntoBundle(Bundle b, String k, Object v) {}
+    /** Provides test parameters. */
+    @Parameters(name = "{index}: evaluate({1} {0} {2}) = {3}")
+    public static Collection<Object[]> data() {
+        return Arrays.asList(
+                new Object[][] {
+                    {RelationalNode.OP_GT, 5, 4, true},
+                    {RelationalNode.OP_GT, 4, 5, false},
+                    {RelationalNode.OP_LT, 4, 5, true},
+                    {RelationalNode.OP_GTE, 5, 5, true},
+                    {RelationalNode.OP_LTE, 5, 5, true},
+                    {RelationalNode.OP_EQ, 5L, 5, true}, // Long vs Int EQ
+                    {RelationalNode.OP_NEQ, 5, 4, true},
+                    {RelationalNode.OP_EQ, "hello", "hello", true},
+                    {RelationalNode.OP_EQ, "hello", "world", false},
+                    {RelationalNode.OP_NEQ, "hello", "world", true},
+                    {RelationalNode.OP_NEQ, "hello", "hello", false},
+                    {RelationalNode.OP_GT, 5, null, null}, // null propagation
+                    {RelationalNode.OP_GT, 5, "string", null}, // type mismatch
+                });
+    }
 
-                @Override
-                public Bundle getSignalPayload(String sourceAlias, Bundle queryParams) {
-                    return null;
-                }
+    private final int mOp;
+    private final Object mLeft;
+    private final Object mRight;
+    private final Boolean mExpected;
 
-                @Override
-                public SignalCollectorData getTriggerData() {
-                    return null;
-                }
-            };
-
-    @Test
-    public void evaluate_greaterThan_true() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(astNode(NODE_TYPE_GT, constNode(5), constNode(4)));
-        assertThat(node).isInstanceOf(RelationalNode.class);
-        assertThat(node.evaluate(mCtx)).isEqualTo(true);
+    public RelationalNodeTest(int op, Object left, Object right, Boolean expected) {
+        mOp = op;
+        mLeft = left;
+        mRight = right;
+        mExpected = expected;
     }
 
     @Test
-    public void evaluate_greaterThan_false() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(astNode(NODE_TYPE_GT, constNode(4), constNode(5)));
-        assertThat(node.evaluate(mCtx)).isEqualTo(false);
-    }
-
-    @Test
-    public void evaluate_lessThan_true() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(astNode(NODE_TYPE_LT, constNode(4), constNode(5)));
-        assertThat(node.evaluate(mCtx)).isEqualTo(true);
-    }
-
-    @Test
-    public void evaluate_greaterThanOrEquals_true() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(astNode(NODE_TYPE_GTE, constNode(5), constNode(5)));
-        assertThat(node.evaluate(mCtx)).isEqualTo(true);
-    }
-
-    @Test
-    public void evaluate_lessThanOrEquals_true() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(astNode(NODE_TYPE_LTE, constNode(5), constNode(5)));
-        assertThat(node.evaluate(mCtx)).isEqualTo(true);
-    }
-
-    @Test
-    public void evaluate_equals_mixedNumericTypes_returnsTrue() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(astNode(NODE_TYPE_EQ, constNode(5L), constNode(5)));
-        assertThat(node.evaluate(mCtx)).isEqualTo(true);
-    }
-
-    @Test
-    public void evaluate_notEquals_numbers_true() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(astNode(NODE_TYPE_NEQ, constNode(5), constNode(4)));
-        assertThat(node.evaluate(mCtx)).isEqualTo(true);
-    }
-
-    @Test
-    public void evaluate_equals_strings_equal_returnsTrue() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(
-                        astNode(NODE_TYPE_EQ, constNode("hello"), constNode("hello")));
-        assertThat(node.evaluate(mCtx)).isEqualTo(true);
-    }
-
-    @Test
-    public void evaluate_equals_strings_unequal_returnsFalse() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(
-                        astNode(NODE_TYPE_EQ, constNode("hello"), constNode("world")));
-        assertThat(node.evaluate(mCtx)).isEqualTo(false);
-    }
-
-    @Test
-    public void evaluate_notEquals_strings_equal_returnsFalse() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(
-                        astNode(NODE_TYPE_NEQ, constNode("hello"), constNode("hello")));
-        assertThat(node.evaluate(mCtx)).isEqualTo(false);
-    }
-
-    @Test
-    public void evaluate_notEquals_strings_unequal_returnsTrue() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(
-                        astNode(NODE_TYPE_NEQ, constNode("hello"), constNode("world")));
-        assertThat(node.evaluate(mCtx)).isEqualTo(true);
-    }
-
-    @Test
-    public void evaluate_nullChild_returnsNull() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(astNode(NODE_TYPE_GT, constNode(5), nullNode()));
-        assertThat(node).isInstanceOf(RelationalNode.class);
-        assertThat(node.evaluate(mCtx)).isNull();
-    }
-
-    @Test
-    public void evaluate_typeMismatch_returnsNull() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(
-                        astNode(NODE_TYPE_GT, constNode(5), constNode("string")));
-        assertThat(node).isInstanceOf(RelationalNode.class);
-        assertThat(node.evaluate(mCtx)).isNull();
+    public void evaluate() {
+        EvaluationNode leftNode = mLeft == null ? new NullNode() : new ConstNode(mLeft);
+        EvaluationNode rightNode = mRight == null ? new NullNode() : new ConstNode(mRight);
+        RelationalNode node = new RelationalNode(mOp, leftNode, rightNode);
+        assertThat(node.evaluate(mCtx)).isEqualTo(mExpected);
     }
 }

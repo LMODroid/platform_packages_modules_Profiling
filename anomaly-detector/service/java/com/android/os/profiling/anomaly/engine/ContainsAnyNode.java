@@ -22,7 +22,6 @@ import android.annotation.Nullable;
 
 import com.android.os.profiling.anomaly.core.AstNode;
 
-import java.util.List;
 import java.util.Objects;
 
 /** Evaluation node that returns whether the intersection between two collections is non-empty. */
@@ -53,8 +52,8 @@ public class ContainsAnyNode extends EvaluationNode {
             return null;
         }
 
-        List<?> list1 = CollectionUtils.asList(obj1);
-        List<?> list2 = CollectionUtils.asList(obj2);
+        Iterable<?> list1 = CollectionUtils.toIterable(obj1);
+        Iterable<?> list2 = CollectionUtils.toIterable(obj2);
 
         if (list1 == null || list2 == null) {
             return null;

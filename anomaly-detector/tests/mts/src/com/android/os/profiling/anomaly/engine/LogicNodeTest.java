@@ -26,42 +26,18 @@ import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalValueNo
 
 import static com.google.common.truth.Truth.assertThat;
 
-import android.os.Bundle;
-
 import androidx.test.runner.AndroidJUnit4;
 
-import com.android.os.profiling.anomaly.collector.SignalCollectorData;
 import com.android.os.profiling.anomaly.core.AstNode;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.Mockito;
 
 @RunWith(AndroidJUnit4.class)
 public class LogicNodeTest {
 
-    private final EvaluationContext mCtx =
-            new EvaluationContext() {
-                @Override
-                public Object interpolate(String template) {
-                    return null;
-                }
-
-                @Override
-                public void putIntoBundle(Bundle b, String k, Object v) {}
-
-                @Override
-                public Bundle getSignalPayload(String sourceAlias, Bundle queryParams) {
-                    if ("failing".equals(sourceAlias)) {
-                        throw new RuntimeException("Should not be evaluated");
-                    }
-                    return null;
-                }
-
-                @Override
-                public SignalCollectorData getTriggerData() {
-                    return null;
-                }
-            };
+    private final EvaluationContext mCtx = Mockito.mock(EvaluationContext.class);
 
     @Test
     public void evaluate_and_bothTrue_returnsTrue() {

@@ -26,6 +26,7 @@ import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.os.profiling.anomaly.core.AstNode;
 
 import java.lang.annotation.Retention;
@@ -48,7 +49,8 @@ public final class MathNode extends EvaluationNode {
     private final EvaluationNode mLeft;
     private final EvaluationNode mRight;
 
-    private MathNode(@Op int op, @NonNull EvaluationNode left, @NonNull EvaluationNode right) {
+    @VisibleForTesting
+    MathNode(@Op int op, @NonNull EvaluationNode left, @NonNull EvaluationNode right) {
         mOp = op;
         mLeft = Objects.requireNonNull(left);
         mRight = Objects.requireNonNull(right);

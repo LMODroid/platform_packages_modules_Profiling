@@ -20,6 +20,7 @@ import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.os.profiling.anomaly.core.AstNode;
 
 import java.util.Objects;
@@ -29,7 +30,8 @@ import java.util.Objects;
 public class IsNullNode extends EvaluationNode {
     private final EvaluationNode mChild;
 
-    private IsNullNode(@NonNull EvaluationNode child) {
+    @VisibleForTesting
+    IsNullNode(@NonNull EvaluationNode child) {
         mChild = Objects.requireNonNull(child);
     }
 

@@ -19,10 +19,9 @@ package com.android.os.profiling.anomaly.engine;
 import android.annotation.Hide;
 import android.annotation.Nullable;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.List;
+import java.util.Iterator;
 import java.util.Objects;
 
 /** Utility methods for working with collections inside the AST. */
@@ -34,76 +33,178 @@ final class CollectionUtils {
     }
 
     /**
-     * Casts or converts various collection types (including primitive arrays) to a List for uniform
-     * evaluation in the AST.
+     * Casts or converts various collection types (including primitive arrays) to an Iterable for
+     * uniform lazy evaluation in the AST.
      *
      * @param collection The raw object from a SignalCollector or AST evaluation.
-     * @return A List. Returns null if the collection is null or an unrecognized scalar.
+     * @return An Iterable, or null if the collection is null or an unrecognized scalar.
      */
-    @SuppressWarnings("MixedMutabilityReturnType") // AST nodes only perform read-only operations.
     @Nullable
-    public static List<?> asList(@Nullable Object collection) {
+    public static Iterable<?> toIterable(@Nullable Object collection) {
         if (collection == null) return null;
-        if (collection instanceof List<?>) return (List<?>) collection;
-
-        if (collection instanceof Collection<?> c) {
-            return new ArrayList<>(c);
-        }
-
-        if (collection instanceof Iterable<?> iter) {
-            List<Object> list = new ArrayList<>();
-            for (Object o : iter) {
-                list.add(o);
-            }
-            return list;
-        }
+        if (collection instanceof Iterable<?>) return (Iterable<?>) collection;
 
         if (collection instanceof Object[] arr) {
             return Arrays.asList(arr);
         }
 
         if (collection instanceof int[] arr) {
-            List<Object> list = new ArrayList<>(arr.length);
-            for (int v : arr) list.add(v);
-            return list;
+            return () ->
+                    new Iterator<Object>() {
+                        int mI = 0;
+
+                        @Override
+                        public boolean hasNext() {
+                            return mI < arr.length;
+                        }
+
+                        @Override
+                        public Object next() {
+                            return arr[mI++];
+                        }
+                    };
         }
         if (collection instanceof long[] arr) {
-            List<Object> list = new ArrayList<>(arr.length);
-            for (long v : arr) list.add(v);
-            return list;
+            return () ->
+                    new Iterator<Object>() {
+                        int mI = 0;
+
+                        @Override
+                        public boolean hasNext() {
+                            return mI < arr.length;
+                        }
+
+                        @Override
+                        public Object next() {
+                            return arr[mI++];
+                        }
+                    };
         }
         if (collection instanceof double[] arr) {
-            List<Object> list = new ArrayList<>(arr.length);
-            for (double v : arr) list.add(v);
-            return list;
+            return () ->
+                    new Iterator<Object>() {
+                        int mI = 0;
+
+                        @Override
+                        public boolean hasNext() {
+                            return mI < arr.length;
+                        }
+
+                        @Override
+                        public Object next() {
+                            return arr[mI++];
+                        }
+                    };
         }
         if (collection instanceof float[] arr) {
-            List<Object> list = new ArrayList<>(arr.length);
-            for (float v : arr) list.add(v);
-            return list;
+            return () ->
+                    new Iterator<Object>() {
+                        int mI = 0;
+
+                        @Override
+                        public boolean hasNext() {
+                            return mI < arr.length;
+                        }
+
+                        @Override
+                        public Object next() {
+                            return arr[mI++];
+                        }
+                    };
         }
         if (collection instanceof boolean[] arr) {
-            List<Object> list = new ArrayList<>(arr.length);
-            for (boolean v : arr) list.add(v);
-            return list;
+            return () ->
+                    new Iterator<Object>() {
+                        int mI = 0;
+
+                        @Override
+                        public boolean hasNext() {
+                            return mI < arr.length;
+                        }
+
+                        @Override
+                        public Object next() {
+                            return arr[mI++];
+                        }
+                    };
         }
         if (collection instanceof byte[] arr) {
-            List<Object> list = new ArrayList<>(arr.length);
-            for (byte v : arr) list.add(v);
-            return list;
+            return () ->
+                    new Iterator<Object>() {
+                        int mI = 0;
+
+                        @Override
+                        public boolean hasNext() {
+                            return mI < arr.length;
+                        }
+
+                        @Override
+                        public Object next() {
+                            return arr[mI++];
+                        }
+                    };
         }
         if (collection instanceof short[] arr) {
-            List<Object> list = new ArrayList<>(arr.length);
-            for (short v : arr) list.add(v);
-            return list;
+            return () ->
+                    new Iterator<Object>() {
+                        int mI = 0;
+
+                        @Override
+                        public boolean hasNext() {
+                            return mI < arr.length;
+                        }
+
+                        @Override
+                        public Object next() {
+                            return arr[mI++];
+                        }
+                    };
         }
         if (collection instanceof char[] arr) {
-            List<Object> list = new ArrayList<>(arr.length);
-            for (char v : arr) list.add(v);
-            return list;
+            return () ->
+                    new Iterator<Object>() {
+                        int mI = 0;
+
+                        @Override
+                        public boolean hasNext() {
+                            return mI < arr.length;
+                        }
+
+                        @Override
+                        public Object next() {
+                            return arr[mI++];
+                        }
+                    };
         }
 
         return null;
+    }
+
+    /**
+     * Determines the size of a collection or array safely.
+     *
+     * @return The size of the collection, or -1 if not a recognized collection type.
+     */
+    public static int sizeOf(@Nullable Object collection) {
+        if (collection == null) return -1;
+        if (collection instanceof Collection<?> c) return c.size();
+        if (collection instanceof Object[] arr) return arr.length;
+        if (collection instanceof int[] arr) return arr.length;
+        if (collection instanceof long[] arr) return arr.length;
+        if (collection instanceof double[] arr) return arr.length;
+        if (collection instanceof float[] arr) return arr.length;
+        if (collection instanceof boolean[] arr) return arr.length;
+        if (collection instanceof byte[] arr) return arr.length;
+        if (collection instanceof short[] arr) return arr.length;
+        if (collection instanceof char[] arr) return arr.length;
+        if (collection instanceof Iterable<?> iter) {
+            int count = 0;
+            for (Object ignored : iter) {
+                count++;
+            }
+            return count;
+        }
+        return -1;
     }
 
     /**

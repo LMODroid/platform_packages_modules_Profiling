@@ -20,6 +20,7 @@ import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.os.profiling.anomaly.core.AstNode;
 
 import java.util.Objects;
@@ -32,7 +33,8 @@ public class RegexMatchNode extends EvaluationNode {
     private final EvaluationNode mStringNode;
     private final Pattern mPattern;
 
-    private RegexMatchNode(@NonNull EvaluationNode stringNode, @NonNull String pattern) {
+    @VisibleForTesting
+    RegexMatchNode(@NonNull EvaluationNode stringNode, @NonNull String pattern) {
         mStringNode = Objects.requireNonNull(stringNode);
         mPattern = Pattern.compile(Objects.requireNonNull(pattern));
     }
