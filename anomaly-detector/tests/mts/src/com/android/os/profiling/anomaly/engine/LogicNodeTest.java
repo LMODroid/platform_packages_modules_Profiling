@@ -26,6 +26,8 @@ import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalValueNo
 
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.junit.Assert.assertThrows;
+
 import androidx.test.runner.AndroidJUnit4;
 
 import com.android.os.profiling.anomaly.core.AstNode;
@@ -143,5 +145,18 @@ public class LogicNodeTest {
         AstNode astNode = astNode(NODE_TYPE_OR, nullNode(), booleanNode(false));
         EvaluationNode node = EvaluationNodeFactory.create(astNode);
         assertThat(node.evaluate(mCtx)).isNull();
+    }
+
+    @Test
+    public void create_not_invalidChildCount_throwsException() {
+        AstNode zeroChildren = astNode(NODE_TYPE_NOT);
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> EvaluationNodeFactory.create(zeroChildren));
+
+        AstNode twoChildren = astNode(NODE_TYPE_NOT, booleanNode(true), booleanNode(false));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> EvaluationNodeFactory.create(twoChildren));
     }
 }

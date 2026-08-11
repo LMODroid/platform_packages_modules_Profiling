@@ -16,16 +16,21 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_AND;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_NOT;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_OR;
+
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
-import com.android.internal.annotations.VisibleForTesting;
+import com.android.os.profiling.anomaly.core.AstNode;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Evaluation node for logic operations (AND, OR, NOT).
@@ -57,7 +62,7 @@ import java.util.List;
  * </ul>
  */
 @Hide
-public class LogicNode extends EvaluationNode {
+public final class LogicNode extends EvaluationNode {
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({OP_AND, OP_OR, OP_NOT})
     public @interface Op {}
@@ -69,10 +74,26 @@ public class LogicNode extends EvaluationNode {
     private final @Op int mOp;
     private final List<EvaluationNode> mChildren;
 
-    @VisibleForTesting
-    LogicNode(@Op int op, @NonNull List<EvaluationNode> children) {
+    private LogicNode(@Op int op, @NonNull List<EvaluationNode> children) {
         mOp = op;
-        mChildren = List.copyOf(children);
+        mChildren = List.copyOf(Objects.requireNonNull(children));
+    }
+
+    static LogicNode from(@NonNull AstNode astNode) {
+        @Op int op = parseOp(astNode.getNodeType());
+        if (op == OP_NOT) {
+            EvaluationNodeFactory.validateChildCount(astNode, 1);
+        }
+        return new LogicNode(op, EvaluationNodeFactory.createChildList(astNode.getChildren()));
+    }
+
+    private static @Op int parseOp(int nodeType) {
+        return switch (nodeType) {
+            case NODE_TYPE_AND -> OP_AND;
+            case NODE_TYPE_OR -> OP_OR;
+            case NODE_TYPE_NOT -> OP_NOT;
+            default -> throw new IllegalArgumentException("Unknown logic node type: " + nodeType);
+        };
     }
 
     @Override

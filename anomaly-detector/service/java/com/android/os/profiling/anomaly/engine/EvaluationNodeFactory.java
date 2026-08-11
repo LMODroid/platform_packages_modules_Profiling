@@ -75,18 +75,9 @@ public final class EvaluationNodeFactory {
         map.put(AstNode.NODE_TYPE_SIGNAL_TIMESTAMP, SignalTimestampNode::from);
 
         // Logical Operators
-        map.put(
-                AstNode.NODE_TYPE_AND,
-                node -> new LogicNode(LogicNode.OP_AND, createChildList(node.getChildren())));
-        map.put(
-                AstNode.NODE_TYPE_OR,
-                node -> new LogicNode(LogicNode.OP_OR, createChildList(node.getChildren())));
-        map.put(
-                AstNode.NODE_TYPE_NOT,
-                node -> {
-                    validateChildCount(node, 1);
-                    return new LogicNode(LogicNode.OP_NOT, createChildList(node.getChildren()));
-                });
+        map.put(AstNode.NODE_TYPE_AND, LogicNode::from);
+        map.put(AstNode.NODE_TYPE_OR, LogicNode::from);
+        map.put(AstNode.NODE_TYPE_NOT, LogicNode::from);
 
         // Relational Operators
         map.put(AstNode.NODE_TYPE_GT, RelationalNode::from);
@@ -136,6 +127,8 @@ public final class EvaluationNodeFactory {
             sLog.w("Unknown node type: " + nodeType + ", returning NullNode");
             return new NullNode();
         }
+        // TODO(b/528358346): Add try-catch block to handle exceptions from invalid child counts or
+        // parameters, and return NullNode in those cases.
         return creator.apply(node);
     }
 
