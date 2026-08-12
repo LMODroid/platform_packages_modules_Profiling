@@ -18,6 +18,8 @@ package com.android.os.profiling.anomaly.detector;
 
 import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
+import android.os.PersistableBundle;
 import android.os.profiling.anomaly.Rule;
 
 import com.android.os.profiling.anomaly.collector.FlexibleConfig;
@@ -39,6 +41,7 @@ record RuleState(
         @NonNull Map<String, RuleDataSource> dataSources,
         @NonNull Map<String, SubscriptionId> subscriptionIds,
         @NonNull Map<String, SignalCollector<FlexibleConfig, FlexibleData>> collectors,
+        @Nullable PersistableBundle reportingConfig,
         @NonNull AtomicBoolean active) {
 
     RuleState {
@@ -58,6 +61,23 @@ record RuleState(
             @NonNull EvaluationNode evaluationRoot,
             @NonNull Map<String, RuleDataSource> dataSources,
             @NonNull Map<String, SubscriptionId> subscriptionIds,
+            @NonNull Map<String, SignalCollector<FlexibleConfig, FlexibleData>> collectors,
+            @Nullable PersistableBundle reportingConfig) {
+        this(
+                rule,
+                evaluationRoot,
+                dataSources,
+                subscriptionIds,
+                collectors,
+                reportingConfig,
+                new AtomicBoolean(true));
+    }
+
+    RuleState(
+            @NonNull Rule rule,
+            @NonNull EvaluationNode evaluationRoot,
+            @NonNull Map<String, RuleDataSource> dataSources,
+            @NonNull Map<String, SubscriptionId> subscriptionIds,
             @NonNull Map<String, SignalCollector<FlexibleConfig, FlexibleData>> collectors) {
         this(
                 rule,
@@ -65,11 +85,12 @@ record RuleState(
                 dataSources,
                 subscriptionIds,
                 collectors,
+                null,
                 new AtomicBoolean(true));
     }
 
     RuleState(@NonNull Rule rule, @NonNull EvaluationNode evaluationRoot) {
-        this(rule, evaluationRoot, Map.of(), Map.of(), Map.of(), new AtomicBoolean(true));
+        this(rule, evaluationRoot, Map.of(), Map.of(), Map.of(), null, new AtomicBoolean(true));
     }
 
     public boolean isActive() {

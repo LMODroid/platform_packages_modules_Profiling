@@ -150,18 +150,70 @@ final class EvaluationContextImpl implements EvaluationContext {
     @Override
     @Nullable
     public Object interpolate(@NonNull String template) {
-        String trimmed = template.trim();
-        if (trimmed.startsWith("{")
-                && trimmed.endsWith("}")
-                && trimmed.indexOf('{', 1) == -1
-                && trimmed.indexOf('}') == trimmed.length() - 1) {
-            String path = trimmed.substring(1, trimmed.length() - 1).trim();
-            if (path.isEmpty() || path.endsWith(".")) {
+        // 1. Handling when the template is a single placeholder (must start and end
+        // with braces, no outside padding)
+        if (template.startsWith("{") && template.endsWith("}")) {
+            Object resolved = validateAndResolvePath(template.substring(1, template.length() - 1));
+            if (resolved != null) {
+                return resolved;
+            }
+        }
+
+        // 2. Return the original template when it is a literal string (no braces)
+        if (template.indexOf('{') == -1) {
+            if (template.indexOf('}') != -1) {
+                return null; // Malformed: contains } but no {
+            }
+            return template;
+        }
+
+        // 3. Resolves mixed templates containing text and placeholders
+        StringBuilder interpolatedStr = new StringBuilder();
+        int currentPos = 0;
+        int length = template.length();
+
+        while (currentPos < length) {
+            int start = template.indexOf('{', currentPos);
+            int end = template.indexOf('}', currentPos);
+
+            if (end != -1 && (start == -1 || end < start)) {
                 return null;
             }
-            return resolvePath(path);
+
+            if (start == -1) {
+                break;
+            }
+
+            if (end == -1) {
+                return null;
+            }
+
+            interpolatedStr.append(template, currentPos, start);
+            String path = template.substring(start + 1, end);
+            Object resolvedValue = validateAndResolvePath(path);
+
+            if (resolvedValue != null) {
+                interpolatedStr.append(resolvedValue.toString());
+            } else {
+                return null;
+            }
+            currentPos = end + 1;
         }
-        return null;
+
+        interpolatedStr.append(template, currentPos, length);
+        return interpolatedStr.toString();
+    }
+
+    @Nullable
+    private Object validateAndResolvePath(@NonNull String path) {
+        String trimmed = path.trim();
+        if (trimmed.indexOf('{') != -1 || trimmed.indexOf('}') != -1) {
+            return null;
+        }
+        if (trimmed.isEmpty() || trimmed.endsWith(".")) {
+            return null;
+        }
+        return resolvePath(trimmed);
     }
 
     /**
@@ -188,8 +240,9 @@ final class EvaluationContextImpl implements EvaluationContext {
      * @return The resolved object value, or {@code null} if the path cannot be resolved or uses an
      *     unrecognized alias prefix.
      */
+    @Override
     @Nullable
-    private Object resolvePath(@NonNull String path) {
+    public Object resolvePath(@NonNull String path) {
         int firstDot = path.indexOf('.');
         if (firstDot == -1) {
             if (Objects.equals(path, mTriggerAlias)) {

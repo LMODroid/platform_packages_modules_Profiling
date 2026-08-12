@@ -188,16 +188,75 @@ public final class EvaluationContextImplTest {
     }
 
     @Test
-    public void interpolate_literalTemplateWithoutBraces_returnsNull() {
-        assertThat(mContext.interpolate("10001")).isNull();
-        assertThat(mContext.interpolate("true")).isNull();
-        assertThat(mContext.interpolate("Plain literal string")).isNull();
+    public void interpolate_literalTemplateWithoutBraces_returnsOriginalTemplate() {
+        assertThat(mContext.interpolate("10001")).isEqualTo("10001");
+        assertThat(mContext.interpolate("true")).isEqualTo("true");
+        assertThat(mContext.interpolate("Plain literal string")).isEqualTo("Plain literal string");
+        assertThat(mContext.interpolate("  Plain literal string  "))
+                .isEqualTo("  Plain literal string  ");
+    }
+
+    @Test
+    public void interpolate_malformedTemplates_returnsNull() {
+        assertThat(mContext.interpolate("{{")).isNull();
+        assertThat(mContext.interpolate("{" + TRIGGER_ALIAS + ".uid} {")).isNull();
+        assertThat(mContext.interpolate("{" + TRIGGER_ALIAS + ".uid}}")).isNull();
+        assertThat(mContext.interpolate("text }")).isNull();
+        assertThat(mContext.interpolate("{a{b}}")).isNull();
+        assertThat(mContext.interpolate("text {a{b}c} text")).isNull();
     }
 
     @Test
     public void interpolate_unresolvedPath_returnsNull() {
         assertThat(mContext.interpolate("{" + TRIGGER_ALIAS + ".payload.nonexistent}")).isNull();
         assertThat(mContext.interpolate("{unknown.path}")).isNull();
+    }
+
+    @Test
+    public void interpolate_mixedTemplate_resolvesToFormattedString() {
+        String template =
+                "UID {"
+                        + TRIGGER_ALIAS
+                        + ".uid} in proc {"
+                        + TRIGGER_ALIAS
+                        + ".payload.process_name} code {"
+                        + TRIGGER_ALIAS
+                        + ".payload.event_code}";
+        assertThat(mContext.interpolate(template))
+                .isEqualTo("UID 10042 in proc com.example.app code 42");
+    }
+
+    @Test
+    public void interpolate_mixedTemplateStartingAndEndingWithBraces_resolvesToFormattedString() {
+        String template = "{" + TRIGGER_ALIAS + ".uid}{" + TRIGGER_ALIAS + ".payload.process_name}";
+        assertThat(mContext.interpolate(template))
+                .isEqualTo(TEST_UID + "com.example.app");
+    }
+
+    @Test
+    public void interpolate_mixedTemplateWithBracesAndSpace_resolvesToFormattedString() {
+        String template = "{" + TRIGGER_ALIAS + ".uid} {"
+                + TRIGGER_ALIAS + ".payload.process_name}";
+        assertThat(mContext.interpolate(template))
+                .isEqualTo(TEST_UID + " com.example.app");
+    }
+
+
+    @Test
+    public void interpolate_mixedTemplate_preservesWhitespace() {
+        String template = "  UID {" + TRIGGER_ALIAS + ".uid}  ";
+        assertThat(mContext.interpolate(template)).isEqualTo("  UID " + TEST_UID + "  ");
+    }
+
+    @Test
+    public void interpolate_mixedTemplate_missingVariable_returnsNull() {
+        String template =
+                "UID {"
+                        + TRIGGER_ALIAS
+                        + ".uid} in proc {"
+                        + TRIGGER_ALIAS
+                        + ".payload.nonexistent}";
+        assertThat(mContext.interpolate(template)).isNull();
     }
 
     @Test
@@ -266,8 +325,9 @@ public final class EvaluationContextImplTest {
         assertThat(mContext.interpolate("{}")).isNull();
         assertThat(mContext.interpolate("{ }")).isNull();
 
-        // Whitespace outside braces
-        assertThat(mContext.interpolate("  {trigger_alias.uid}  ")).isEqualTo(TEST_UID);
+        // Whitespace outside braces makes it a mixed template, returning String
+        assertThat(mContext.interpolate("  {trigger_alias.uid}  "))
+                .isEqualTo("  " + TEST_UID + "  ");
 
         // Paths ending with dots
         assertThat(mContext.interpolate("{trigger_alias.}")).isNull();

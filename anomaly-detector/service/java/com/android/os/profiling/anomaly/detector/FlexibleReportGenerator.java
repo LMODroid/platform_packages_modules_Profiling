@@ -1,0 +1,123 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.android.os.profiling.anomaly.detector;
+
+import android.annotation.Hide;
+import android.annotation.NonNull;
+import android.annotation.Nullable;
+import android.os.PersistableBundle;
+
+import com.android.os.profiling.anomaly.attribute.RateLimitSignatureAttribute;
+import com.android.os.profiling.anomaly.attribute.SummaryAttribute;
+import com.android.os.profiling.anomaly.attribute.UidAttribute;
+import com.android.os.profiling.anomaly.collector.FlexibleData;
+import com.android.os.profiling.anomaly.core.AnomalyReport;
+import com.android.os.profiling.anomaly.engine.EvaluationContext;
+import com.android.os.profiling.anomaly.internal.AnomalyReportImpl;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/** Generator for AnomalyReport based on flexible rule evaluation. */
+@Hide
+public final class FlexibleReportGenerator {
+
+    private FlexibleReportGenerator() {}
+
+    /**
+     * Generates an AnomalyReport from the evaluation context and rule state.
+     *
+     * @param state The state of the rule containing config and definitions.
+     * @param triggerData The trigger data that initiated evaluation.
+     * @param context The evaluation context containing resolved variables.
+     * @return The generated AnomalyReport.
+     */
+    @NonNull
+    public static AnomalyReport generate(
+            @NonNull RuleState state,
+            @NonNull FlexibleData triggerData,
+            @NonNull EvaluationContext context) {
+        AnomalyReportImpl.Builder reportBuilder =
+                new AnomalyReportImpl.Builder(state.rule())
+                        .addAttribute(new UidAttribute(triggerData.getUid()));
+
+        PersistableBundle reportingConfig = state.reportingConfig();
+
+        addSummary(reportBuilder, state, reportingConfig, context);
+        addRateLimitSignature(reportBuilder, reportingConfig, context);
+
+        return reportBuilder.build();
+    }
+
+    private static void addSummary(
+            @NonNull AnomalyReportImpl.Builder reportBuilder,
+            @NonNull RuleState state,
+            @Nullable PersistableBundle reportingConfig,
+            @NonNull EvaluationContext context) {
+        String summary = null;
+        if (reportingConfig != null) {
+            String summaryTemplate = reportingConfig.getString("summary_template");
+            if (summaryTemplate != null) {
+                Object resolvedSummaryObj = context.interpolate(summaryTemplate);
+                if (resolvedSummaryObj != null) {
+                    String resolvedSummary = resolvedSummaryObj.toString();
+                    if (!resolvedSummary.isBlank()) {
+                        summary = resolvedSummary;
+                    }
+                }
+            }
+        }
+
+        if (summary == null) {
+            summary =
+                    "Flexible rule anomaly detected for rule '"
+                            + state.rule().getName()
+                            + "' (ID: "
+                            + state.rule().getRuleId()
+                            + ")";
+        }
+
+        reportBuilder.addAttribute(new SummaryAttribute(summary));
+    }
+
+    private static void addRateLimitSignature(
+            @NonNull AnomalyReportImpl.Builder reportBuilder,
+            @Nullable PersistableBundle reportingConfig,
+            @NonNull EvaluationContext context) {
+        if (reportingConfig == null) {
+            return;
+        }
+        String[] signatureFields = reportingConfig.getStringArray("signature_fields");
+        if (signatureFields == null) {
+            return;
+        }
+        Map<String, String> signature = new HashMap<>();
+        for (String field : signatureFields) {
+            if (field == null) {
+                continue;
+            }
+            Object resolvedValue = context.resolvePath(field);
+            if (resolvedValue != null) {
+                signature.put(field, resolvedValue.toString());
+            }
+        }
+        if (!signature.isEmpty()) {
+            reportBuilder.addAttribute(new RateLimitSignatureAttribute(signature));
+        }
+    }
+}
+
