@@ -167,4 +167,56 @@ public class FlexibleRuleParserTest {
         String[] na = bundle.getStringArray("null_array_item");
         assertEquals(null, na[0]);
     }
+
+    @Test
+    public void parseConfig_withReporting_parsesCorrectly() throws Exception {
+        String json =
+                "{"
+                        + "\"sources\": [{"
+                        + "  \"alias\": \"my_alias\","
+                        + "  \"collector\": \"my_collector\","
+                        + "  \"is_trigger\": true"
+                        + "}],"
+                        + "\"logic\": {"
+                        + "  \"node_type\": 1,"
+                        + "  \"children\": []"
+                        + "},"
+                        + "\"reporting\": {"
+                        + "  \"summary_template\": \"My template: {val}\","
+                        + "  \"signature_fields\": [\"field1\", \"field2\"]"
+                        + "}"
+                        + "}";
+
+        FlexibleRuleParser.ParsedRuleConfig config =
+                FlexibleRuleParser.parseConfig(json.getBytes(StandardCharsets.UTF_8));
+
+        assertNotNull(config.reportingConfig);
+        assertEquals("My template: {val}", config.reportingConfig.getString("summary_template"));
+        String[] signatureFields = config.reportingConfig.getStringArray("signature_fields");
+        assertNotNull(signatureFields);
+        assertEquals(2, signatureFields.length);
+        assertEquals("field1", signatureFields[0]);
+        assertEquals("field2", signatureFields[1]);
+    }
+
+    @Test
+    public void parseConfig_invalidReportingType_throwsException() {
+        String json =
+                "{"
+                        + "\"sources\": [{"
+                        + "  \"alias\": \"my_alias\","
+                        + "  \"collector\": \"my_collector\","
+                        + "  \"is_trigger\": true"
+                        + "}],"
+                        + "\"logic\": {"
+                        + "  \"node_type\": 1,"
+                        + "  \"children\": []"
+                        + "},"
+                        + "\"reporting\": \"invalid_type_string\""
+                        + "}";
+
+        assertThrows(
+                JSONException.class,
+                () -> FlexibleRuleParser.parseConfig(json.getBytes(StandardCharsets.UTF_8)));
+    }
 }
