@@ -20,9 +20,9 @@ import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.os.profiling.anomaly.core.AstNode;
 
-import java.util.List;
 import java.util.Objects;
 
 /** Evaluation node that returns the number of elements in a collection as a Double. */
@@ -30,7 +30,8 @@ import java.util.Objects;
 public class SizeNode extends EvaluationNode {
     private final EvaluationNode mCollectionNode;
 
-    private SizeNode(@NonNull EvaluationNode collectionNode) {
+    @VisibleForTesting
+    SizeNode(@NonNull EvaluationNode collectionNode) {
         mCollectionNode = Objects.requireNonNull(collectionNode);
     }
 
@@ -46,10 +47,10 @@ public class SizeNode extends EvaluationNode {
         if (collection == null) {
             return null;
         }
-        List<?> list = CollectionUtils.asList(collection);
-        if (list == null) {
+        int size = CollectionUtils.sizeOf(collection);
+        if (size == -1) {
             return null;
         }
-        return (double) list.size();
+        return (double) size;
     }
 }

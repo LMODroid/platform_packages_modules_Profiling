@@ -47,7 +47,6 @@ public final class EvaluationNodeFactory {
     // Internal node types for collection and set operations not yet in public AstNode API
     static final int NODE_TYPE_COLLECTION = 100;
     static final int NODE_TYPE_IN = 101;
-    static final int NODE_TYPE_NOT_IN = 102;
     static final int NODE_TYPE_CONTAINS_ANY = 103;
     static final int NODE_TYPE_CONTAINS_ALL = 104;
     static final int NODE_TYPE_SIZE = 105;
@@ -76,18 +75,9 @@ public final class EvaluationNodeFactory {
         map.put(AstNode.NODE_TYPE_SIGNAL_TIMESTAMP, SignalTimestampNode::from);
 
         // Logical Operators
-        map.put(
-                AstNode.NODE_TYPE_AND,
-                node -> new LogicNode(LogicNode.OP_AND, createChildList(node.getChildren())));
-        map.put(
-                AstNode.NODE_TYPE_OR,
-                node -> new LogicNode(LogicNode.OP_OR, createChildList(node.getChildren())));
-        map.put(
-                AstNode.NODE_TYPE_NOT,
-                node -> {
-                    validateChildCount(node, 1);
-                    return new LogicNode(LogicNode.OP_NOT, createChildList(node.getChildren()));
-                });
+        map.put(AstNode.NODE_TYPE_AND, LogicNode::from);
+        map.put(AstNode.NODE_TYPE_OR, LogicNode::from);
+        map.put(AstNode.NODE_TYPE_NOT, LogicNode::from);
 
         // Relational Operators
         map.put(AstNode.NODE_TYPE_GT, RelationalNode::from);
@@ -105,7 +95,6 @@ public final class EvaluationNodeFactory {
 
         // Set Operators
         map.put(NODE_TYPE_IN, InNode::from);
-        map.put(NODE_TYPE_NOT_IN, NotInNode::from);
         map.put(NODE_TYPE_CONTAINS_ANY, ContainsAnyNode::from);
         map.put(NODE_TYPE_CONTAINS_ALL, ContainsAllNode::from);
         map.put(NODE_TYPE_SIZE, SizeNode::from);
@@ -138,6 +127,8 @@ public final class EvaluationNodeFactory {
             sLog.w("Unknown node type: " + nodeType + ", returning NullNode");
             return new NullNode();
         }
+        // TODO(b/528358346): Add try-catch block to handle exceptions from invalid child counts or
+        // parameters, and return NullNode in those cases.
         return creator.apply(node);
     }
 

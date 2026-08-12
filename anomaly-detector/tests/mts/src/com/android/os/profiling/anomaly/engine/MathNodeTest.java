@@ -16,119 +16,57 @@
 
 package com.android.os.profiling.anomaly.engine;
 
-import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_ADD;
-import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_DIV;
-import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_MUL;
-import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_SUB;
-import static com.android.os.profiling.anomaly.engine.AstTestUtils.astNode;
-import static com.android.os.profiling.anomaly.engine.AstTestUtils.booleanNode;
-import static com.android.os.profiling.anomaly.engine.AstTestUtils.constNode;
-import static com.android.os.profiling.anomaly.engine.AstTestUtils.nullNode;
-import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalTimestampNode;
-
 import static com.google.common.truth.Truth.assertThat;
-
-import android.os.Bundle;
-
-import androidx.test.runner.AndroidJUnit4;
-
-import com.android.os.profiling.anomaly.collector.SignalCollectorData;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
+import org.junit.runners.Parameterized.Parameters;
+import org.mockito.Mockito;
 
-@RunWith(AndroidJUnit4.class)
+import java.util.Arrays;
+import java.util.Collection;
+
+@RunWith(Parameterized.class)
 public class MathNodeTest {
 
-    private final EvaluationContext mCtx =
-            new EvaluationContext() {
-                @Override
-                public Object interpolate(String template) {
-                    return null;
-                }
+    private final EvaluationContext mCtx = Mockito.mock(EvaluationContext.class);
 
-                @Override
-                public void putIntoBundle(Bundle b, String k, Object v) {}
+    /** Provides test parameters. */
+    @Parameters(name = "{index}: MathNode({0}, {1}, {2}) = {3}")
+    public static Collection<Object[]> data() {
+        return Arrays.asList(
+                new Object[][] {
+                    {MathNode.OP_ADD, 5.5, 4.5, 10.0},
+                    {MathNode.OP_SUB, 10.0, 4.5, 5.5},
+                    {MathNode.OP_MUL, 2.0, 4.5, 9.0},
+                    {MathNode.OP_DIV, 9.0, 2.0, 4.5},
+                    {MathNode.OP_DIV, 5.0, 0.0, Double.POSITIVE_INFINITY},
+                    {MathNode.OP_DIV, -5.0, 0.0, Double.NEGATIVE_INFINITY},
+                    {MathNode.OP_DIV, 0.0, 0.0, Double.NaN},
+                    {MathNode.OP_ADD, 5.0, null, null},
+                    {MathNode.OP_ADD, 5.0, true, null},
+                    {MathNode.OP_ADD, 5L, 2, 7.0}, // type coercion
+                });
+    }
 
-                @Override
-                public Bundle getSignalPayload(String sourceAlias, Bundle queryParams) {
-                    return null;
-                }
+    private final int mOp;
+    private final Object mLeft;
+    private final Object mRight;
+    private final Double mExpected;
 
-                @Override
-                public Long getTriggerTimestamp() {
-                    return 5L;
-                }
-
-                @Override
-                public SignalCollectorData getTriggerData() {
-                    return null;
-                }
-            };
-
-    @Test
-    public void evaluate_addNode_returnsSum() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(
-                        astNode(NODE_TYPE_ADD, constNode(5.5), constNode(4.5)));
-        assertThat(node).isInstanceOf(MathNode.class);
-        assertThat(node.evaluate(mCtx)).isEqualTo(10.0);
+    public MathNodeTest(int op, Object left, Object right, Double expected) {
+        mOp = op;
+        mLeft = left;
+        mRight = right;
+        mExpected = expected;
     }
 
     @Test
-    public void evaluate_subtractNode_returnsDifference() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(
-                        astNode(NODE_TYPE_SUB, constNode(10.0), constNode(4.5)));
-        assertThat(node).isInstanceOf(MathNode.class);
-        assertThat(node.evaluate(mCtx)).isEqualTo(5.5);
-    }
-
-    @Test
-    public void evaluate_multiplyNode_returnsProduct() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(
-                        astNode(NODE_TYPE_MUL, constNode(2.0), constNode(4.5)));
-        assertThat(node).isInstanceOf(MathNode.class);
-        assertThat(node.evaluate(mCtx)).isEqualTo(9.0);
-    }
-
-    @Test
-    public void evaluate_divideNode_returnsQuotient() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(
-                        astNode(NODE_TYPE_DIV, constNode(9.0), constNode(2.0)));
-        assertThat(node).isInstanceOf(MathNode.class);
-        assertThat(node.evaluate(mCtx)).isEqualTo(4.5);
-    }
-
-    @Test
-    public void evaluate_nullPropagation_returnsNull() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(astNode(NODE_TYPE_ADD, constNode(5.0), nullNode()));
-        assertThat(node.evaluate(mCtx)).isNull();
-    }
-
-    @Test
-    public void evaluate_typeMismatch_returnsNull() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(
-                        astNode(NODE_TYPE_ADD, constNode(5.0), booleanNode(true)));
-        assertThat(node.evaluate(mCtx)).isNull();
-    }
-
-    @Test
-    public void evaluate_typeCoercion_mixedIntegerAndDouble_coercesToDouble() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(astNode(NODE_TYPE_ADD, constNode(5), constNode(2.0)));
-        assertThat(node.evaluate(mCtx)).isEqualTo(7.0);
-    }
-
-    @Test
-    public void evaluate_typeCoercion_mixedLongAndInteger_coercesToDouble() {
-        EvaluationNode node =
-                EvaluationNodeFactory.create(
-                        astNode(NODE_TYPE_ADD, signalTimestampNode(), constNode(2)));
-        assertThat(node.evaluate(mCtx)).isEqualTo(7.0);
+    public void evaluate() {
+        EvaluationNode leftNode = mLeft == null ? new NullNode() : new ConstNode(mLeft);
+        EvaluationNode rightNode = mRight == null ? new NullNode() : new ConstNode(mRight);
+        MathNode node = new MathNode(mOp, leftNode, rightNode);
+        assertThat(node.evaluate(mCtx)).isEqualTo(mExpected);
     }
 }

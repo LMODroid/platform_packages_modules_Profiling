@@ -26,46 +26,26 @@ import static com.android.os.profiling.anomaly.engine.AstTestUtils.nullNode;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_CONTAINS_ALL;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_CONTAINS_ANY;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_IN;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_NOT_IN;
 import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_SIZE;
 
 import static com.google.common.truth.Truth.assertThat;
 
-import android.os.Bundle;
-
 import androidx.test.runner.AndroidJUnit4;
 
-import com.android.os.profiling.anomaly.collector.SignalCollectorData;
 import com.android.os.profiling.anomaly.core.AstNode;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.Mockito;
 
+import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
 
 @RunWith(AndroidJUnit4.class)
 public class CollectionNodesTest {
 
-    private final EvaluationContext mCtx =
-            new EvaluationContext() {
-                @Override
-                public Object interpolate(String template) {
-                    return null;
-                }
-
-                @Override
-                public void putIntoBundle(Bundle b, String k, Object v) {}
-
-                @Override
-                public Bundle getSignalPayload(String sourceAlias, Bundle queryParams) {
-                    return null;
-                }
-
-                @Override
-                public SignalCollectorData getTriggerData() {
-                    return null;
-                }
-            };
+    private final EvaluationContext mCtx = Mockito.mock(EvaluationContext.class);
 
     @Test
     public void evaluate_collectionNode_returnsList() {
@@ -116,23 +96,30 @@ public class CollectionNodesTest {
         EvaluationNode stringNodeTrue =
                 EvaluationNodeFactory.create(astNode(NODE_TYPE_IN, constNode("b"), stringColl));
         assertThat(stringNodeTrue.evaluate(mCtx)).isEqualTo(true);
-    }
 
-    @Test
-    public void evaluate_notInNode_elementAbsent_returnsTrue() {
-        AstNode coll = collectionNode(constNode(1.0), constNode(2.0), constNode(3.0));
-        EvaluationNode node =
-                EvaluationNodeFactory.create(astNode(NODE_TYPE_NOT_IN, constNode(4.0), coll));
-        assertThat(node).isInstanceOf(NotInNode.class);
-        assertThat(node.evaluate(mCtx)).isEqualTo(true);
-    }
+        EvaluationNode byteColl = new ConstNode(new byte[] {1, 2, 3});
+        EvaluationNode byteNodeTrue = new InNode(new ConstNode(2.0), byteColl);
+        assertThat(byteNodeTrue.evaluate(mCtx)).isEqualTo(true);
 
-    @Test
-    public void evaluate_notInNode_elementPresent_returnsFalse() {
-        AstNode coll = collectionNode(constNode(1.0), constNode(2.0), constNode(3.0));
-        EvaluationNode node =
-                EvaluationNodeFactory.create(astNode(NODE_TYPE_NOT_IN, constNode(2.0), coll));
-        assertThat(node.evaluate(mCtx)).isEqualTo(false);
+        EvaluationNode shortColl = new ConstNode(new short[] {1, 2, 3});
+        EvaluationNode shortNodeTrue = new InNode(new ConstNode(2.0), shortColl);
+        assertThat(shortNodeTrue.evaluate(mCtx)).isEqualTo(true);
+
+        EvaluationNode charColl = new ConstNode(new char[] {'a', 'b', 'c'});
+        EvaluationNode charNodeTrue = new InNode(new ConstNode('b'), charColl);
+        assertThat(charNodeTrue.evaluate(mCtx)).isEqualTo(true);
+
+        EvaluationNode longColl = new ConstNode(new long[] {1L, 2L, 3L});
+        EvaluationNode longNodeTrue = new InNode(new ConstNode(2.0), longColl);
+        assertThat(longNodeTrue.evaluate(mCtx)).isEqualTo(true);
+
+        EvaluationNode floatColl = new ConstNode(new float[] {1.5f, 2.5f, 3.5f});
+        EvaluationNode floatNodeTrue = new InNode(new ConstNode(2.5), floatColl);
+        assertThat(floatNodeTrue.evaluate(mCtx)).isEqualTo(true);
+
+        EvaluationNode booleanColl = new ConstNode(new boolean[] {true, false, true});
+        EvaluationNode booleanNodeTrue = new InNode(new ConstNode(false), booleanColl);
+        assertThat(booleanNodeTrue.evaluate(mCtx)).isEqualTo(true);
     }
 
     @Test
@@ -178,6 +165,20 @@ public class CollectionNodesTest {
         AstNode coll = collectionNode(constNode(1), constNode(2), constNode(3));
         EvaluationNode node = EvaluationNodeFactory.create(astNode(NODE_TYPE_SIZE, coll));
         assertThat(node).isInstanceOf(SizeNode.class);
+        assertThat(node.evaluate(mCtx)).isEqualTo(3.0);
+    }
+
+    @Test
+    public void evaluate_sizeNode_withIterable_returnsSize() {
+        EvaluationNode iterableNode =
+                new ConstNode(
+                        new Iterable<Object>() {
+                            @Override
+                            public Iterator<Object> iterator() {
+                                return Arrays.asList((Object) 1, 2, 3).iterator();
+                            }
+                        });
+        EvaluationNode node = new SizeNode(iterableNode);
         assertThat(node.evaluate(mCtx)).isEqualTo(3.0);
     }
 
@@ -282,17 +283,6 @@ public class CollectionNodesTest {
 
         assertThat(
                         EvaluationNodeFactory.create(
-                                        astNode(NODE_TYPE_NOT_IN, nullNode(), validColl))
-                                .evaluate(mCtx))
-                .isNull();
-        assertThat(
-                        EvaluationNodeFactory.create(
-                                        astNode(NODE_TYPE_NOT_IN, validScalar, nullNode()))
-                                .evaluate(mCtx))
-                .isNull();
-
-        assertThat(
-                        EvaluationNodeFactory.create(
                                         astNode(NODE_TYPE_CONTAINS_ANY, nullNode(), validColl))
                                 .evaluate(mCtx))
                 .isNull();
@@ -342,5 +332,11 @@ public class CollectionNodesTest {
                                         astNode(NODE_TYPE_CONTAINS_ANY, nonEmptyColl, emptyColl))
                                 .evaluate(mCtx))
                 .isEqualTo(false);
+    }
+
+    @Test(expected = IllegalStateException.class)
+    public void evaluate_arrayReduction_invalidOp() {
+        ArrayReductionNode node = new ArrayReductionNode(999, new ConstNode(List.of(1.0, 2.0)));
+        node.evaluate(mCtx);
     }
 }

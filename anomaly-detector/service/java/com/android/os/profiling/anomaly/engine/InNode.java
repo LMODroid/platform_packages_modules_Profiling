@@ -20,9 +20,9 @@ import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.os.profiling.anomaly.core.AstNode;
 
-import java.util.List;
 import java.util.Objects;
 
 /** Evaluation node that checks if a scalar value exists within a collection. */
@@ -31,7 +31,8 @@ public class InNode extends EvaluationNode {
     private final EvaluationNode mScalarNode;
     private final EvaluationNode mCollectionNode;
 
-    private InNode(@NonNull EvaluationNode scalarNode, @NonNull EvaluationNode collectionNode) {
+    @VisibleForTesting
+    InNode(@NonNull EvaluationNode scalarNode, @NonNull EvaluationNode collectionNode) {
         mScalarNode = Objects.requireNonNull(scalarNode);
         mCollectionNode = Objects.requireNonNull(collectionNode);
     }
@@ -53,12 +54,12 @@ public class InNode extends EvaluationNode {
             return null;
         }
 
-        List<?> list = CollectionUtils.asList(collection);
-        if (list == null) {
+        Iterable<?> iterable = CollectionUtils.toIterable(collection);
+        if (iterable == null) {
             return null;
         }
 
-        for (Object item : list) {
+        for (Object item : iterable) {
             if (CollectionUtils.safeEquals(scalar, item)) {
                 return true;
             }

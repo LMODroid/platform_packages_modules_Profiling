@@ -21,6 +21,7 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.PersistableBundle;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.os.profiling.anomaly.core.AstNode;
 
 /**
@@ -34,7 +35,8 @@ import com.android.os.profiling.anomaly.core.AstNode;
 public class ConstNode extends EvaluationNode {
     private final Object mValue;
 
-    private ConstNode(@Nullable Object value) {
+    @VisibleForTesting
+    ConstNode(@Nullable Object value) {
         mValue = value;
     }
 

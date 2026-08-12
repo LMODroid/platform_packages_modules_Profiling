@@ -31,6 +31,7 @@ import java.util.Objects;
 public class SignalValueNode extends EvaluationNode {
     private final String mSourceAlias;
     private final String mFieldName;
+    private final String[] mFieldNameParts;
     private final Map<String, String> mQueryParamTemplates;
 
     private SignalValueNode(
@@ -39,6 +40,7 @@ public class SignalValueNode extends EvaluationNode {
             @Nullable Map<String, String> queryParamTemplates) {
         mSourceAlias = Objects.requireNonNull(sourceAlias);
         mFieldName = Objects.requireNonNull(fieldName);
+        mFieldNameParts = mFieldName.split("\\.", -1);
         mQueryParamTemplates = queryParamTemplates != null ? Map.copyOf(queryParamTemplates) : null;
     }
 
@@ -68,39 +70,37 @@ public class SignalValueNode extends EvaluationNode {
             return null;
         }
 
-        return extractNestedValue(payload, mFieldName);
+        return extractNestedValue(payload);
     }
 
-    /** Recursively extracts a value from a nested Bundle using dot notation (e.g., "foo.bar"). */
+    /** Iteratively extracts a value from a nested Bundle using pre-split dot notation parts. */
     @Nullable
-    private Object extractNestedValue(@NonNull Bundle bundle, @NonNull String path) {
-        int dotIndex = path.indexOf('.');
-        if (dotIndex == -1) {
-            // Leaf key
+    private Object extractNestedValue(@NonNull Bundle bundle) {
+        Bundle currentBundle = bundle;
+        for (int i = 0; i < mFieldNameParts.length; i++) {
+            String key = mFieldNameParts[i];
+
             /*
              * "deprecation" suppression: Bundle.get(String) is deprecated, but used here for
              * generic key-value extraction across different types because we don't know the type
              * apriori.
              */
             @SuppressWarnings("deprecation")
-            Object val = bundle.get(path);
-            return val;
+            Object val = currentBundle.get(key);
+
+            // If we've reached the final part of the path, return the value
+            if (i == mFieldNameParts.length - 1) {
+                return val;
+            }
+
+            // Otherwise, we must traverse deeper
+            if (val instanceof Bundle nestedBundle) {
+                currentBundle = nestedBundle;
+            } else {
+                // Path cannot be traversed further
+                return null;
+            }
         }
-
-        String currentKey = path.substring(0, dotIndex);
-        String remainingPath = path.substring(dotIndex + 1);
-
-        /*
-         * "deprecation" suppression: Bundle.get(String) is deprecated.
-         */
-        @SuppressWarnings("deprecation")
-        Object child = bundle.get(currentKey);
-
-        if (child instanceof Bundle nestedBundle) {
-            return extractNestedValue(nestedBundle, remainingPath);
-        }
-
-        // Path cannot be traversed further
         return null;
     }
 }
