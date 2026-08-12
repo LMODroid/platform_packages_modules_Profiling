@@ -22,6 +22,13 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mockito;
 
+/**
+ * Exception tests for {@link MathNode}.
+ *
+ * <p>These tests are kept in a separate class because the main {@link MathNodeTest} is a
+ * Parameterized test suite. Including non-parameterized tests in the main suite would cause them to
+ * be redundantly executed for every set of parameters.
+ */
 @RunWith(AndroidJUnit4.class)
 public class MathNodeExceptionTest {
 
