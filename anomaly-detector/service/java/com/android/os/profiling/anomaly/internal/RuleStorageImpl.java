@@ -285,7 +285,7 @@ public final class RuleStorageImpl implements RuleStorage {
         try {
             return builder.build();
         } catch (RuntimeException e) {
-            sLog.e("Failed to build rule from proto", e);
+            sLog.e("Skipping malformed rule loaded from proto", e);
             return null;
         }
     }

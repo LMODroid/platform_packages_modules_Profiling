@@ -29,6 +29,7 @@ import android.os.Bundle;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.os.profiling.anomaly.flags.Flags;
+import android.text.TextUtils;
 import android.util.ArraySet;
 
 import java.lang.annotation.ElementType;
@@ -820,6 +821,27 @@ public final class Rule implements Parcelable {
                     mRuleCondition,
                     BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS,
                     Long.class);
+
+            String interfaceName =
+                    mRuleCondition.getString(BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME);
+            if (TextUtils.isEmpty(interfaceName)) {
+                throw new IllegalArgumentException("Interface name cannot be empty");
+            }
+
+            String methodName =
+                    mRuleCondition.getString(BUNDLE_KEY_CONDITION_BINDER_SPAM_METHOD_NAME);
+            if (TextUtils.isEmpty(methodName)) {
+                throw new IllegalArgumentException("Method name cannot be empty");
+            }
+
+            if (mRuleCondition.getInt(BUNDLE_KEY_CONDITION_BINDER_SPAM_CALL_LIMIT) <= 0) {
+                throw new IllegalArgumentException("Call limit must be greater than 0");
+            }
+
+            if (mRuleCondition.getLong(BUNDLE_KEY_CONDITION_BINDER_SPAM_BINDER_CALL_INTERVAL_MILLIS)
+                    <= 0) {
+                throw new IllegalArgumentException("Interval must be greater than 0");
+            }
         }
     }
 }

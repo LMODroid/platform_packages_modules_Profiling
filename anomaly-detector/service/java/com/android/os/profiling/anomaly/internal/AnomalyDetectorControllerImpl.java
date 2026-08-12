@@ -38,6 +38,7 @@ import com.android.os.profiling.anomaly.core.SignalTypeId;
 import com.android.os.profiling.anomaly.util.LogUtil;
 
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -103,23 +104,23 @@ public class AnomalyDetectorControllerImpl
     @Override
     public void setRules(Set<Rule> rules) {
         Objects.requireNonNull(rules, "Set<Rule> cannot be null");
-        // Asynchronously save rules to storage.
-        saveRules(rules);
-        // Set the new rules without waiting for the save to complete. This makes sure
-        // the new rules are applied even if for some reason saving fails.
+        // Set the new rules first. This ensures validation occurs, and if it fails,
+        // we don't persist an invalid rule.
         setRulesInternal(rules);
+        // Asynchronously save rules to storage.
+        saveRules(getRules());
     }
 
     @Override
     public Set<Rule> getRules() {
         synchronized (mLock) {
-            return Collections.unmodifiableSet(mRules);
+            return Collections.unmodifiableSet(new ArraySet<>(mRules));
         }
     }
 
     private void setRulesInternal(Set<Rule> rules) {
         synchronized (mLock) {
-            mRules = rules;
+            mRules = new ArraySet<>(rules);
             updateDetectors();
         }
     }
@@ -179,7 +180,10 @@ public class AnomalyDetectorControllerImpl
         }
 
         // For each type, get/create detector and set rules
-        for (Map.Entry<@Rule.ConditionType String, Set<Rule>> entry : rulesByType.entrySet()) {
+        Iterator<Map.Entry<@Rule.ConditionType String, Set<Rule>>> it =
+                rulesByType.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<@Rule.ConditionType String, Set<Rule>> entry = it.next();
             @Rule.ConditionType String conditionType = entry.getKey();
             Set<Rule> rules = entry.getValue();
 
@@ -196,7 +200,13 @@ public class AnomalyDetectorControllerImpl
                     continue;
                 }
             }
-            detector.setRules(rules);
+            try {
+                detector.setRules(rules);
+            } catch (Exception e) {
+                sLog.e("Failed to set rules for condition: " + conditionType, e);
+                mRules.removeAll(rules);
+                it.remove();
+            }
         }
 
         // Cleanup detectors for types that no longer have rules.
@@ -205,7 +215,14 @@ public class AnomalyDetectorControllerImpl
                 .removeIf(
                         entry -> {
                             if (!rulesByType.containsKey(entry.getKey())) {
-                                entry.getValue().setRules(Collections.emptySet());
+                                try {
+                                    entry.getValue().setRules(Collections.emptySet());
+                                } catch (Exception e) {
+                                    sLog.e(
+                                            "Failed to clear rules for condition: "
+                                                    + entry.getKey(),
+                                            e);
+                                }
                                 return true;
                             }
                             return false;
