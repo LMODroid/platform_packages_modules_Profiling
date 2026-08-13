@@ -217,6 +217,55 @@ public final class ProfilingManager {
     public static final String KEY_COLLECT_STACK_SAMPLING = "KEY_COLLECT_STACK_SAMPLING";
 
     /**
+     * Can only be used with profiling type {@link #PROFILING_TYPE_SYSTEM_TRACE}. Value of type
+     * {@code int[]} specifying abstract instrumentation sources to collect. If not specified,
+     * defaults to collecting all standard system trace instrumentation sources.
+     */
+    @Hide public static final String KEY_SYSTEM_TRACE_SOURCES = "KEY_SYSTEM_TRACE_SOURCES";
+
+    /**
+     * Controls collection of Activity manager events (window transitions, activity lifecycle). Can
+     * be used with {@link #KEY_SYSTEM_TRACE_SOURCES}.
+     */
+    @Hide public static final int SOURCE_ACTIVITY_MANAGER = 1;
+
+    /**
+     * Controls collection of Android runtime events (memory allocation, execution, GC tracking).
+     * Can be used with {@link #KEY_SYSTEM_TRACE_SOURCES}.
+     */
+    @Hide public static final int SOURCE_ANDROID_RUNTIME = 2;
+
+    /**
+     * Controls collection of Bionic C library events. Can be used with {@link
+     * #KEY_SYSTEM_TRACE_SOURCES}.
+     */
+    @Hide public static final int SOURCE_BIONIC_LIBRARY = 3;
+
+    /**
+     * Controls collection of Binder IPC events (kernel driver transactions). Can be used with
+     * {@link #KEY_SYSTEM_TRACE_SOURCES}.
+     */
+    @Hide public static final int SOURCE_BINDER_IPC = 4;
+
+    /**
+     * Controls collection of View system events (layout, measurement, and drawing). Can be used
+     * with {@link #KEY_SYSTEM_TRACE_SOURCES}.
+     */
+    @Hide public static final int SOURCE_VIEW_SYSTEM = 5;
+
+    /**
+     * Controls collection of Input events (processing and event dispatch). Can be used with {@link
+     * #KEY_SYSTEM_TRACE_SOURCES}.
+     */
+    @Hide public static final int SOURCE_INPUT = 6;
+
+    /**
+     * Controls collection of Graphics events (rendering, SurfaceFlinger, and vsync). Can be used
+     * with {@link #KEY_SYSTEM_TRACE_SOURCES}.
+     */
+    @Hide public static final int SOURCE_GRAPHICS = 7;
+
+    /**
      * Relative path from app files dir to location of profiling output files.
      */
     @Hide
@@ -238,6 +287,22 @@ public final class ProfilingManager {
             })
     @Retention(RetentionPolicy.SOURCE)
     public @interface ProfilingType {}
+
+    /** */
+    @Hide
+    @IntDef(
+            prefix = {"SOURCE_"},
+            value = {
+                SOURCE_ACTIVITY_MANAGER,
+                SOURCE_ANDROID_RUNTIME,
+                SOURCE_BIONIC_LIBRARY,
+                SOURCE_BINDER_IPC,
+                SOURCE_VIEW_SYSTEM,
+                SOURCE_INPUT,
+                SOURCE_GRAPHICS,
+            })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface SystemTraceSource {}
 
     private final Object mLock = new Object();
     private final Context mContext;
