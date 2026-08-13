@@ -27,18 +27,33 @@ import com.android.os.profiling.anomaly.collector.FlexibleData;
 @Hide
 public interface EvaluationContext {
     /**
-     * Interpolates a placeholder expression using the available context variables.
+     * Interpolates a template string containing placeholders enclosed in braces (e.g.,
+     * {@code "UID {trigger.uid} triggered anomaly"}).
      *
-     * <p><b>Note:</b> Only single placeholder expressions enclosed in braces (e.g., {@code
-     * "{trigger_alias.uid}"}) are evaluated. Plain literal strings (without {@code {}} braces) or
-     * complex text templates are not supported and return {@code null}.
+     * <p>If the template is a single placeholder (e.g., {@code "{trigger.uid}"}), the raw
+     * resolved object is returned. If the template contains mixed text and placeholders,
+     * they are all resolved and concatenated into a string.
      *
-     * @param template The template placeholder expression (e.g. {@code "{trigger_alias.uid}"}).
-     * @return The resolved object value, or {@code null} if the template is a literal string or
-     *     resolution fails.
+     * @param template The template expression.
+     * @return The resolved value (raw object for single placeholder, String for mixed templates),
+     *         the original template if it is a literal string without braces,
+     *         or {@code null} if the template contains malformed braces, or if any placeholder
+     *         fails to resolve.
      */
     @Nullable
     Object interpolate(@NonNull String template);
+
+    /**
+     * Resolves a path expression to its value from the context.
+     *
+     * @param path The path expression to resolve (e.g., "trigger_alias.uid",
+     *     "trigger_alias.payload.process_name").
+     * @return The resolved value, or {@code null} if the path cannot be resolved.
+     */
+    @Nullable
+    default Object resolvePath(@NonNull String path) {
+        return null;
+    }
 
     /**
      * Puts a value into a Bundle handling supported primitive scalar types.

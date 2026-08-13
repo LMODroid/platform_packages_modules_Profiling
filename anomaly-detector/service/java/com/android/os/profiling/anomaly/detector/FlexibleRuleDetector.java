@@ -22,14 +22,13 @@ import android.annotation.Nullable;
 import android.annotation.RequiresFlag;
 import android.os.Bundle;
 import android.os.OutcomeReceiver;
+import android.os.PersistableBundle;
 import android.os.profiling.anomaly.Rule;
 import android.os.profiling.anomaly.beta.flags.Flags;
 import android.util.LongSparseArray;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
-import com.android.os.profiling.anomaly.attribute.SummaryAttribute;
-import com.android.os.profiling.anomaly.attribute.UidAttribute;
 import com.android.os.profiling.anomaly.collector.FlexibleConfig;
 import com.android.os.profiling.anomaly.collector.FlexibleData;
 import com.android.os.profiling.anomaly.collector.SignalCollector;
@@ -43,7 +42,6 @@ import com.android.os.profiling.anomaly.core.SignalTypeId;
 import com.android.os.profiling.anomaly.engine.EvaluationContext;
 import com.android.os.profiling.anomaly.engine.EvaluationNode;
 import com.android.os.profiling.anomaly.engine.EvaluationNodeFactory;
-import com.android.os.profiling.anomaly.internal.AnomalyReportImpl;
 import com.android.os.profiling.anomaly.util.LogUtil;
 
 import org.json.JSONException;
@@ -225,12 +223,23 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
             sLog.e("Error subscribing signal collectors for rule ID " + rule.getRuleId(), e);
             unsubscribeState(
                     new RuleState(
-                            rule, rootNode, dataSourcesMap, subscriptionIdsMap, collectorsMap));
+                            rule,
+                            rootNode,
+                            dataSourcesMap,
+                            subscriptionIdsMap,
+                            collectorsMap,
+                            parsedConfig.reportingConfig));
             return;
         }
 
         RuleState finalState =
-                new RuleState(rule, rootNode, dataSourcesMap, subscriptionIdsMap, collectorsMap);
+                new RuleState(
+                        rule,
+                        rootNode,
+                        dataSourcesMap,
+                        subscriptionIdsMap,
+                        collectorsMap,
+                        parsedConfig.reportingConfig);
         activeRulesMap.put(rule.getRuleId(), finalState);
     }
 
@@ -384,18 +393,8 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
         Object result = state.evaluationRoot().evaluate(context);
 
         if (Boolean.TRUE.equals(result)) {
-            String summary =
-                    "Flexible rule anomaly detected for rule '"
-                            + state.rule().getName()
-                            + "' (ID: "
-                            + ruleId
-                            + ")";
             AnomalyReport report =
-                    new AnomalyReportImpl.Builder(state.rule())
-                            .addAttribute(new UidAttribute(triggerData.getUid()))
-                            .addAttribute(new SummaryAttribute(summary))
-                            .build();
-
+                    FlexibleReportGenerator.generate(state, triggerData, context);
             reportAnomaly(report);
         }
     }

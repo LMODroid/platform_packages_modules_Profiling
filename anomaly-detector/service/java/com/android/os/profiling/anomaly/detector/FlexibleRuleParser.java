@@ -35,10 +35,15 @@ public final class FlexibleRuleParser {
     public static class ParsedRuleConfig {
         public final Set<RuleDataSource> dataSources;
         public final AstNode conditionTree;
+        public final PersistableBundle reportingConfig;
 
-        public ParsedRuleConfig(Set<RuleDataSource> dataSources, AstNode conditionTree) {
+        public ParsedRuleConfig(
+                Set<RuleDataSource> dataSources,
+                AstNode conditionTree,
+                PersistableBundle reportingConfig) {
             this.dataSources = dataSources;
             this.conditionTree = conditionTree;
+            this.reportingConfig = reportingConfig;
         }
     }
 
@@ -63,7 +68,13 @@ public final class FlexibleRuleParser {
         Set<RuleDataSource> parsedSources = parseSources(sourcesArray);
         AstNode parsedAst = parseAstNode(logicObject, 1);
 
-        return new ParsedRuleConfig(parsedSources, parsedAst);
+        PersistableBundle parsedReportingConfig = null;
+        if (root.has("reporting")) {
+            JSONObject reportingObj = root.getJSONObject("reporting");
+            parsedReportingConfig = jsonObjectToBundle(reportingObj, 1);
+        }
+
+        return new ParsedRuleConfig(parsedSources, parsedAst, parsedReportingConfig);
     }
 
     private static Set<RuleDataSource> parseSources(JSONArray sourcesArray) throws JSONException {

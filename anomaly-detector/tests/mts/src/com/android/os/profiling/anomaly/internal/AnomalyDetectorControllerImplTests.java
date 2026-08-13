@@ -16,7 +16,11 @@
 
 package com.android.os.profiling.anomaly.internal;
 
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -216,5 +220,52 @@ public final class AnomalyDetectorControllerImplTests {
 
         // Verify that no detectors were told about it (because there are none).
         verify(mMockDetector, never()).onSignalCollectorUnregistered(any());
+    }
+
+    @Test
+    public void setRules_exceptionInSetRulesInternal_isolatesFailureAndSavesFilteredSet() {
+        when(mMockAnomalyDetectorRegistry.createDetectorForCondition(any(), any()))
+                .thenReturn(mMockDetector);
+
+        // Simulate an exception when the rules are applied in-memory
+        doThrow(new IllegalArgumentException("Invalid rule"))
+                .when(mMockDetector)
+                .setRules(argThat(set -> !set.isEmpty()));
+
+        // This should not throw an exception anymore.
+        mController.setRules(Collections.singleton(mTestConditionRule));
+
+        // Verify that the failing rule was stripped from the active set and not saved
+        verify(mMockRuleStorage).save(eq(Collections.emptySet()), any(), any());
+        assertTrue(mController.getRules().isEmpty());
+    }
+
+    @Test
+    public void setRules_exceptionWhenClearingRules_removesDetectorSafely() {
+        when(mMockAnomalyDetectorRegistry.createDetectorForCondition(any(), any()))
+                .thenReturn(mMockDetector);
+
+        // 1. Set rules to create the active detector
+        mController.setRules(Collections.singleton(mTestConditionRule));
+        verify(mMockAnomalyDetectorRegistry, times(1)).createDetectorForCondition(any(), any());
+
+        // 2. Mock an exception specifically when clearing rules
+        doThrow(new RuntimeException("Clearing failed"))
+                .when(mMockDetector)
+                .setRules(Collections.emptySet());
+
+        // 3. Clear rules to trigger cleanup
+        // This should not crash due to the new try-catch
+        mController.setRules(Collections.emptySet());
+
+        // 4. Verify cleanup was attempted
+        verify(mMockDetector).setRules(Collections.emptySet());
+        assertTrue(mController.getRules().isEmpty());
+
+        // 5. Verify the detector was successfully evicted from mActiveDetectors by re-adding the
+        // rule
+        // and checking that a New detector had to be created
+        mController.setRules(Collections.singleton(mTestConditionRule));
+        verify(mMockAnomalyDetectorRegistry, times(2)).createDetectorForCondition(any(), any());
     }
 }

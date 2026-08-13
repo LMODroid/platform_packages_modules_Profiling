@@ -35,6 +35,7 @@ import android.os.profiling.anomaly.Rule;
 
 import androidx.test.runner.AndroidJUnit4;
 
+import com.android.os.profiling.anomaly.attribute.RateLimitSignatureAttribute;
 import com.android.os.profiling.anomaly.attribute.SummaryAttribute;
 import com.android.os.profiling.anomaly.attribute.UidAttribute;
 import com.android.os.profiling.anomaly.collector.FlexibleConfig;
@@ -62,6 +63,7 @@ import org.mockito.MockitoAnnotations;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Unit tests for {@link FlexibleRuleDetector}. */
@@ -408,6 +410,156 @@ public final class FlexibleRuleDetectorTest {
     }
 
     @Test
+    public void onDataAvailable_withReportingConfig_reportsAnomalyWithConfiguredAttributes()
+            throws Exception {
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(
+                                TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+
+        PersistableBundle reportingConfig = new PersistableBundle();
+        reportingConfig.putString(
+                "summary_template", "Custom summary for {trigger_src.payload.val}");
+        reportingConfig.putStringArray(
+                "signature_fields", new String[] {"trigger_src.payload.val"});
+
+        Rule rule =
+                createFlexibleRule(
+                        TEST_RULE_ID,
+                        TEST_RULE_NAME,
+                        Set.of(triggerSource),
+                        conditionTree,
+                        reportingConfig);
+
+        mDetector.setRules(Set.of(rule));
+
+        verify(mMockTriggerCollector)
+                .subscribe(any(FlexibleConfig.class), mReceiverCaptor.capture());
+        OutcomeReceiver<FlexibleData, Throwable> receiver = mReceiverCaptor.getValue();
+
+        // Fire trigger data with is_anomaly = true, and val = "foo"
+        Bundle payload = new Bundle();
+        payload.putBoolean("is_anomaly", true);
+        payload.putString("val", "foo");
+        FlexibleData data = new FlexibleData(1000L, TEST_UID, payload);
+
+        receiver.onResult(data);
+
+        verify(mMockListener).onAnomalyDetected(mReportCaptor.capture());
+        AnomalyReport report = mReportCaptor.getValue();
+        assertThat(report.getRule()).isEqualTo(rule);
+        assertThat(report.get(UidAttribute.class).uid()).isEqualTo(TEST_UID);
+        // Summary should be interpolated
+        assertThat(report.get(SummaryAttribute.class).summary())
+                .isEqualTo("Custom summary for foo");
+        // Signature should be attached
+        RateLimitSignatureAttribute signatureAttr = report.get(RateLimitSignatureAttribute.class);
+        assertThat(signatureAttr).isNotNull();
+        Map<String, String> signature = signatureAttr.signature();
+        assertThat(signature.get("trigger_src.payload.val")).isEqualTo("foo");
+    }
+
+    @Test
+    public void onDataAvailable_whitespaceSummary_fallsBackToDefault()
+            throws Exception {
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(
+                                TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+
+        PersistableBundle reportingConfig = new PersistableBundle();
+        reportingConfig.putString("summary_template", "   ");
+
+        Rule rule =
+                createFlexibleRule(
+                        TEST_RULE_ID,
+                        TEST_RULE_NAME,
+                        Set.of(triggerSource),
+                        conditionTree,
+                        reportingConfig);
+
+        mDetector.setRules(Set.of(rule));
+
+        verify(mMockTriggerCollector)
+                .subscribe(any(FlexibleConfig.class), mReceiverCaptor.capture());
+        OutcomeReceiver<FlexibleData, Throwable> receiver = mReceiverCaptor.getValue();
+
+        Bundle payload = new Bundle();
+        payload.putBoolean("is_anomaly", true);
+        FlexibleData data = new FlexibleData(1000L, TEST_UID, payload);
+
+        receiver.onResult(data);
+
+        verify(mMockListener).onAnomalyDetected(mReportCaptor.capture());
+        AnomalyReport report = mReportCaptor.getValue();
+        assertThat(report.getRule()).isEqualTo(rule);
+        assertThat(report.get(SummaryAttribute.class).summary())
+                .isEqualTo(
+                        "Flexible rule anomaly detected for rule '"
+                                + TEST_RULE_NAME
+                                + "' (ID: "
+                                + TEST_RULE_ID
+                                + ")");
+    }
+
+    @Test
+    public void onDataAvailable_interpolatedWhitespaceSummary_fallsBackToDefault()
+            throws Exception {
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(
+                                TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+
+        PersistableBundle reportingConfig = new PersistableBundle();
+        reportingConfig.putString("summary_template", "{trigger_src.payload.val}");
+
+        Rule rule =
+                createFlexibleRule(
+                        TEST_RULE_ID,
+                        TEST_RULE_NAME,
+                        Set.of(triggerSource),
+                        conditionTree,
+                        reportingConfig);
+
+        mDetector.setRules(Set.of(rule));
+
+        verify(mMockTriggerCollector)
+                .subscribe(any(FlexibleConfig.class), mReceiverCaptor.capture());
+        OutcomeReceiver<FlexibleData, Throwable> receiver = mReceiverCaptor.getValue();
+
+        Bundle payload = new Bundle();
+        payload.putBoolean("is_anomaly", true);
+        payload.putString("val", "   ");
+        FlexibleData data = new FlexibleData(1000L, TEST_UID, payload);
+
+        receiver.onResult(data);
+
+        verify(mMockListener).onAnomalyDetected(mReportCaptor.capture());
+        AnomalyReport report = mReportCaptor.getValue();
+        assertThat(report.getRule()).isEqualTo(rule);
+        assertThat(report.get(SummaryAttribute.class).summary())
+                .isEqualTo(
+                        "Flexible rule anomaly detected for rule '"
+                                + TEST_RULE_NAME
+                                + "' (ID: "
+                                + TEST_RULE_ID
+                                + ")");
+    }
+
+
+    @Test
     public void onDataAvailable_singleTriggerCollector_evaluatesFalse_noReport() {
         Rule rule = createDefaultTriggerRule();
 
@@ -705,6 +857,15 @@ public final class FlexibleRuleDetectorTest {
             String name,
             Collection<RuleDataSource> dataSources,
             AstNode conditionTree) {
+        return createFlexibleRule(ruleId, name, dataSources, conditionTree, null);
+    }
+
+    private static Rule createFlexibleRule(
+            long ruleId,
+            String name,
+            Collection<RuleDataSource> dataSources,
+            AstNode conditionTree,
+            PersistableBundle reportingConfig) {
         try {
             JSONObject root = new JSONObject();
             JSONArray sourcesArray = new JSONArray();
@@ -726,6 +887,10 @@ public final class FlexibleRuleDetectorTest {
 
             if (conditionTree != null) {
                 root.put("logic", astToJson(conditionTree));
+            }
+
+            if (reportingConfig != null && !reportingConfig.isEmpty()) {
+                root.put("reporting", bundleToJson(reportingConfig));
             }
 
             return new Rule.Builder()
@@ -763,6 +928,8 @@ public final class FlexibleRuleDetectorTest {
             Object value = bundle.get(key);
             if (value instanceof PersistableBundle) {
                 obj.put(key, bundleToJson((PersistableBundle) value));
+            } else if (value instanceof String[]) {
+                obj.put(key, new JSONArray(java.util.Arrays.asList((String[]) value)));
             } else {
                 obj.put(key, value);
             }
