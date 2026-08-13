@@ -38,6 +38,7 @@ import static org.junit.Assume.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
@@ -120,6 +121,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -139,6 +142,7 @@ public final class ProfilingServiceTests {
             "testfile-memory-ratelimiter";
     private static final String PERSIST_QUEUE_TEST_FILE = "testfile-queue";
     private static final String PERSIST_APP_TRIGGERS_TEST_FILE = "testfile-app-triggers";
+    private static final String PERSIST_SERVICE_STATE_TEST_FILE = "testfile-service-state";
 
     // Key most and least significant bits are used to generate a unique key specific to each
     // request. Key is used to pair request back to caller and callbacks so test to keep consistent.
@@ -307,6 +311,12 @@ public final class ProfilingServiceTests {
                 new ProfilingAppTriggers(mRealProfilingService.mPersistAppTriggersFile);
         mSpyProfilingService.mAppTriggers = mRealProfilingService.mAppTriggers;
 
+        doReturn(true).when(mSpyProfilingService).setupPersistServiceStateFiles();
+        mRealProfilingService.mPersistServiceStateFile =
+                new File(mRealProfilingService.mPersistStoreDir, PERSIST_SERVICE_STATE_TEST_FILE);
+        mSpyProfilingService.mPersistServiceStateFile =
+                mRealProfilingService.mPersistServiceStateFile;
+
         // Since we use mock files we can't rely on the setup call that would typically come from
         // initialization of rate limiter, so trigger setup manually.
         mRateLimiter.setupFromPersistedData();
@@ -344,6 +354,9 @@ public final class ProfilingServiceTests {
             // This doesn't really do anything as the 2 file objects point to the same actual file
             // on disk, but just in case that changes try the delete here too.
             mSpyProfilingService.mPersistResultsFile.delete();
+        }
+        if (mSpyProfilingService != null && mSpyProfilingService.mPersistServiceStateFile != null) {
+            mSpyProfilingService.mPersistServiceStateFile.delete();
         }
         if (mLooperManager != null) {
             mLooperManager.release();
@@ -3452,7 +3465,8 @@ public final class ProfilingServiceTests {
         }
 
         // Schedule a start of system triggered trace.
-        mSpyProfilingService.scheduleNextSystemTriggeredTraceStart();
+        mSpyProfilingService.scheduleNextSystemTriggeredTraceStart(
+                false /* isInitialBootScheduled */);
 
         // Confirm the future is scheduled and that an attempt to start the trace has not occurred
         // yet.
@@ -3473,6 +3487,213 @@ public final class ProfilingServiceTests {
         // made. We don't confirm that it actually started as we can't actually start the trace from
         // this context.
         verify(mSpyProfilingService, times(1)).startSystemTriggeredTrace();
+    }
+
+    /** Test that persisting and loading background trace start timestamp works correctly. */
+    @Test
+    @SuppressWarnings("GuardedBy") // Suppress warning for mSpyProfilingService lock.
+    public void testBackgroundTracePersistence_PersistAndLoad() {
+        long testTimestamp = 1700000000000L;
+        mSpyProfilingService.mLastStartedSystemTriggeredTraceMs = testTimestamp;
+
+        assertWithMessage("persistServiceStateToDisk()")
+                .that(mSpyProfilingService.persistServiceStateToDisk())
+                .isTrue();
+
+        mSpyProfilingService.mLastStartedSystemTriggeredTraceMs = 0;
+        mSpyProfilingService.loadServiceStateFromDisk();
+
+        assertWithMessage("mLastStartedSystemTriggeredTraceMs")
+                .that(mSpyProfilingService.mLastStartedSystemTriggeredTraceMs)
+                .isEqualTo(testTimestamp);
+    }
+
+    /**
+     * Test that initial scheduling after boot subtracts elapsed delta since last background trace
+     * run.
+     */
+    @Test
+    @SuppressWarnings("GuardedBy") // Suppress warning for mSpyProfilingService lock.
+    public void testSystemTriggeredProfiling_InitialScheduleSubtractsElapsedDelta()
+            throws Exception {
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS,
+                100);
+        updateDeviceConfigAndWaitForChange(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS,
+                100);
+
+        ScheduledExecutorService mockExecutor = mock(ScheduledExecutorService.class);
+        ScheduledFuture<?> mockFuture = mock(ScheduledFuture.class);
+        doReturn(mockFuture)
+                .when(mockExecutor)
+                .schedule(any(Runnable.class), anyLong(), eq(TimeUnit.SECONDS));
+        mSpyProfilingService.mScheduledExecutorService = mockExecutor;
+
+        // Simulate a trace that started 30 seconds ago.
+        mSpyProfilingService.mLastStartedSystemTriggeredTraceMs =
+                System.currentTimeMillis() - 30_000L;
+
+        mSpyProfilingService.scheduleNextSystemTriggeredTraceStart(
+                true /* isInitialBootScheduled */);
+
+        ArgumentCaptor<Long> delayCaptor = ArgumentCaptor.forClass(Long.class);
+        var unused =
+                verify(mockExecutor)
+                        .schedule(any(Runnable.class), delayCaptor.capture(), eq(TimeUnit.SECONDS));
+
+        // Delay should be exactly 70 seconds (100 - 30).
+        assertWithMessage("scheduled delay in seconds").that(delayCaptor.getValue()).isEqualTo(70L);
+    }
+
+    /**
+     * Test that initial scheduling when elapsed time exceeds configured period results in 0 delay.
+     */
+    @Test
+    @SuppressWarnings("GuardedBy") // Suppress warning for mSpyProfilingService lock.
+    public void testSystemTriggeredProfiling_InitialScheduleElapsedExceedsPeriod_RunsImmediately()
+            throws Exception {
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS,
+                100);
+        updateDeviceConfigAndWaitForChange(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS,
+                100);
+
+        ScheduledExecutorService mockExecutor = mock(ScheduledExecutorService.class);
+        ScheduledFuture<?> mockFuture = mock(ScheduledFuture.class);
+        doReturn(mockFuture)
+                .when(mockExecutor)
+                .schedule(any(Runnable.class), anyLong(), eq(TimeUnit.SECONDS));
+        mSpyProfilingService.mScheduledExecutorService = mockExecutor;
+
+        // Simulate a trace that started 150 seconds ago (longer than the 100s period).
+        mSpyProfilingService.mLastStartedSystemTriggeredTraceMs =
+                System.currentTimeMillis() - 150_000L;
+
+        mSpyProfilingService.scheduleNextSystemTriggeredTraceStart(
+                true /* isInitialBootScheduled */);
+
+        ArgumentCaptor<Long> delayCaptor = ArgumentCaptor.forClass(Long.class);
+        var unused =
+                verify(mockExecutor)
+                        .schedule(any(Runnable.class), delayCaptor.capture(), eq(TimeUnit.SECONDS));
+
+        assertWithMessage("scheduled delay in seconds").that(delayCaptor.getValue()).isEqualTo(0L);
+    }
+
+    /** Test that subsequent scheduling runs do not subtract delta and use the full period. */
+    @Test
+    @SuppressWarnings("GuardedBy") // Suppress warning for mSpyProfilingService lock.
+    public void testSystemTriggeredProfiling_SubsequentScheduleUsesFullPeriod() throws Exception {
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS,
+                100);
+        updateDeviceConfigAndWaitForChange(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS,
+                100);
+
+        ScheduledExecutorService mockExecutor = mock(ScheduledExecutorService.class);
+        ScheduledFuture<?> mockFuture = mock(ScheduledFuture.class);
+        doReturn(mockFuture)
+                .when(mockExecutor)
+                .schedule(any(Runnable.class), anyLong(), eq(TimeUnit.SECONDS));
+        mSpyProfilingService.mScheduledExecutorService = mockExecutor;
+
+        mSpyProfilingService.mLastStartedSystemTriggeredTraceMs =
+                System.currentTimeMillis() - 30_000L;
+
+        mSpyProfilingService.scheduleNextSystemTriggeredTraceStart(
+                false /* isInitialBootScheduled */);
+
+        ArgumentCaptor<Long> delayCaptor = ArgumentCaptor.forClass(Long.class);
+        var unused =
+                verify(mockExecutor)
+                        .schedule(any(Runnable.class), delayCaptor.capture(), eq(TimeUnit.SECONDS));
+
+        assertWithMessage("scheduled delay in seconds")
+                .that(delayCaptor.getValue())
+                .isEqualTo(100L);
+    }
+
+    /** Test that initial schedule with no previous run timestamp uses the full period. */
+    @Test
+    @SuppressWarnings("GuardedBy") // Suppress warning for mSpyProfilingService lock.
+    public void testSystemTriggeredProfiling_InitialScheduleNeverRun_UsesFullPeriod()
+            throws Exception {
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS,
+                100);
+        updateDeviceConfigAndWaitForChange(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS,
+                100);
+
+        ScheduledExecutorService mockExecutor = mock(ScheduledExecutorService.class);
+        ScheduledFuture<?> mockFuture = mock(ScheduledFuture.class);
+        doReturn(mockFuture)
+                .when(mockExecutor)
+                .schedule(any(Runnable.class), anyLong(), eq(TimeUnit.SECONDS));
+        mSpyProfilingService.mScheduledExecutorService = mockExecutor;
+
+        mSpyProfilingService.mLastStartedSystemTriggeredTraceMs = 0;
+
+        mSpyProfilingService.scheduleNextSystemTriggeredTraceStart(
+                true /* isInitialBootScheduled */);
+
+        ArgumentCaptor<Long> delayCaptor = ArgumentCaptor.forClass(Long.class);
+        var unused =
+                verify(mockExecutor)
+                        .schedule(any(Runnable.class), delayCaptor.capture(), eq(TimeUnit.SECONDS));
+
+        assertWithMessage("scheduled delay in seconds")
+                .that(delayCaptor.getValue())
+                .isEqualTo(100L);
+    }
+
+    /** Test that initial schedule with clock moving backwards (clock skew) uses the full period. */
+    @Test
+    @SuppressWarnings("GuardedBy") // Suppress warning for mSpyProfilingService lock.
+    public void testSystemTriggeredProfiling_InitialScheduleClockSkew_UsesFullPeriod()
+            throws Exception {
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MIN_PERIOD_SECONDS,
+                100);
+        updateDeviceConfigAndWaitForChange(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.SYSTEM_TRIGGERED_TRACE_MAX_PERIOD_SECONDS,
+                100);
+
+        ScheduledExecutorService mockExecutor = mock(ScheduledExecutorService.class);
+        ScheduledFuture<?> mockFuture = mock(ScheduledFuture.class);
+        doReturn(mockFuture)
+                .when(mockExecutor)
+                .schedule(any(Runnable.class), anyLong(), eq(TimeUnit.SECONDS));
+        mSpyProfilingService.mScheduledExecutorService = mockExecutor;
+
+        // Timestamp in the future (simulating clock rolled back).
+        mSpyProfilingService.mLastStartedSystemTriggeredTraceMs =
+                System.currentTimeMillis() + 60_000L;
+
+        mSpyProfilingService.scheduleNextSystemTriggeredTraceStart(
+                true /* isInitialBootScheduled */);
+
+        ArgumentCaptor<Long> delayCaptor = ArgumentCaptor.forClass(Long.class);
+        var unused =
+                verify(mockExecutor)
+                        .schedule(any(Runnable.class), delayCaptor.capture(), eq(TimeUnit.SECONDS));
+
+        assertWithMessage("scheduled delay in seconds")
+                .that(delayCaptor.getValue())
+                .isEqualTo(100L);
     }
 
     /**
