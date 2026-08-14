@@ -517,6 +517,111 @@ public final class ConfigsTests {
     }
 
     @Test
+    public void testSystemTraceConfig_withSources() throws Exception {
+        Bundle params = new Bundle();
+        params.putIntArray(
+                ProfilingManager.KEY_SYSTEM_TRACE_SOURCES,
+                new int[] {
+                    ProfilingManager.SOURCE_ACTIVITY_MANAGER,
+                    ProfilingManager.SOURCE_VIEW_SYSTEM,
+                    999 /* invalid source */
+                });
+
+        byte[] configBytes =
+                Configs.generateConfigForRequest(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, params, PACKAGE_NAME);
+        TraceConfig config = TraceConfig.parseFrom(configBytes);
+
+        TraceConfig.DataSource ds =
+                config.getDataSourcesList().stream()
+                        .filter(d -> d.getConfig().getName().equals("linux.ftrace"))
+                        .findFirst()
+                        .orElse(null);
+        assertWithMessage("ds").that(ds).isNotNull();
+
+        FtraceConfig ftraceConfig = ds.getConfig().getFtraceConfig();
+        expect.withMessage("ftraceConfig.getAtraceCategoriesList()")
+                .that(ftraceConfig.getAtraceCategoriesList())
+                .containsExactly("am", "view");
+    }
+
+    @Test
+    public void testSystemTraceConfig_allSourcesMapped() throws Exception {
+        Bundle params = new Bundle();
+        params.putIntArray(
+                ProfilingManager.KEY_SYSTEM_TRACE_SOURCES,
+                new int[] {
+                    ProfilingManager.SOURCE_ACTIVITY_MANAGER,
+                    ProfilingManager.SOURCE_ANDROID_RUNTIME,
+                    ProfilingManager.SOURCE_BIONIC_LIBRARY,
+                    ProfilingManager.SOURCE_BINDER_IPC,
+                    ProfilingManager.SOURCE_VIEW_SYSTEM,
+                    ProfilingManager.SOURCE_INPUT,
+                    ProfilingManager.SOURCE_GRAPHICS
+                });
+
+        byte[] configBytes =
+                Configs.generateConfigForRequest(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, params, PACKAGE_NAME);
+        TraceConfig config = TraceConfig.parseFrom(configBytes);
+
+        TraceConfig.DataSource ds =
+                config.getDataSourcesList().stream()
+                        .filter(d -> d.getConfig().getName().equals("linux.ftrace"))
+                        .findFirst()
+                        .orElse(null);
+        assertWithMessage("ds").that(ds).isNotNull();
+
+        FtraceConfig ftraceConfig = ds.getConfig().getFtraceConfig();
+        expect.withMessage("ftraceConfig.getAtraceCategoriesList()")
+                .that(ftraceConfig.getAtraceCategoriesList())
+                .containsExactly("am", "dalvik", "bionic", "binder_driver", "view", "input", "gfx");
+    }
+
+    @Test
+    public void testSystemTraceConfig_emptySources() throws Exception {
+        Bundle params = new Bundle();
+        params.putIntArray(ProfilingManager.KEY_SYSTEM_TRACE_SOURCES, new int[0]);
+
+        byte[] configBytes =
+                Configs.generateConfigForRequest(
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, params, PACKAGE_NAME);
+        TraceConfig config = TraceConfig.parseFrom(configBytes);
+
+        TraceConfig.DataSource ds =
+                config.getDataSourcesList().stream()
+                        .filter(d -> d.getConfig().getName().equals("linux.ftrace"))
+                        .findFirst()
+                        .orElse(null);
+        assertWithMessage("ds").that(ds).isNotNull();
+
+        FtraceConfig ftraceConfig = ds.getConfig().getFtraceConfig();
+        expect.withMessage("ftraceConfig.getAtraceCategoriesList()")
+                .that(ftraceConfig.getAtraceCategoriesList())
+                .isEmpty();
+    }
+
+    @Test
+    public void testGenerateSystemTriggeredTraceConfig() throws Exception {
+        byte[] configBytes =
+                Configs.generateSystemTriggeredTraceConfig(
+                        "test_session", new String[] {PACKAGE_NAME}, false);
+        TraceConfig config = TraceConfig.parseFrom(configBytes);
+
+        TraceConfig.DataSource ds =
+                config.getDataSourcesList().stream()
+                        .filter(d -> d.getConfig().getName().equals("linux.ftrace"))
+                        .findFirst()
+                        .orElse(null);
+        assertWithMessage("ds").that(ds).isNotNull();
+
+        FtraceConfig ftraceConfig = ds.getConfig().getFtraceConfig();
+        expect.withMessage("ftraceConfig.getAtraceCategoriesList()")
+                .that(ftraceConfig.getAtraceCategoriesList())
+                .containsAtLeast("am", "dalvik", "bionic", "binder_driver", "view", "input", "gfx");
+    }
+
+    @Test
     public void testGenerateConfigForRequest_InvalidType() {
         assertThrows(
                 IllegalArgumentException.class,

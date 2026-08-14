@@ -50,6 +50,17 @@ public final class Configs {
     private static final int ONE_DAY_MS = 24 * 60 * 60 * 1000;
     private static final int DEFAULT_CLEAR_PERIOD_MS = 10000;
 
+    private static final int[] DEFAULT_SYSTEM_TRACE_SOURCES =
+            new int[] {
+                ProfilingManager.SOURCE_ACTIVITY_MANAGER,
+                ProfilingManager.SOURCE_ANDROID_RUNTIME,
+                ProfilingManager.SOURCE_BIONIC_LIBRARY,
+                ProfilingManager.SOURCE_BINDER_IPC,
+                ProfilingManager.SOURCE_VIEW_SYSTEM,
+                ProfilingManager.SOURCE_INPUT,
+                ProfilingManager.SOURCE_GRAPHICS
+            };
+
     private static boolean sSystemTriggeredSystemTraceConfigsInitialized = false;
     private static boolean sSystemTraceConfigsInitialized = false;
     private static boolean sHeapProfileConfigsInitialized = false;
@@ -739,6 +750,25 @@ public final class Configs {
         }
     }
 
+    /**
+     * Extracts an {@code int[]} value associated with {@code key} from {@code bundle} and removes
+     * the key from the bundle so subsequent {@link #confirmEmptyOrThrow(Bundle)} validation passes.
+     * Returns {@code defaultValue} if {@code bundle} is {@code null}, if {@code key} is absent, or
+     * if the stored array is {@code null}.
+     */
+    private static int[] getAndRemoveIntArray(
+            String key, @Nullable int[] defaultValue, @Nullable Bundle bundle) {
+        if (bundle == null) {
+            return defaultValue;
+        }
+        if (bundle.containsKey(key)) {
+            int[] result = bundle.getIntArray(key);
+            bundle.remove(key);
+            return (result != null) ? result : defaultValue;
+        }
+        return defaultValue;
+    }
+
     private static boolean getAndRemove(String key, boolean defaultValue, @Nullable Bundle bundle) {
         if (bundle == null) {
             return defaultValue;
@@ -1156,6 +1186,12 @@ public final class Configs {
                                 ProfilingManager.VALUE_BUFFER_FILL_POLICY_RING_BUFFER,
                                 params));
 
+        int[] sources =
+                getAndRemoveIntArray(
+                        ProfilingManager.KEY_SYSTEM_TRACE_SOURCES,
+                        DEFAULT_SYSTEM_TRACE_SOURCES,
+                        params);
+
         confirmEmptyOrThrow(params);
 
         TraceConfig.Builder builder = TraceConfig.newBuilder();
@@ -1166,7 +1202,8 @@ public final class Configs {
                 FOUR_MB,
                 bufferSizeKb,
                 durationMs,
-                bufferFillPolicy);
+                bufferFillPolicy,
+                sources);
 
         int clearPeriodMs = DEFAULT_CLEAR_PERIOD_MS;
         if (stackSamplingParams != null) {
@@ -1224,7 +1261,8 @@ public final class Configs {
                 sSystemTriggeredSystemTraceDiscardBufferSizeKb,
                 sSystemTriggeredSystemTraceRingBufferSizeKb,
                 extraLong ? ONE_DAY_MS : sSystemTriggeredSystemTraceDurationMs,
-                TraceConfig.BufferConfig.FillPolicy.RING_BUFFER);
+                TraceConfig.BufferConfig.FillPolicy.RING_BUFFER,
+                DEFAULT_SYSTEM_TRACE_SOURCES);
 
         builder.setUniqueSessionName(uniqueSessionName);
 
@@ -1243,7 +1281,8 @@ public final class Configs {
             int persistentBufferSizeKb,
             int traceDataBufferSizeKb,
             int durationMs,
-            TraceConfig.BufferConfig.FillPolicy traceDataBufferFillPolicy) {
+            TraceConfig.BufferConfig.FillPolicy traceDataBufferFillPolicy,
+            int[] sources) {
         // Add 2 buffers, discard for data sources dumped at beginning and caller set for all other
         // data sources.
         TraceConfig.BufferConfig buffer0 =
@@ -1324,21 +1363,26 @@ public final class Configs {
                 .addFtraceEvents("sched/sched_wakeup_new")
                 // vmscan and mm_compaction events:
                 .addFtraceEvents("vmscan/mm_vmscan_direct_reclaim_begin")
-                .addFtraceEvents("vmscan/mm_vmscan_direct_reclaim_end")
-                // Atrace activity manager:
-                .addAtraceCategories("am")
-                // Java and C:
-                .addAtraceCategories("dalvik")
-                // Bionic C library:
-                .addAtraceCategories("bionic")
-                // Binder kernel driver
-                .addAtraceCategories("binder_driver")
-                // View system:
-                .addAtraceCategories("view")
-                // Input:
-                .addAtraceCategories("input")
-                // Graphics:
-                .addAtraceCategories("gfx");
+                .addFtraceEvents("vmscan/mm_vmscan_direct_reclaim_end");
+
+        for (int i = 0; i < sources.length; i++) {
+            switch (sources[i]) {
+                case ProfilingManager.SOURCE_ACTIVITY_MANAGER ->
+                        ftraceConfigBuilder.addAtraceCategories("am");
+                case ProfilingManager.SOURCE_ANDROID_RUNTIME ->
+                        ftraceConfigBuilder.addAtraceCategories("dalvik");
+                case ProfilingManager.SOURCE_BIONIC_LIBRARY ->
+                        ftraceConfigBuilder.addAtraceCategories("bionic");
+                case ProfilingManager.SOURCE_BINDER_IPC ->
+                        ftraceConfigBuilder.addAtraceCategories("binder_driver");
+                case ProfilingManager.SOURCE_VIEW_SYSTEM ->
+                        ftraceConfigBuilder.addAtraceCategories("view");
+                case ProfilingManager.SOURCE_INPUT ->
+                        ftraceConfigBuilder.addAtraceCategories("input");
+                case ProfilingManager.SOURCE_GRAPHICS ->
+                        ftraceConfigBuilder.addAtraceCategories("gfx");
+            }
+        }
 
         DataSourceConfig dataSourceConfigFtrace =
                 DataSourceConfig.newBuilder()
