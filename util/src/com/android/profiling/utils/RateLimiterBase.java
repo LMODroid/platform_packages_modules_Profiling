@@ -151,22 +151,31 @@ public abstract class RateLimiterBase {
 
     /**
      * Check whether a profiling session with a specified cost is allowed to run per current rate
-     * limiting restrictions.
+     * limiting restrictions, optionally logging telemetry.
+     *
+     * @param uid The UID of the process requesting quota.
+     * @param cost The cost of the profiling session to check against limits.
+     * @param shouldLog Whether to emit telemetry events for this rate limiter check. Set to {@code
+     *     false} for passive queries (e.g. background eligibility polling) where no session quota
+     *     is consumed, and {@code true} for active profiling requests or trigger executions.
+     * @return {@link #RATE_LIMIT_RESULT_ALLOWED} if allowed, or a failure result code if blocked.
      */
-    public @RateLimitResult int hasQuota(int uid, int cost) {
+    public @RateLimitResult int hasQuota(int uid, int cost, boolean shouldLog) {
         if (!mDataLoaded.get()) {
             // Requests are rejected before rate limiter data is loaded or if data load fails.
             Log.e(TAG, "Data loading in progress or failed, request denied.");
-            StatsLogger.logProfilingRateLimiterCheck(
-                    isRateLimiterDisabled(),
-                    uid,
-                    StatsLogger.PROFILING_RATE_LIMITER_RESULT_DENIED_DATA_LOAD_FAILED,
-                    mHadStorageFailures,
-                    /* timeBucketId */ StatsLogger.UNSPECIFIED_FIELD,
-                    /* timeBucketUidMaxCost */ StatsLogger.UNSPECIFIED_FIELD,
-                    /* timeBucketSystemMaxCost */ StatsLogger.UNSPECIFIED_FIELD,
-                    /* timeBucketUidConsumed */ StatsLogger.UNSPECIFIED_FIELD,
-                    /* timeBucketSystemConsumed */ StatsLogger.UNSPECIFIED_FIELD);
+            if (shouldLog) {
+                StatsLogger.logProfilingRateLimiterCheck(
+                        isRateLimiterDisabled(),
+                        uid,
+                        StatsLogger.PROFILING_RATE_LIMITER_RESULT_DENIED_DATA_LOAD_FAILED,
+                        mHadStorageFailures,
+                        /* timeBucketId */ StatsLogger.UNSPECIFIED_FIELD,
+                        /* timeBucketUidMaxCost */ StatsLogger.UNSPECIFIED_FIELD,
+                        /* timeBucketSystemMaxCost */ StatsLogger.UNSPECIFIED_FIELD,
+                        /* timeBucketUidConsumed */ StatsLogger.UNSPECIFIED_FIELD,
+                        /* timeBucketSystemConsumed */ StatsLogger.UNSPECIFIED_FIELD);
+            }
             return RATE_LIMIT_RESULT_BLOCKED_SYSTEM;
         }
 
@@ -186,16 +195,18 @@ public abstract class RateLimiterBase {
                                     StatsLogger.PROFILING_RATE_LIMITER_RESULT_ALLOWED;
                             default -> StatsLogger.PROFILING_RATE_LIMITER_RESULT_UNSPECIFIED;
                         };
-                StatsLogger.logProfilingRateLimiterCheck(
-                        isRateLimiterDisabled(),
-                        uid,
-                        resultStat,
-                        mHadStorageFailures,
-                        /* timeBucketId */ i,
-                        /* timeBucketUidMaxCost */ timeBucket.mMaxCostPerUid,
-                        /* timeBucketSystemMaxCost */ timeBucket.mMaxCost,
-                        /* timeBucketUidConsumed */ timeBucket.mPerUidCost.get(uid, 0),
-                        /* timeBucketSystemConsumed */ timeBucket.mTotalCost);
+                if (shouldLog) {
+                    StatsLogger.logProfilingRateLimiterCheck(
+                            isRateLimiterDisabled(),
+                            uid,
+                            resultStat,
+                            mHadStorageFailures,
+                            /* timeBucketId */ i,
+                            /* timeBucketUidMaxCost */ timeBucket.mMaxCostPerUid,
+                            /* timeBucketSystemMaxCost */ timeBucket.mMaxCost,
+                            /* timeBucketUidConsumed */ timeBucket.mPerUidCost.get(uid, 0),
+                            /* timeBucketSystemConsumed */ timeBucket.mTotalCost);
+                }
                 if (status != RATE_LIMIT_RESULT_ALLOWED) {
                     return status;
                 }
@@ -221,7 +232,7 @@ public abstract class RateLimiterBase {
      * limiting restrictions. If the request is allowed, it will be stored as having run.
      */
     public @RateLimitResult int isProfilingRequestAllowed(int uid, int cost) {
-        int status = hasQuota(uid, cost);
+        int status = hasQuota(uid, cost, /* shouldLog= */ true);
         if (status == RATE_LIMIT_RESULT_ALLOWED) {
             recordQuota(uid, cost);
         }

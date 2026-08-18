@@ -223,14 +223,27 @@ public class RateLimiter extends RateLimiterBase {
     /**
      * Check whether a profiling session is allowed to run per current rate limiting restrictions.
      * Does not record the cost.
+     *
+     * @param uid The UID of the process requesting quota.
+     * @param profilingType The type of profiling session to check.
+     * @param isTriggered Whether this is a triggered profiling request.
+     * @param params Optional bundle params.
+     * @param shouldLog Whether to emit telemetry events for this rate limiter check. Set to {@code
+     *     false} for passive queries where no session quota is consumed, and {@code true} when
+     *     evaluating an active profiling request or trigger execution.
+     * @return {@link #RATE_LIMIT_RESULT_ALLOWED} if allowed, or a blocked result code otherwise.
      */
     public @RateLimitResult int hasQuota(
-            int uid, int profilingType, boolean isTriggered, @Nullable Bundle params) {
+            int uid,
+            int profilingType,
+            boolean isTriggered,
+            @Nullable Bundle params,
+            boolean shouldLog) {
         if (mRateLimiterDisabled && !isTriggered) {
             return RATE_LIMIT_RESULT_ALLOWED;
         }
 
-        return hasQuota(uid, getCostForProfiling(profilingType, isTriggered));
+        return hasQuota(uid, getCostForProfiling(profilingType, isTriggered), shouldLog);
     }
 
     /** Record the cost for a profiling request that has been made. */
