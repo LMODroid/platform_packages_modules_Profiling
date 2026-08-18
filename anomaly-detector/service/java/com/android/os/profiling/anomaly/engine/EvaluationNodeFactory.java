@@ -127,9 +127,16 @@ public final class EvaluationNodeFactory {
             sLog.w("Unknown node type: " + nodeType + ", returning NullNode");
             return new NullNode();
         }
-        // TODO(b/528358346): Add try-catch block to handle exceptions from invalid child counts or
-        // parameters, and return NullNode in those cases.
-        return creator.apply(node);
+        try {
+            return creator.apply(node);
+        } catch (IllegalArgumentException e) {
+            sLog.w(
+                    "Failed to create EvaluationNode for node type: "
+                            + nodeType
+                            + ", returning NullNode",
+                    e);
+            return new NullNode();
+        }
     }
 
     /** Validates that an AST internal node has the expected number of children. */

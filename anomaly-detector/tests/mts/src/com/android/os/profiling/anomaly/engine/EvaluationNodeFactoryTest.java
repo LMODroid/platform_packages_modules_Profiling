@@ -38,25 +38,17 @@ public class EvaluationNodeFactoryTest {
     }
 
     @Test
-    public void create_invalidChildCount_throwsException() {
+    public void create_invalidChildCount_returnsNullNode() {
         AstNode invalidSignal =
                 astNode(AstNode.NODE_TYPE_SIGNAL_TIMESTAMP, astNode(AstNode.NODE_TYPE_UNKNOWN));
-        try {
-            EvaluationNodeFactory.create(invalidSignal);
-            org.junit.Assert.fail("Expected exception");
-        } catch (IllegalArgumentException e) {
-            // expected
-        }
+        EvaluationNode result = EvaluationNodeFactory.create(invalidSignal);
+        assertThat(result).isInstanceOf(NullNode.class);
     }
 
     @Test
-    public void create_missingRequiredParams_throwsException() {
+    public void create_missingRequiredParams_returnsNullNode() {
         AstNode invalidSignal = astNode(AstNode.NODE_TYPE_SIGNAL_VALUE);
-        try {
-            EvaluationNodeFactory.create(invalidSignal);
-            org.junit.Assert.fail("Expected exception");
-        } catch (IllegalArgumentException e) {
-            // expected
-        }
+        EvaluationNode result = EvaluationNodeFactory.create(invalidSignal);
+        assertThat(result).isInstanceOf(NullNode.class);
     }
 }
