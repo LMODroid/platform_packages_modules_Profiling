@@ -24,27 +24,43 @@ import android.os.PersistableBundle;
 
 import com.android.os.profiling.anomaly.core.RuleDataSource;
 
-import java.util.Arrays;
 import java.util.Objects;
 
 /**
  * Configuration for collecting StatsD pushed atoms in the flexible rule engine.
  *
- * <p>This class extracts and encapsulates target atom IDs from the configuration bundle provided by
- * a {@link RuleDataSource}.
+ * <p>This class extracts and encapsulates the target atom ID and optional UID proto field number
+ * from the configuration bundle provided by a {@link RuleDataSource}. Note that the UID field
+ * number represents the protobuf field index (tag) within the atom definition that holds the UID,
+ * not the actual UID value itself.
  */
 @Hide
 public final class StatsdAtomConfig {
     /**
-     * The list of atoms to enable in this rule. Multiple rules can ask for the same atom, and will
-     * get callbacks when the atom is received - statsd uses a single merged list.
+     * Key containing the target atom ID to enable in this rule.
      *
-     * <p>Passing an empty list will not result in a subscription - the config may pass other
-     * options in the future, like metrics.
+     * <p>Note: Rules that need multiple atoms are not currently supported.
      */
-    public static final String KEY_ATOM_IDS = "atom_ids";
+    public static final String KEY_ATOM_ID = "atom_id";
 
-    private final int[] mAtomIds;
+    /**
+     * Key containing the proto field number (tag) within the atom message from which to extract
+     * the attributed UID. This specifies the field index in the atom definition, not an actual UID
+     * value.
+     */
+    public static final String KEY_UID_FIELD = "uid_field";
+
+    /** Sentinel value representing an unconfigured or invalid atom ID. */
+    public static final int INVALID_ATOM_ID = 0;
+
+    /**
+     * Sentinel value representing an unconfigured or invalid UID field number (0 indicates no
+     * field index is configured, aligned with proto3 default values).
+     */
+    public static final int INVALID_UID_FIELD = 0;
+
+    private final int mAtomId;
+    private final int mUidField;
 
     /**
      * Constructs a {@link StatsdAtomConfig} from the given parameters bundle.
@@ -53,45 +69,87 @@ public final class StatsdAtomConfig {
      */
     public StatsdAtomConfig(@NonNull BaseBundle params) {
         Objects.requireNonNull(params, "params cannot be null");
-        int[] atomIds = params.getIntArray(KEY_ATOM_IDS);
-        mAtomIds = atomIds != null ? Arrays.copyOf(atomIds, atomIds.length) : new int[0];
+        mAtomId = params.getInt(KEY_ATOM_ID, INVALID_ATOM_ID);
+        mUidField = params.getInt(KEY_UID_FIELD, INVALID_UID_FIELD);
     }
 
     /**
-     * Returns the configured target atom IDs.
+     * Returns the configured target atom ID.
      *
-     * @return a copy of the target atom IDs array
+     * @return the target atom ID, or {@link #INVALID_ATOM_ID} if not configured
      */
-    @NonNull
-    public int[] getAtomIds() {
-        return Arrays.copyOf(mAtomIds, mAtomIds.length);
+    public int getAtomId() {
+        return mAtomId;
     }
 
     /**
-     * Creates a configuration {@link Bundle} containing the specified atom IDs.
+     * Returns the configured UID proto field number (tag).
      *
-     * @param atomIds target atom IDs to include in the configuration
-     * @return a new bundle containing the atom IDs parameter
+     * <p>This represents the field index within the atom definition, not an actual UID value.
+     *
+     * @return the UID field number, or {@link #INVALID_UID_FIELD} if not configured
+     */
+    public int getUidField() {
+        return mUidField;
+    }
+
+    /**
+     * Creates a configuration {@link Bundle} containing the specified atom ID.
+     *
+     * @param atomId target atom ID to include in the configuration
+     * @return a new bundle containing the atom ID parameter
      */
     @NonNull
-    public static Bundle createBundle(@NonNull int[] atomIds) {
-        Objects.requireNonNull(atomIds, "atomIds cannot be null");
+    public static Bundle createBundle(int atomId) {
+        return createBundle(atomId, INVALID_UID_FIELD);
+    }
+
+    /**
+     * Creates a configuration {@link Bundle} containing the specified atom ID and UID field number.
+     *
+     * @param atomId target atom ID to include in the configuration
+     * @param uidField proto field number (tag) within the atom to extract as the attributed UID
+     *     (not the actual UID value itself)
+     * @return a new bundle containing the configuration parameters
+     */
+    @NonNull
+    public static Bundle createBundle(int atomId, int uidField) {
         Bundle bundle = new Bundle();
-        bundle.putIntArray(KEY_ATOM_IDS, atomIds);
+        bundle.putInt(KEY_ATOM_ID, atomId);
+        if (uidField != INVALID_UID_FIELD) {
+            bundle.putInt(KEY_UID_FIELD, uidField);
+        }
         return bundle;
     }
 
     /**
-     * Creates a configuration {@link PersistableBundle} containing the specified atom IDs.
+     * Creates a configuration {@link PersistableBundle} containing the specified atom ID.
      *
-     * @param atomIds target atom IDs to include in the configuration
-     * @return a new persistable bundle containing the atom IDs parameter
+     * @param atomId target atom ID to include in the configuration
+     * @return a new persistable bundle containing the atom ID parameter
      */
     @NonNull
-    public static PersistableBundle createPersistableBundle(@NonNull int[] atomIds) {
-        Objects.requireNonNull(atomIds, "atomIds cannot be null");
+    public static PersistableBundle createPersistableBundle(int atomId) {
+        return createPersistableBundle(atomId, INVALID_UID_FIELD);
+    }
+
+    /**
+     * Creates a configuration {@link PersistableBundle} containing the specified atom ID and UID
+     * field number.
+     *
+     * @param atomId target atom ID to include in the configuration
+     * @param uidField proto field number (tag) within the atom to extract as the attributed UID
+     *     (not the actual UID value itself)
+     * @return a new persistable bundle containing the configuration parameters
+     */
+    @NonNull
+    public static PersistableBundle createPersistableBundle(int atomId, int uidField) {
         PersistableBundle bundle = new PersistableBundle();
-        bundle.putIntArray(KEY_ATOM_IDS, atomIds);
+        bundle.putInt(KEY_ATOM_ID, atomId);
+        if (uidField != INVALID_UID_FIELD) {
+            bundle.putInt(KEY_UID_FIELD, uidField);
+        }
         return bundle;
     }
 }
+
