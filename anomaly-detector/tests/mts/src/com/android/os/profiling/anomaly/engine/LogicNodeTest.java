@@ -148,15 +148,24 @@ public class LogicNodeTest {
     }
 
     @Test
-    public void create_not_invalidChildCount_throwsException() {
+    public void create_not_invalidChildCount_returnsNullNode() {
+        AstNode zeroChildren = astNode(NODE_TYPE_NOT);
+        assertThat(EvaluationNodeFactory.create(zeroChildren)).isInstanceOf(NullNode.class);
+
+        AstNode twoChildren = astNode(NODE_TYPE_NOT, booleanNode(true), booleanNode(false));
+        assertThat(EvaluationNodeFactory.create(twoChildren)).isInstanceOf(NullNode.class);
+    }
+
+    @Test
+    public void from_not_invalidChildCount_throwsException() {
         AstNode zeroChildren = astNode(NODE_TYPE_NOT);
         assertThrows(
                 IllegalArgumentException.class,
-                () -> EvaluationNodeFactory.create(zeroChildren));
+                () -> LogicNode.from(zeroChildren));
 
         AstNode twoChildren = astNode(NODE_TYPE_NOT, booleanNode(true), booleanNode(false));
         assertThrows(
                 IllegalArgumentException.class,
-                () -> EvaluationNodeFactory.create(twoChildren));
+                () -> LogicNode.from(twoChildren));
     }
 }
