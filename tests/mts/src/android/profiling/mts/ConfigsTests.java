@@ -37,6 +37,7 @@ import com.android.profiling.utils.DeviceConfigHelper;
 import com.google.common.truth.Expect;
 
 import org.junit.After;
+import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -63,9 +64,15 @@ public final class ConfigsTests {
     private static final int MAX_PROFILING_TIME_BUFFER_MS = 10 * 1000;
     public static final int INVALID_POLICY = 999;
 
+    @Before
+    public void setUp() {
+        resetConfigsToDefaults();
+    }
+
     @After
     public void tearDown() {
         ProfilingTestUtils.resetOverriddenConfigs();
+        resetConfigsToDefaults();
     }
 
     @Test
@@ -995,4 +1002,154 @@ public final class ConfigsTests {
                 new DeviceConfig.Properties(DeviceConfigHelper.NAMESPACE, propertiesMap);
         Configs.maybeUpdateConfigs(properties);
     }
+
+    /**
+     * Resets {@link Configs} static in-memory state to known test defaults before and after each
+     * test method to prevent cross-test state pollution and live DeviceConfig override
+     * interference.
+     */
+    private void resetConfigsToDefaults() {
+        // Ensure configs are initialized before updating
+        Configs.getInitialProfilingTimeMs(ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP, null);
+        Configs.getInitialProfilingTimeMs(ProfilingManager.PROFILING_TYPE_HEAP_PROFILE, null);
+        Configs.getInitialProfilingTimeMs(ProfilingManager.PROFILING_TYPE_STACK_SAMPLING, null);
+        Configs.getInitialProfilingTimeMs(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE, null);
+        Configs.maybeUpdateConfigs(createDefaultProperties());
+    }
+
+    /**
+     * Creates a {@link DeviceConfig.Properties} object populated with default profiling
+     * configurations for all profiling types.
+     */
+    // LINT.IfChange(profiling_device_configs)
+    private static DeviceConfig.Properties createDefaultProperties() {
+        Map<String, String> propertiesMap = new HashMap<>();
+
+        // System Trace
+        propertiesMap.put(
+                DeviceConfigHelper.KILLSWITCH_SYSTEM_TRACE,
+                String.valueOf(DeviceConfigHelper.DEFAULT_KILLSWITCH_SYSTEM_TRACE));
+        propertiesMap.put(
+                DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_DEFAULT,
+                String.valueOf(DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_DURATION_MS_DEFAULT));
+        propertiesMap.put(
+                DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_MIN,
+                String.valueOf(DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_DURATION_MS_MIN));
+        propertiesMap.put(
+                DeviceConfigHelper.SYSTEM_TRACE_DURATION_MS_MAX,
+                String.valueOf(DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_DURATION_MS_MAX));
+        propertiesMap.put(
+                DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_DEFAULT,
+                String.valueOf(DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_SIZE_KB_DEFAULT));
+        propertiesMap.put(
+                DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_MIN,
+                String.valueOf(DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_SIZE_KB_MIN));
+        propertiesMap.put(
+                DeviceConfigHelper.SYSTEM_TRACE_SIZE_KB_MAX,
+                String.valueOf(DeviceConfigHelper.DEFAULT_SYSTEM_TRACE_SIZE_KB_MAX));
+
+        // Heap Profile
+        propertiesMap.put(
+                DeviceConfigHelper.KILLSWITCH_HEAP_PROFILE,
+                String.valueOf(DeviceConfigHelper.DEFAULT_KILLSWITCH_HEAP_PROFILE));
+        propertiesMap.put(
+                DeviceConfigHelper.HEAP_PROFILE_TRACK_JAVA_ALLOCATIONS_DEFAULT,
+                String.valueOf(
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_TRACK_JAVA_ALLOCATIONS_DEFAULT));
+        propertiesMap.put(
+                DeviceConfigHelper.HEAP_PROFILE_FLUSH_TIMEOUT_MS_DEFAULT,
+                String.valueOf(DeviceConfigHelper.DEFAULT_HEAP_PROFILE_FLUSH_TIMEOUT_MS_DEFAULT));
+        propertiesMap.put(
+                DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_DEFAULT,
+                String.valueOf(DeviceConfigHelper.DEFAULT_HEAP_PROFILE_DURATION_MS_DEFAULT));
+        propertiesMap.put(
+                DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_MIN,
+                String.valueOf(DeviceConfigHelper.DEFAULT_HEAP_PROFILE_DURATION_MS_MIN));
+        propertiesMap.put(
+                DeviceConfigHelper.HEAP_PROFILE_DURATION_MS_MAX,
+                String.valueOf(DeviceConfigHelper.DEFAULT_HEAP_PROFILE_DURATION_MS_MAX));
+        propertiesMap.put(
+                DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_DEFAULT,
+                String.valueOf(DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SIZE_KB_DEFAULT));
+        propertiesMap.put(
+                DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_MIN,
+                String.valueOf(DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SIZE_KB_MIN));
+        propertiesMap.put(
+                DeviceConfigHelper.HEAP_PROFILE_SIZE_KB_MAX,
+                String.valueOf(DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SIZE_KB_MAX));
+        propertiesMap.put(
+                DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_DEFAULT,
+                String.valueOf(
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_DEFAULT));
+        propertiesMap.put(
+                DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MIN,
+                String.valueOf(
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MIN));
+        propertiesMap.put(
+                DeviceConfigHelper.HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MAX,
+                String.valueOf(
+                        DeviceConfigHelper.DEFAULT_HEAP_PROFILE_SAMPLING_INTERVAL_BYTES_MAX));
+
+        // Java Heap Dump
+        propertiesMap.put(
+                DeviceConfigHelper.KILLSWITCH_JAVA_HEAP_DUMP,
+                String.valueOf(DeviceConfigHelper.DEFAULT_KILLSWITCH_JAVA_HEAP_DUMP));
+        propertiesMap.put(
+                DeviceConfigHelper.JAVA_HEAP_DUMP_DURATION_MS_DEFAULT,
+                String.valueOf(DeviceConfigHelper.DEFAULT_JAVA_HEAP_DUMP_DURATION_MS_DEFAULT));
+        propertiesMap.put(
+                DeviceConfigHelper.JAVA_HEAP_DUMP_DATA_SOURCE_STOP_TIMEOUT_MS_DEFAULT,
+                String.valueOf(
+                        DeviceConfigHelper
+                                .DEFAULT_JAVA_HEAP_DUMP_DATA_SOURCE_STOP_TIMEOUT_MS_DEFAULT));
+        propertiesMap.put(
+                DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_DEFAULT,
+                String.valueOf(DeviceConfigHelper.DEFAULT_JAVA_HEAP_DUMP_SIZE_KB_DEFAULT));
+        propertiesMap.put(
+                DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_MIN,
+                String.valueOf(DeviceConfigHelper.DEFAULT_JAVA_HEAP_DUMP_SIZE_KB_MIN));
+        propertiesMap.put(
+                DeviceConfigHelper.JAVA_HEAP_DUMP_SIZE_KB_MAX,
+                String.valueOf(DeviceConfigHelper.DEFAULT_JAVA_HEAP_DUMP_SIZE_KB_MAX));
+
+        // Stack Sampling
+        propertiesMap.put(
+                DeviceConfigHelper.KILLSWITCH_STACK_SAMPLING,
+                String.valueOf(DeviceConfigHelper.DEFAULT_KILLSWITCH_STACK_SAMPLING));
+        propertiesMap.put(
+                DeviceConfigHelper.STACK_SAMPLING_FLUSH_TIMEOUT_MS_DEFAULT,
+                String.valueOf(DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FLUSH_TIMEOUT_MS_DEFAULT));
+        propertiesMap.put(
+                DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_DEFAULT,
+                String.valueOf(DeviceConfigHelper.DEFAULT_STACK_SAMPLING_DURATION_MS_DEFAULT));
+        propertiesMap.put(
+                DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_MIN,
+                String.valueOf(DeviceConfigHelper.DEFAULT_STACK_SAMPLING_DURATION_MS_MIN));
+        propertiesMap.put(
+                DeviceConfigHelper.STACK_SAMPLING_DURATION_MS_MAX,
+                String.valueOf(DeviceConfigHelper.DEFAULT_STACK_SAMPLING_DURATION_MS_MAX));
+        propertiesMap.put(
+                DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_DEFAULT,
+                String.valueOf(DeviceConfigHelper.DEFAULT_STACK_SAMPLING_SAMPLING_SIZE_KB_DEFAULT));
+        propertiesMap.put(
+                DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_MIN,
+                String.valueOf(DeviceConfigHelper.DEFAULT_STACK_SAMPLING_SAMPLING_SIZE_KB_MIN));
+        propertiesMap.put(
+                DeviceConfigHelper.STACK_SAMPLING_SAMPLING_SIZE_KB_MAX,
+                String.valueOf(DeviceConfigHelper.DEFAULT_STACK_SAMPLING_SAMPLING_SIZE_KB_MAX));
+        propertiesMap.put(
+                DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_DEFAULT,
+                String.valueOf(DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FREQUENCY_DEFAULT));
+        propertiesMap.put(
+                DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_MIN,
+                String.valueOf(DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FREQUENCY_MIN));
+        propertiesMap.put(
+                DeviceConfigHelper.STACK_SAMPLING_FREQUENCY_MAX,
+                String.valueOf(DeviceConfigHelper.DEFAULT_STACK_SAMPLING_FREQUENCY_MAX));
+
+        return new DeviceConfig.Properties(DeviceConfigHelper.NAMESPACE, propertiesMap);
+    }
+
+    // LINT.ThenChange(/util/src/com/android/profiling/utils/DeviceConfigHelper.java
+    // :profiling_device_configs)
 }
