@@ -4167,6 +4167,60 @@ public final class ProfilingServiceTests {
 
     @Test
     @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
+    public void testSendAnomalyProfile_invalidFileName_throwsIllegalArgumentException() {
+        doNothing().when(mSpyProfilingService).enforceSystemCaller();
+
+        List<String> invalidFileNames =
+                List.of(
+                        "",
+                        "../../../../data/system/packages.xml",
+                        "../../../../data/system/packages.list",
+                        "../test.perfetto-trace",
+                        "foo/bar.perfetto-trace",
+                        "/data/system/packages.xml",
+                        "\\data\\system\\test",
+                        "..",
+                        ".");
+
+        for (String invalidFileName : invalidFileNames) {
+            Throwable throwable =
+                    assertThrows(
+                            IllegalArgumentException.class,
+                            () ->
+                                    mSpyProfilingService.sendAnomalyProfile(
+                                            KEY_MOST_SIG_BITS,
+                                            KEY_LEAST_SIG_BITS,
+                                            FAKE_UID,
+                                            APP_PACKAGE_NAME,
+                                            ProfilingTrigger.TRIGGER_TYPE_ANOMALY,
+                                            REQUEST_TAG,
+                                            invalidFileName));
+            assertWithMessage("throwable for " + invalidFileName).that(throwable).isNotNull();
+        }
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
+    public void testSendAnomalyProfile_nullFileName_throwsIllegalArgumentException() {
+        doNothing().when(mSpyProfilingService).enforceSystemCaller();
+
+        Throwable throwable =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () ->
+                                mSpyProfilingService.sendAnomalyProfile(
+                                        KEY_MOST_SIG_BITS,
+                                        KEY_LEAST_SIG_BITS,
+                                        FAKE_UID,
+                                        APP_PACKAGE_NAME,
+                                        ProfilingTrigger.TRIGGER_TYPE_ANOMALY,
+                                        REQUEST_TAG,
+                                        null));
+        assertWithMessage("throwable").that(throwable).isNotNull();
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testCollectAnomalyProfile_failSecurityException() {
         Throwable throwable =
                 assertThrows(
