@@ -48,10 +48,10 @@ public class SignalValueNode extends EvaluationNode {
         EvaluationNodeFactory.validateChildCount(astNode, 0);
         String source =
                 EvaluationNodeFactory.getParamString(
-                        astNode, EvaluationNodeFactory.PARAM_KEY_SOURCE);
+                        astNode, AstNode.PARAM_KEY_SOURCE);
         String field =
                 EvaluationNodeFactory.getParamString(
-                        astNode, EvaluationNodeFactory.PARAM_KEY_FIELD);
+                        astNode, AstNode.PARAM_KEY_FIELD);
         if (source == null || field == null) {
             throw new IllegalArgumentException(
                     "SIGNAL_VALUE node requires 'source' and 'field' parameters");

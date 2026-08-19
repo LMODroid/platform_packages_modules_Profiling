@@ -37,10 +37,10 @@ public final class BooleanNode extends EvaluationNode {
     static BooleanNode from(@NonNull AstNode astNode) {
         EvaluationNodeFactory.validateChildCount(astNode, 0);
         PersistableBundle params = astNode.getParamsInternal();
-        if (params == null || !params.containsKey(EvaluationNodeFactory.PARAM_KEY_VALUE)) {
+        if (params == null || !params.containsKey(AstNode.PARAM_KEY_VALUE)) {
             throw new IllegalArgumentException("BOOLEAN node requires 'value' parameter");
         }
-        return new BooleanNode(params.getBoolean(EvaluationNodeFactory.PARAM_KEY_VALUE));
+        return new BooleanNode(params.getBoolean(AstNode.PARAM_KEY_VALUE));
     }
 
     @Override

@@ -16,6 +16,7 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.literalNode;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -68,8 +69,8 @@ public class RelationalNodeTest {
 
     @Test
     public void evaluate() {
-        EvaluationNode leftNode = mLeft == null ? new NullNode() : new ConstNode(mLeft);
-        EvaluationNode rightNode = mRight == null ? new NullNode() : new ConstNode(mRight);
+        EvaluationNode leftNode = EvaluationNodeFactory.create(literalNode(mLeft));
+        EvaluationNode rightNode = EvaluationNodeFactory.create(literalNode(mRight));
         RelationalNode node = new RelationalNode(mOp, leftNode, rightNode);
         assertThat(node.evaluate(mCtx)).isEqualTo(mExpected);
     }

@@ -38,19 +38,6 @@ import java.util.function.Function;
 @Hide
 public final class EvaluationNodeFactory {
 
-    public static final String PARAM_KEY_VALUE = "value";
-    public static final String PARAM_KEY_SOURCE = "source";
-    public static final String PARAM_KEY_FIELD = "field";
-    public static final String PARAM_KEY_PATTERN = "pattern";
-    public static final String PARAM_KEY_QUERY_PARAMS = "query_params";
-
-    // Internal node types for collection and set operations not yet in public AstNode API
-    static final int NODE_TYPE_COLLECTION = 100;
-    static final int NODE_TYPE_IN = 101;
-    static final int NODE_TYPE_CONTAINS_ANY = 103;
-    static final int NODE_TYPE_CONTAINS_ALL = 104;
-    static final int NODE_TYPE_SIZE = 105;
-
     private static final Map<Integer, Function<AstNode, EvaluationNode>> CREATORS =
             buildCreatorsMap();
 
@@ -64,11 +51,12 @@ public final class EvaluationNodeFactory {
         Map<Integer, Function<AstNode, EvaluationNode>> map = new HashMap<>();
 
         // Literals & Data Structures
-        map.put(AstNode.NODE_TYPE_CONST, ConstNode::from);
+        map.put(AstNode.NODE_TYPE_NUMBER, NumberNode::from);
+        map.put(AstNode.NODE_TYPE_STRING, StringNode::from);
         map.put(AstNode.NODE_TYPE_BOOLEAN, BooleanNode::from);
         map.put(AstNode.NODE_TYPE_NULL, NullNode::from);
         map.put(AstNode.NODE_TYPE_IS_NULL, IsNullNode::from);
-        map.put(NODE_TYPE_COLLECTION, CollectionNode::from);
+        map.put(AstNode.NODE_TYPE_COLLECTION, CollectionNode::from);
 
         // Signal Sources & Accessors
         map.put(AstNode.NODE_TYPE_SIGNAL_VALUE, SignalValueNode::from);
@@ -94,10 +82,10 @@ public final class EvaluationNodeFactory {
         map.put(AstNode.NODE_TYPE_DIV, MathNode::from);
 
         // Set Operators
-        map.put(NODE_TYPE_IN, InNode::from);
-        map.put(NODE_TYPE_CONTAINS_ANY, ContainsAnyNode::from);
-        map.put(NODE_TYPE_CONTAINS_ALL, ContainsAllNode::from);
-        map.put(NODE_TYPE_SIZE, SizeNode::from);
+        map.put(AstNode.NODE_TYPE_IN, InNode::from);
+        map.put(AstNode.NODE_TYPE_CONTAINS_ANY, ContainsAnyNode::from);
+        map.put(AstNode.NODE_TYPE_CONTAINS_ALL, ContainsAllNode::from);
+        map.put(AstNode.NODE_TYPE_SIZE, SizeNode::from);
 
         // Pattern & Collection Operators
         map.put(AstNode.NODE_TYPE_REGEX_MATCH, RegexMatchNode::from);
@@ -184,7 +172,8 @@ public final class EvaluationNodeFactory {
         if (params == null) {
             return null;
         }
-        PersistableBundle nestedBundle = params.getPersistableBundle(PARAM_KEY_QUERY_PARAMS);
+        PersistableBundle nestedBundle =
+                params.getPersistableBundle(AstNode.PARAM_KEY_QUERY_PARAMS);
         if (nestedBundle == null || nestedBundle.isEmpty()) {
             return null;
         }

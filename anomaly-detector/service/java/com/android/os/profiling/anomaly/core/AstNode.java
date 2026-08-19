@@ -49,8 +49,8 @@ import java.util.Objects;
  *       compare the outputs of two child nodes.
  *   <li><b>Mathematical aggregations:</b> Such as AstNode.NODE_TYPE_ARRAY_SUM, which maintain state
  *       across multiple events over time based on the values returned by its child node.
- *   <li><b>Leaf nodes:</b> Such as AstNode.NODE_TYPE_CONST or AstNode.NODE_TYPE_SIGNAL_VALUE, which
- *       do not have children and instead provide the raw data inputs for the tree to process.
+ *   <li><b>Leaf nodes:</b> Such as AstNode.NODE_TYPE_NUMBER or AstNode.NODE_TYPE_SIGNAL_VALUE,
+ *       which do not have children and instead provide the raw data inputs for the tree to process.
  * </ul>
  *
  * <p>For example, a complex condition like {@code (cpu_usage > 90.0) && (battery_temp > 40.0)} can
@@ -70,7 +70,7 @@ import java.util.Objects;
  *   <li>{@code [AND]} and {@code [GT]} (Greater Than) are operator nodes.
  *   <li>{@code [cpu]} and {@code [temp]} are {@code SIGNAL_VALUE} leaf nodes representing telemetry
  *       inputs.
- *   <li>{@code [90]} and {@code [40]} are {@code CONST} leaf nodes.
+ *   <li>{@code [90]} and {@code [40]} are {@code NUMBER} leaf nodes.
  * </ul>
  *
  * <p>To ensure forward-compatibility with future node types, specific configuration values (like
@@ -104,11 +104,17 @@ public final class AstNode {
                 NODE_TYPE_ARRAY_SUM,
                 NODE_TYPE_REGEX_MATCH,
                 NODE_TYPE_IS_NULL,
-                NODE_TYPE_CONST,
+                NODE_TYPE_NUMBER,
+                NODE_TYPE_STRING,
                 NODE_TYPE_BOOLEAN,
                 NODE_TYPE_NULL,
                 NODE_TYPE_SIGNAL_VALUE,
-                NODE_TYPE_SIGNAL_TIMESTAMP
+                NODE_TYPE_SIGNAL_TIMESTAMP,
+                NODE_TYPE_COLLECTION,
+                NODE_TYPE_IN,
+                NODE_TYPE_CONTAINS_ANY,
+                NODE_TYPE_CONTAINS_ALL,
+                NODE_TYPE_SIZE,
             })
     @Retention(RetentionPolicy.SOURCE)
     public @interface NodeType {}
@@ -204,19 +210,24 @@ public final class AstNode {
     // Literals
 
     /**
-     * Constant leaf node. Returns a predefined literal value (e.g. integer, string, double).
+     * Number leaf node. Returns a fixed numerical value (including integer, double).
      * Requires parameter: {@link #PARAM_KEY_VALUE}.
      */
-    public static final int NODE_TYPE_CONST = 19;
+    public static final int NODE_TYPE_NUMBER = 19;
 
     /**
-     * Boolean leaf node. Returns a predefined boolean literal (true or false). Requires parameter:
+     * String leaf node. Returns a fixed string value. Requires parameter: {@link #PARAM_KEY_VALUE}.
+     */
+    public static final int NODE_TYPE_STRING = 20;
+
+    /**
+     * Boolean leaf node. Returns a fixed boolean value (true or false). Requires parameter:
      * {@link #PARAM_KEY_VALUE}.
      */
-    public static final int NODE_TYPE_BOOLEAN = 20;
+    public static final int NODE_TYPE_BOOLEAN = 21;
 
     /** Null leaf node. Always evaluates to a null value. */
-    public static final int NODE_TYPE_NULL = 21;
+    public static final int NODE_TYPE_NULL = 22;
 
     // Signal Extractors
 
@@ -224,17 +235,47 @@ public final class AstNode {
      * Signal Value leaf node. Extracts a specific metric value from a signal collector. Requires
      * parameters: {@link #PARAM_KEY_SOURCE} and {@link #PARAM_KEY_FIELD}.
      */
-    public static final int NODE_TYPE_SIGNAL_VALUE = 22;
+    public static final int NODE_TYPE_SIGNAL_VALUE = 23;
 
     /**
      * Signal Timestamp leaf node. Extracts the timestamp of the event from a signal collector.
      * Requires parameter: {@link #PARAM_KEY_SOURCE}.
      */
-    public static final int NODE_TYPE_SIGNAL_TIMESTAMP = 23;
+    public static final int NODE_TYPE_SIGNAL_TIMESTAMP = 24;
+
+    // Collection & Set Operators
 
     /**
-     * Parameter key for the literal value of a node. Used by: {@link #NODE_TYPE_CONST}, {@link
-     * #NODE_TYPE_BOOLEAN}.
+     * Collection node. Creates an ordered list of elements from its child nodes.
+     */
+    public static final int NODE_TYPE_COLLECTION = 25;
+
+    /**
+     * In operator. Evaluates to true if a scalar value evaluated by its first child exists within
+     * the collection evaluated by its second child.
+     */
+    public static final int NODE_TYPE_IN = 26;
+
+    /**
+     * Contains Any operator. Evaluates to true if the intersection between two collections is
+     * non-empty.
+     */
+    public static final int NODE_TYPE_CONTAINS_ANY = 27;
+
+    /**
+     * Contains All operator. Evaluates to true if the second collection is a subset of the first
+     * collection.
+     */
+    public static final int NODE_TYPE_CONTAINS_ALL = 28;
+
+    /**
+     * Size operator. Returns the number of elements in a collection evaluated by its child node.
+     */
+    public static final int NODE_TYPE_SIZE = 29;
+
+    /**
+     * Parameter key for the literal value of a node. Used by: {@link #NODE_TYPE_NUMBER}, {@link
+     * #NODE_TYPE_STRING}, {@link #NODE_TYPE_BOOLEAN}.
      */
     public static final String PARAM_KEY_VALUE = "value";
 
@@ -279,7 +320,7 @@ public final class AstNode {
      * a logical gate, a mathematical comparator, a stateful aggregator, or a leaf value extractor.
      *
      * <p>Common examples include AstNode.NODE_TYPE_AND, AstNode.NODE_TYPE_OR, AstNode.NODE_TYPE_GT,
-     * AstNode.NODE_TYPE_CONST, and AstNode.NODE_TYPE_SIGNAL_VALUE. The framework relies on the
+     * AstNode.NODE_TYPE_NUMBER, and AstNode.NODE_TYPE_SIGNAL_VALUE. The framework relies on the
      * server and the OS or mainline module being synchronized on the supported node types, meaning
      * new node types can be introduced server-side and executed by updated OS or mainline modules
      * without any changes to this {@code AstNode} API structure. If the node type is not supported
@@ -309,7 +350,7 @@ public final class AstNode {
      *       right operand.
      *   <li>A logical node (e.g., AstNode.NODE_TYPE_AND, AstNode.NODE_TYPE_OR) can take an
      *       arbitrary list of children to evaluate together.
-     *   <li>Leaf nodes (e.g., AstNode.NODE_TYPE_CONST) will return an empty list.
+     *   <li>Leaf nodes (e.g., AstNode.NODE_TYPE_NUMBER) will return an empty list.
      * </ul>
      *
      * @return an unmodifiable list of child nodes

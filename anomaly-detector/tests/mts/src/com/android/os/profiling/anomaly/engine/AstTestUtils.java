@@ -17,16 +17,19 @@
 package com.android.os.profiling.anomaly.engine;
 
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_BOOLEAN;
-import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_CONST;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_NULL;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_NUMBER;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_SIGNAL_TIMESTAMP;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_SIGNAL_VALUE;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.NODE_TYPE_COLLECTION;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_FIELD;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_QUERY_PARAMS;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_SOURCE;
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_VALUE;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_STRING;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_COLLECTION;
+import static com.android.os.profiling.anomaly.core.AstNode.PARAM_KEY_FIELD;
+import static com.android.os.profiling.anomaly.core.AstNode.PARAM_KEY_QUERY_PARAMS;
+import static com.android.os.profiling.anomaly.core.AstNode.PARAM_KEY_SOURCE;
+import static com.android.os.profiling.anomaly.core.AstNode.PARAM_KEY_VALUE;
 
+import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.os.PersistableBundle;
 
 import com.android.os.profiling.anomaly.core.AstNode;
@@ -40,46 +43,37 @@ final class AstTestUtils {
         // Utility class
     }
 
-    static AstNode constNode(int value) {
-        PersistableBundle params = new PersistableBundle();
-        params.putInt(PARAM_KEY_VALUE, value);
-        return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
+    static AstNode literalNode(@Nullable Object value) {
+        if (value instanceof String stringValue) {
+            return stringNode(stringValue);
+        } else if (value instanceof Number numberValue) {
+            return numberNode(numberValue);
+        } else if (value instanceof Boolean booleanValue) {
+            return booleanNode(booleanValue);
+        } else if (value == null) {
+            return nullNode();
+        }
+        throw new IllegalArgumentException("Unsupported literal value type: " + value.getClass());
     }
 
-    static AstNode constNode(long value) {
+    static AstNode numberNode(@NonNull Number value) {
         PersistableBundle params = new PersistableBundle();
-        params.putLong(PARAM_KEY_VALUE, value);
-        return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
+        if (value instanceof Integer) {
+            params.putInt(PARAM_KEY_VALUE, (Integer) value);
+        } else if (value instanceof Long) {
+            params.putLong(PARAM_KEY_VALUE, (Long) value);
+        } else if (value instanceof Double) {
+            params.putDouble(PARAM_KEY_VALUE, (Double) value);
+        } else {
+            throw new IllegalArgumentException("Unsupported number type: " + value.getClass());
+        }
+        return new AstNode.Builder(NODE_TYPE_NUMBER).setParamsInternal(params).build();
     }
 
-    static AstNode constNode(double value) {
-        PersistableBundle params = new PersistableBundle();
-        params.putDouble(PARAM_KEY_VALUE, value);
-        return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
-    }
-
-    static AstNode constNode(String value) {
+    static AstNode stringNode(@NonNull String value) {
         PersistableBundle params = new PersistableBundle();
         params.putString(PARAM_KEY_VALUE, value);
-        return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
-    }
-
-    static AstNode constNode(int[] value) {
-        PersistableBundle params = new PersistableBundle();
-        params.putIntArray(PARAM_KEY_VALUE, value);
-        return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
-    }
-
-    static AstNode constNode(double[] value) {
-        PersistableBundle params = new PersistableBundle();
-        params.putDoubleArray(PARAM_KEY_VALUE, value);
-        return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
-    }
-
-    static AstNode constNode(String[] value) {
-        PersistableBundle params = new PersistableBundle();
-        params.putStringArray(PARAM_KEY_VALUE, value);
-        return new AstNode.Builder(NODE_TYPE_CONST).setParamsInternal(params).build();
+        return new AstNode.Builder(NODE_TYPE_STRING).setParamsInternal(params).build();
     }
 
     static AstNode booleanNode(boolean value) {
