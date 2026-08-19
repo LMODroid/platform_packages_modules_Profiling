@@ -35,6 +35,7 @@ import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SubscriptionId;
 import com.android.os.profiling.anomaly.core.AnomalyDetector;
 import com.android.os.profiling.anomaly.core.AnomalyReport;
+import com.android.os.profiling.anomaly.core.AnomalyStatsAtomsLog;
 import com.android.os.profiling.anomaly.core.AstNode;
 import com.android.os.profiling.anomaly.core.RuleDataSource;
 import com.android.os.profiling.anomaly.core.SignalCollectorRegistry;
@@ -65,6 +66,10 @@ import java.util.Set;
 @Hide
 @RequiresFlag(Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
 public final class FlexibleRuleDetector extends AnomalyDetector {
+
+    @VisibleForTesting public static final String KEY_PROCESS_STATE = "process_state";
+    @VisibleForTesting public static final String KEY_PROCESS_NAME = "process_name";
+
     private static final LogUtil sLog = new LogUtil("FlexibleRuleDetector");
 
     private final SignalCollectorRegistry mRegistry;
@@ -393,6 +398,23 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
         Object result = state.evaluationRoot().evaluate(context);
 
         if (Boolean.TRUE.equals(result)) {
+            // Log that we reported the anomaly.
+            Bundle payload = triggerData.getPayload();
+            int processState =
+                    AnomalyStatsAtomsLog
+                            .ANOMALY_STATS_REPORTED__PROCESS_STATE__PROCESS_STATE_UNKNOWN;
+            String processName = "";
+            if (payload != null) {
+                processState = payload.getInt(KEY_PROCESS_STATE, processState);
+                processName = payload.getString(KEY_PROCESS_NAME, "");
+            }
+            AnomalyStatsAtomsLog.write(
+                    AnomalyStatsAtomsLog.ANOMALY_STATS_REPORTED,
+                    triggerData.getUid(),
+                    state.rule().getRuleId(),
+                    processState,
+                    processName);
+
             AnomalyReport report =
                     FlexibleReportGenerator.generate(state, triggerData, context);
             reportAnomaly(report);
