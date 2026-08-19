@@ -16,6 +16,9 @@
 
 package com.android.os.profiling.anomaly;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -210,7 +213,7 @@ public final class AnomalyDetectorServiceTests {
         final StringWriter stringWriter = new StringWriter();
         final PrintWriter pw = new PrintWriter(stringWriter);
 
-        assertTrue(mService.getController().getRules().size() == 1);
+        assertEquals(1, mService.getController().getRules().size());
 
         // The dump method checks DUMP permissions - which the test dosn't have.
         mService.mBinderService.dump(pw, new String[0]);
@@ -218,10 +221,35 @@ public final class AnomalyDetectorServiceTests {
         final String dumpOutput = stringWriter.toString();
 
         assertFalse(dumpOutput.isEmpty());
+        assertTrue(dumpOutput.contains("test_dumpsys"));
         assertTrue(dumpOutput.contains("android.app.IActivityManager"));
     }
 
+    @Test
+    public void dumpsys_flexibleRule_succeeds() {
+        Rule rule =
+                new Rule.Builder()
+                        .setName("test_flex_dumpsys")
+                        .setRuleId(12345L)
+                        .setConditionType(Rule.CONDITION_TYPE_FLEXIBLE_RULE)
+                        .setConfig("{\"test_key\":\"test_val\"}".getBytes(UTF_8))
+                        .addAnomalyAction(Rule.ACTION_TYPE_LOG)
+                        .build();
+        mService.getController().setRules(Collections.singleton(rule));
+        final StringWriter stringWriter = new StringWriter();
+        final PrintWriter pw = new PrintWriter(stringWriter);
 
+        assertEquals(1, mService.getController().getRules().size());
+
+        mService.mBinderService.dump(pw, new String[0]);
+        pw.flush();
+        final String dumpOutput = stringWriter.toString();
+
+        assertFalse(dumpOutput.isEmpty());
+        assertTrue(dumpOutput.contains("test_flex_dumpsys"));
+        assertTrue(dumpOutput.contains("ruleId=12345"));
+        assertTrue(dumpOutput.contains("{\"test_key\":\"test_val\"}"));
+    }
 
     @Test
     public void setRules_flexibleRule_succeeds() {
