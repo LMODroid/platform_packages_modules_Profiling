@@ -94,22 +94,19 @@ public final class StatsdAtomCollector implements SignalCollector<FlexibleConfig
             new StatsdDispatcherCallback();
 
     private static final class SubscriptionRecord {
-        final int[] mAtomIds;
+        final StatsdAtomConfig mConfig;
         final OutcomeReceiver<FlexibleData, Throwable> mListener;
         volatile boolean mUnsubscribed = false;
 
-        SubscriptionRecord(int[] atomIds, OutcomeReceiver<FlexibleData, Throwable> listener) {
-            this.mAtomIds = atomIds;
+        SubscriptionRecord(
+                StatsdAtomConfig config,
+                OutcomeReceiver<FlexibleData, Throwable> listener) {
+            this.mConfig = config;
             this.mListener = listener;
         }
 
         boolean containsAtom(int atomId) {
-            for (int i = 0, size = mAtomIds.length; i < size; i++) {
-                if (mAtomIds[i] == atomId) {
-                    return true;
-                }
-            }
-            return false;
+            return mConfig.getAtomId() == atomId;
         }
     }
 
@@ -136,10 +133,12 @@ public final class StatsdAtomCollector implements SignalCollector<FlexibleConfig
         Objects.requireNonNull(listener, "listener cannot be null");
 
         StatsdAtomConfig statsdConfig = new StatsdAtomConfig(config.getParams());
-        int[] atomIds = statsdConfig.getAtomIds();
-
+        if (statsdConfig.getAtomId() <= 0) {
+            throw new IllegalArgumentException(
+                    "Invalid or missing atom ID: " + statsdConfig.getAtomId());
+        }
         SubscriptionId subscriptionId = SubscriptionId.generateNew();
-        SubscriptionRecord record = new SubscriptionRecord(atomIds, listener);
+        SubscriptionRecord record = new SubscriptionRecord(statsdConfig, listener);
 
         // Serialize state calculations and Binder delivery under sIpcLock so concurrent
         // subscribe/unsubscribe calls across multiple threads cannot reorder IPC updates relative
@@ -259,8 +258,8 @@ public final class StatsdAtomCollector implements SignalCollector<FlexibleConfig
         Map<Integer, Set<StatsdWrapper.StatsdCallback>> callbacksMap = new HashMap<>();
         for (int j = 0, subSize = sSubscriptions.size(); j < subSize; j++) {
             SubscriptionRecord record = sSubscriptions.valueAt(j);
-            for (int i = 0, size = record.mAtomIds.length; i < size; i++) {
-                int atomId = record.mAtomIds[i];
+            int atomId = record.mConfig.getAtomId();
+            if (atomId > 0) {
                 Set<StatsdWrapper.StatsdCallback> callbacks = callbacksMap.get(atomId);
                 if (callbacks == null) {
                     callbacks = new ArraySet<>();
@@ -292,9 +291,11 @@ public final class StatsdAtomCollector implements SignalCollector<FlexibleConfig
                 return;
             }
 
-            FlexibleData data;
+            final Bundle payload = new Bundle();
+
+            @SuppressWarnings("unchecked")
+            final SparseArray<Object> fields;
             try {
-                Bundle payload = new Bundle();
                 payload.putInt(KEY_ATOM_ID, id);
 
                 // StatsdWrapper passes atom fields wrapped inside an outer container SparseArray
@@ -312,8 +313,8 @@ public final class StatsdAtomCollector implements SignalCollector<FlexibleConfig
                     }
                     return;
                 }
-                @SuppressWarnings("unchecked")
-                SparseArray<Object> fields = (SparseArray<Object>) inner;
+
+                fields = (SparseArray<Object>) inner;
 
                 for (int i = 0, size = fields.size(); i < size; i++) {
                     int fieldNumber = fields.keyAt(i);
@@ -354,9 +355,6 @@ public final class StatsdAtomCollector implements SignalCollector<FlexibleConfig
                         payload.putString(key, String.valueOf(val));
                     }
                 }
-                data =
-                        new FlexibleData(
-                                SystemClock.elapsedRealtime(), Process.INVALID_UID, payload);
             } catch (Throwable t) {
                 sLog.e("Error extracting data for atom " + id, t);
                 for (int i = 0, size = matchingRecords.size(); i < size; i++) {
@@ -373,11 +371,21 @@ public final class StatsdAtomCollector implements SignalCollector<FlexibleConfig
                 return;
             }
 
+            long timestamp = SystemClock.elapsedRealtime();
             for (int i = 0, size = matchingRecords.size(); i < size; i++) {
                 SubscriptionRecord record = matchingRecords.get(i);
                 if (record.mUnsubscribed) {
                     continue;
                 }
+                int uid = Process.INVALID_UID;
+                int uidField = record.mConfig.getUidField();
+                if (uidField > 0) {
+                    Object uidVal = fields.get(uidField);
+                    if (uidVal instanceof Number) {
+                        uid = ((Number) uidVal).intValue();
+                    }
+                }
+                FlexibleData data = new FlexibleData(timestamp, uid, payload);
                 try {
                     record.mListener.onResult(data);
                 } catch (Throwable t) {
