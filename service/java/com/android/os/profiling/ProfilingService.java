@@ -47,10 +47,12 @@ import android.os.IProfilingTriggerCallback;
 import android.os.ParcelFileDescriptor;
 import android.os.ProfilingManager;
 import android.os.ProfilingResult;
+import android.os.ProfilingServicePersistedState;
 import android.os.ProfilingTrigger;
 import android.os.ProfilingTriggerValueParcel;
 import android.os.RemoteException;
 import android.os.Trace;
+import android.profiling.utils.FilePersistenceHelper;
 import android.profiling.utils.PerfettoMetadata;
 import android.profiling.utils.RateLimiterBase;
 import android.provider.DeviceConfig;
@@ -82,13 +84,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -184,6 +186,7 @@ public class ProfilingService extends IProfilingService.Stub {
     private static final String PERSIST_STORE_DIR = "profiling_service_data";
     private static final String PROFILING_RESULTS_INFO_FILE = "profiling_queued_results_info";
     private static final String APP_TRIGGERS_INFO_FILE = "profiling_app_triggers_info";
+    private static final String PROFILING_SERVICE_STATE_FILE = "profiling_service_state";
 
     // Used for unique session name only, not filename.
     private static final String SYSTEM_TRIGGERED_SESSION_NAME_PREFIX = "system_triggered_session_";
@@ -292,7 +295,16 @@ public class ProfilingService extends IProfilingService.Stub {
     public Process mSystemTriggeredTraceProcess = null;
 
     @VisibleForTesting public String mSystemTriggeredTraceUniqueSessionName = null;
-    private long mLastStartedSystemTriggeredTraceMs = 0;
+
+    /**
+     * Timestamp in milliseconds when the last system-triggered background trace started.
+     *
+     * <p>Uses {@link System#currentTimeMillis()} because wall-clock time is the only clock that
+     * persists across device reboots. Clock rollbacks are guarded against in scheduling logic.
+     */
+    @GuardedBy("mLock")
+    @VisibleForTesting
+    public long mLastStartedSystemTriggeredTraceMs = 0;
 
     /**
      * Store and persistence manager for registered application profiling triggers.
@@ -353,13 +365,16 @@ public class ProfilingService extends IProfilingService.Stub {
     /** The app triggers results data file, persisted in the storage. */
     @VisibleForTesting public File mPersistAppTriggersFile = null;
 
+    /** The general service state data file, persisted in storage. */
+    @VisibleForTesting public File mPersistServiceStateFile = null;
+
     /** To be disabled for testing only. */
     @GuardedBy("mLock")
     @VisibleForTesting
     public boolean mKeepResultInTempDir = false;
 
     /** Executor for scheduling system triggered profiling trace. */
-    private ScheduledExecutorService mScheduledExecutorService = null;
+    @VisibleForTesting public ScheduledExecutorService mScheduledExecutorService = null;
 
     /** Future for the start system triggered trace. */
     @VisibleForTesting public ScheduledFuture<?> mStartSystemTriggeredTraceScheduledFuture = null;
@@ -755,7 +770,8 @@ public class ProfilingService extends IProfilingService.Stub {
                         new Runnable() {
                             @Override
                             public void run() {
-                                scheduleNextSystemTriggeredTraceStart();
+                                scheduleNextSystemTriggeredTraceStart(
+                                        true /* isInitialBootScheduled */);
                                 maybeCleanupTemporaryDirectory();
                             }
                         },
@@ -765,6 +781,7 @@ public class ProfilingService extends IProfilingService.Stub {
         try {
             setupPersistPendingProfilingResultStoreFiles();
             setupPersistAppTriggerFiles();
+            setupPersistServiceStateFiles();
         } catch (SecurityException e) {
             Log.e(TAG, "Failed setting up pending profiling result store persist files", e);
         }
@@ -773,6 +790,7 @@ public class ProfilingService extends IProfilingService.Stub {
         mAppTriggers = new ProfilingAppTriggers(mPersistAppTriggersFile);
         mAppTriggers.loadFromDisk();
         mAppTriggersLoaded = true;
+        loadServiceStateFromDisk();
 
         registerIntentReceivers();
     }
@@ -895,6 +913,18 @@ public class ProfilingService extends IProfilingService.Stub {
         return true;
     }
 
+    /** Setup the directory and file for persisting service state data. */
+    @VisibleForTesting
+    public boolean setupPersistServiceStateFiles() {
+        if (mPersistStoreDir == null) {
+            if (!setupPersistDir()) {
+                return false;
+            }
+        }
+        mPersistServiceStateFile = new File(mPersistStoreDir, PROFILING_SERVICE_STATE_FILE);
+        return true;
+    }
+
     /** Setup the directory and file for persisting. */
     @VisibleForTesting
     public boolean setupPersistDir() {
@@ -919,11 +949,11 @@ public class ProfilingService extends IProfilingService.Stub {
     /**
      * Schedule the next start of system triggered profiling trace for a random time between min and
      * max period.
+     *
+     * @param isInitialBootScheduled Whether this is the initial schedule call after device boot.
      */
     @VisibleForTesting
-    public void scheduleNextSystemTriggeredTraceStart() {
-
-
+    public void scheduleNextSystemTriggeredTraceStart(boolean isInitialBootScheduled) {
         if (mStartSystemTriggeredTraceScheduledFuture != null) {
             // If an existing start is already scheduled, don't schedule another.
             // This should not happen.
@@ -941,24 +971,49 @@ public class ProfilingService extends IProfilingService.Stub {
         int scheduledDelaySeconds;
 
         synchronized (mLock) {
+            int minSeconds = mSystemTriggeredTraceMinPeriodSeconds.get();
+            int maxSeconds = mSystemTriggeredTraceMaxPeriodSeconds.get();
+            int bound = maxSeconds - minSeconds;
             // It's important that trace doesn't always run at the same time as this will bias the
             // results, so grab a random number between min and max.
-            scheduledDelaySeconds =
-                    mSystemTriggeredTraceMinPeriodSeconds.get()
-                            + (new Random())
-                                    .nextInt(
-                                            mSystemTriggeredTraceMaxPeriodSeconds.get()
-                                                    - mSystemTriggeredTraceMinPeriodSeconds.get());
+            int randomPeriodSeconds =
+                    minSeconds + (bound > 0 ? ThreadLocalRandom.current().nextInt(bound) : 0);
+
+            // Default to the full randomized period for recurring schedules, when no previous run
+            // is recorded, or in the event of clock skew (time moved backwards).
+            scheduledDelaySeconds = randomPeriodSeconds;
+
+            long elapsedSeconds = 0;
+
+            // On initial schedule after boot, subtract the time already elapsed since the previous
+            // trace to ensure devices that reboot frequently (before reaching the multi-day
+            // interval) still trigger background traces at the expected frequency rather than
+            // having their timer reset indefinitely.
+            if (isInitialBootScheduled) {
+                if (mLastStartedSystemTriggeredTraceMs > 0) {
+                    elapsedSeconds =
+                            TimeUnit.MILLISECONDS.toSeconds(
+                                    System.currentTimeMillis()
+                                            - mLastStartedSystemTriggeredTraceMs);
+                    if (elapsedSeconds >= 0) {
+                        scheduledDelaySeconds =
+                                (int) Math.max(0, randomPeriodSeconds - elapsedSeconds);
+                    }
+                }
+            }
 
             if (debugLogsEnabled()) {
                 Log.d(
                         TAG,
                         String.format(
                                 "System triggered trace scheduled in %d seconds for params"
-                                        + " min %d and max %d seconds.",
+                                        + " min %d and max %d seconds (random period: %d,"
+                                        + " elapsed: %d).",
                                 scheduledDelaySeconds,
-                                mSystemTriggeredTraceMinPeriodSeconds.get(),
-                                mSystemTriggeredTraceMaxPeriodSeconds.get()));
+                                minSeconds,
+                                maxSeconds,
+                                randomPeriodSeconds,
+                                elapsedSeconds));
             }
         }
 
@@ -976,7 +1031,8 @@ public class ProfilingService extends IProfilingService.Stub {
                             // in this method, and all return cases in
                             // {@link #startSystemTriggeredTrace} should result in trying again at
                             // the next regularly scheduled time.
-                            scheduleNextSystemTriggeredTraceStart();
+                            scheduleNextSystemTriggeredTraceStart(
+                                    false /* isInitialBootScheduled */);
                         },
                         scheduledDelaySeconds,
                         TimeUnit.SECONDS);
@@ -2301,6 +2357,7 @@ public class ProfilingService extends IProfilingService.Stub {
                 mSystemTriggeredTraceProcess = activeTrace;
                 mSystemTriggeredTraceUniqueSessionName = uniqueSessionName;
                 mLastStartedSystemTriggeredTraceMs = System.currentTimeMillis();
+                persistServiceStateToDisk();
                 LoggingHelper.logProfilingBackgroundTraceState(
                         LoggingHelper.BACKGROUND_TRACE_STATE_STARTED);
 
@@ -4364,6 +4421,42 @@ public class ProfilingService extends IProfilingService.Stub {
         }
         return persisted;
     }
+
+    // LINT.IfChange(profiling_service_state_persisted_params)
+    /** Persist the service state to disk. */
+    @VisibleForTesting
+    public boolean persistServiceStateToDisk() {
+        if (mPersistServiceStateFile == null) {
+            return false;
+        }
+        long timestamp;
+        synchronized (mLock) {
+            timestamp = mLastStartedSystemTriggeredTraceMs;
+        }
+        ProfilingServicePersistedState state =
+                ProfilingServicePersistedState.newBuilder()
+                        .setLastSystemTriggeredTraceMs(timestamp)
+                        .build();
+        return FilePersistenceHelper.writeProto(mPersistServiceStateFile, state);
+    }
+
+    /** Loads service state from disk. */
+    @VisibleForTesting
+    public void loadServiceStateFromDisk() {
+        if (mPersistServiceStateFile == null) {
+            return;
+        }
+        ProfilingServicePersistedState state =
+                FilePersistenceHelper.readProto(
+                        mPersistServiceStateFile, ProfilingServicePersistedState.parser());
+        if (state != null && state.hasLastSystemTriggeredTraceMs()) {
+            synchronized (mLock) {
+                mLastStartedSystemTriggeredTraceMs = state.getLastSystemTriggeredTraceMs();
+            }
+        }
+    }
+
+    // LINT.ThenChange(/service/proto/android/os/profiling_service_state.proto:proto)
 
     /** Handle updates to debug package config value. */
     @GuardedBy("mLock")
