@@ -68,4 +68,13 @@ public class AstNodeTest {
         assertNotEquals(child1, child3);
         assertNotEquals(child1.hashCode(), child3.hashCode());
     }
+
+    @Test
+    public void setParameter_addsLongParameter() {
+        AstNode node =
+                new AstNode.Builder(AstNode.NODE_TYPE_RATE_OF_CHANGE)
+                        .setParameter("duration", 1000L)
+                        .build();
+        assertEquals(1000L, node.getParamsInternal().getLong("duration"));
+    }
 }

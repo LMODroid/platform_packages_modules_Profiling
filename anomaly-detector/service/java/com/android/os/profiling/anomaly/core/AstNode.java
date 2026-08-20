@@ -110,11 +110,18 @@ public final class AstNode {
                 NODE_TYPE_NULL,
                 NODE_TYPE_SIGNAL_VALUE,
                 NODE_TYPE_SIGNAL_TIMESTAMP,
+                NODE_TYPE_RATE_OF_CHANGE,
+                NODE_TYPE_SLIDING_WINDOW_AVG,
+                NODE_TYPE_SLIDING_WINDOW_COUNT,
+                NODE_TYPE_SLIDING_WINDOW_MAX,
+                NODE_TYPE_SLIDING_WINDOW_MIN,
+                NODE_TYPE_SLIDING_WINDOW_PERCENTILE,
+                NODE_TYPE_SLIDING_WINDOW_SUM,
                 NODE_TYPE_COLLECTION,
                 NODE_TYPE_IN,
                 NODE_TYPE_CONTAINS_ANY,
                 NODE_TYPE_CONTAINS_ALL,
-                NODE_TYPE_SIZE,
+                NODE_TYPE_SIZE
             })
     @Retention(RetentionPolicy.SOURCE)
     public @interface NodeType {}
@@ -272,6 +279,29 @@ public final class AstNode {
      * Size operator. Returns the number of elements in a collection evaluated by its child node.
      */
     public static final int NODE_TYPE_SIZE = 29;
+
+    // Temporal Aggregation Operators
+
+    /** Node type representing a rate of change evaluation. */
+    public static final int NODE_TYPE_RATE_OF_CHANGE = 30;
+
+    /** Node type representing a sliding window average aggregation. */
+    public static final int NODE_TYPE_SLIDING_WINDOW_AVG = 31;
+
+    /** Node type representing a sliding window count aggregation. */
+    public static final int NODE_TYPE_SLIDING_WINDOW_COUNT = 32;
+
+    /** Node type representing a sliding window maximum aggregation. */
+    public static final int NODE_TYPE_SLIDING_WINDOW_MAX = 33;
+
+    /** Node type representing a sliding window minimum aggregation. */
+    public static final int NODE_TYPE_SLIDING_WINDOW_MIN = 34;
+
+    /** Node type representing a sliding window percentile (histogram) aggregation. */
+    public static final int NODE_TYPE_SLIDING_WINDOW_PERCENTILE = 35;
+
+    /** Node type representing a sliding window sum aggregation. */
+    public static final int NODE_TYPE_SLIDING_WINDOW_SUM = 36;
 
     /**
      * Parameter key for the literal value of a node. Used by: {@link #NODE_TYPE_NUMBER}, {@link
@@ -595,6 +625,20 @@ public final class AstNode {
         @SuppressLint("MissingGetterMatchingBuilder")
         public Builder setParameter(@NonNull String key, int value) {
             mParams.putInt(key, value);
+            return this;
+        }
+
+        /**
+         * Sets a long parameter for this node.
+         *
+         * @param key the parameter key
+         * @param value the long value
+         * @return this builder instance
+         */
+        @NonNull
+        @SuppressLint("MissingGetterMatchingBuilder")
+        public Builder setParameter(@NonNull String key, long value) {
+            mParams.putLong(key, value);
             return this;
         }
 

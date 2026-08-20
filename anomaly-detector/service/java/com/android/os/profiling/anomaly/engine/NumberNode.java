@@ -30,7 +30,7 @@ import java.util.Objects;
 public final class NumberNode extends EvaluationNode {
     private final Number mValue;
 
-    private NumberNode(@NonNull Number value) {
+    NumberNode(@NonNull Number value) {
         mValue = Objects.requireNonNull(value, "value cannot be null");
     }
 
