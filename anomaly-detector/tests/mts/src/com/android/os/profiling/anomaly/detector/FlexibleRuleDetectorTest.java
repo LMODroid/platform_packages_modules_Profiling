@@ -18,6 +18,8 @@ package com.android.os.profiling.anomaly.detector;
 
 import static com.android.os.profiling.anomaly.core.AstNode.PARAM_KEY_QUERY_PARAMS;
 
+import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -25,16 +27,21 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 import android.os.Bundle;
 import android.os.OutcomeReceiver;
 import android.os.PersistableBundle;
 import android.os.profiling.anomaly.Rule;
+import android.util.StatsEvent;
+import android.util.StatsEventTestUtils;
+import android.util.StatsLog;
 
 import androidx.test.runner.AndroidJUnit4;
 
+import com.android.modules.utils.testing.ExtendedMockitoRule;
+import com.android.os.AtomsProto;
 import com.android.os.profiling.anomaly.attribute.RateLimitSignatureAttribute;
 import com.android.os.profiling.anomaly.attribute.SummaryAttribute;
 import com.android.os.profiling.anomaly.attribute.UidAttribute;
@@ -44,6 +51,7 @@ import com.android.os.profiling.anomaly.collector.SignalCollector;
 import com.android.os.profiling.anomaly.collector.SubscriptionId;
 import com.android.os.profiling.anomaly.core.AnomalyDetector;
 import com.android.os.profiling.anomaly.core.AnomalyReport;
+import com.android.os.profiling.anomaly.core.AnomalyStatsAtomsLog;
 import com.android.os.profiling.anomaly.core.AstNode;
 import com.android.os.profiling.anomaly.core.RuleDataSource;
 import com.android.os.profiling.anomaly.core.SignalCollectorRegistry;
@@ -78,6 +86,10 @@ public final class FlexibleRuleDetectorTest {
     private static final String TEST_RULE_NAME = "TestFlexibleRule";
     private static final int TEST_UID = 10042;
 
+    @org.junit.Rule
+    public ExtendedMockitoRule mExtendedMockitoRule =
+            new ExtendedMockitoRule.Builder(this).mockStatic(StatsLog.class).build();
+
     @Mock private SignalCollectorRegistry mMockRegistry;
     @Mock private SignalCollector<FlexibleConfig, FlexibleData> mMockTriggerCollector;
     @Mock private SignalCollector<FlexibleConfig, FlexibleData> mMockPullCollector;
@@ -86,6 +98,7 @@ public final class FlexibleRuleDetectorTest {
     @Captor private ArgumentCaptor<AnomalyReport> mReportCaptor;
     @Captor private ArgumentCaptor<OutcomeReceiver<FlexibleData, Throwable>> mReceiverCaptor;
     @Captor private ArgumentCaptor<Bundle> mQueryParamsCaptor;
+    @Captor private ArgumentCaptor<StatsEvent> mStatsEventCaptor;
 
     private FlexibleRuleDetector mDetector;
 
@@ -977,5 +990,133 @@ public final class FlexibleRuleDetectorTest {
 
         mDetector.setRules(java.util.Set.of(rule));
         verify(mMockTriggerCollector, never()).subscribe(any(FlexibleConfig.class), any());
+    }
+
+    private void verifyLogAnomalyStatsReported(
+            int uid, long ruleId, int processState, String processName) throws Exception {
+        verifyLogAnomalyStatsReported(uid, ruleId, processState, processName, 1);
+    }
+
+    private void verifyLogAnomalyStatsReported(
+            int uid, long ruleId, int processState, String processName, int times)
+            throws Exception {
+        verify(() -> StatsLog.write(mStatsEventCaptor.capture()), times(times));
+        List<StatsEvent> actualEvents = mStatsEventCaptor.getAllValues();
+        assertThat(actualEvents).hasSize(times);
+
+        StatsEvent expectedEvent =
+                buildAnomalyStatsReportedEvent(uid, ruleId, processState, processName);
+        AtomsProto.Atom expectedAtom = StatsEventTestUtils.convertToAtom(expectedEvent);
+
+        for (StatsEvent actualEvent : actualEvents) {
+            AtomsProto.Atom actualAtom = StatsEventTestUtils.convertToAtom(actualEvent);
+            assertThat(actualAtom).isEqualTo(expectedAtom);
+        }
+    }
+
+    private static StatsEvent buildAnomalyStatsReportedEvent(
+            int uid, long ruleId, int processState, String processName) {
+        return StatsEvent.newBuilder()
+                .setAtomId(AnomalyStatsAtomsLog.ANOMALY_STATS_REPORTED)
+                .writeInt(uid)
+                .writeLong(ruleId)
+                .writeInt(processState)
+                .writeString(processName)
+                .build();
+    }
+
+    @Test
+    public void onDataAvailable_evaluatesTrue_logsAnomalyStatsReportedWithDefaults()
+            throws Exception {
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
+                createFlexibleRule(
+                        TEST_RULE_ID, TEST_RULE_NAME, List.of(triggerSource), conditionTree);
+
+        mDetector.setRules(Set.of(rule));
+
+        verify(mMockTriggerCollector)
+                .subscribe(any(FlexibleConfig.class), mReceiverCaptor.capture());
+        OutcomeReceiver<FlexibleData, Throwable> receiver = mReceiverCaptor.getValue();
+
+        Bundle payload = new Bundle();
+        payload.putBoolean("is_anomaly", true);
+        FlexibleData data = new FlexibleData(1000L, TEST_UID, payload);
+
+        receiver.onResult(data);
+
+        verify(mMockListener).onAnomalyDetected(any());
+        verifyLogAnomalyStatsReported(
+                TEST_UID,
+                TEST_RULE_ID,
+                AnomalyStatsAtomsLog.ANOMALY_STATS_REPORTED__PROCESS_STATE__PROCESS_STATE_UNKNOWN,
+                "");
+    }
+
+    @Test
+    public void onDataAvailable_evaluatesTrue_logsAnomalyStatsReportedWithProcessStateAndName()
+            throws Exception {
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
+                createFlexibleRule(
+                        TEST_RULE_ID, TEST_RULE_NAME, List.of(triggerSource), conditionTree);
+
+        mDetector.setRules(Set.of(rule));
+
+        verify(mMockTriggerCollector)
+                .subscribe(any(FlexibleConfig.class), mReceiverCaptor.capture());
+        OutcomeReceiver<FlexibleData, Throwable> receiver = mReceiverCaptor.getValue();
+
+        Bundle payload = new Bundle();
+        payload.putBoolean("is_anomaly", true);
+        payload.putInt(FlexibleRuleDetector.KEY_PROCESS_STATE, 1002);
+        payload.putString(FlexibleRuleDetector.KEY_PROCESS_NAME, "com.example.app:service");
+        FlexibleData data = new FlexibleData(1000L, TEST_UID, payload);
+
+        receiver.onResult(data);
+
+        verify(mMockListener).onAnomalyDetected(any());
+        verifyLogAnomalyStatsReported(TEST_UID, TEST_RULE_ID, 1002, "com.example.app:service");
+    }
+
+    @Test
+    public void onDataAvailable_evaluatesFalse_doesNotLogAnomalyStatsReported() {
+        RuleDataSource triggerSource =
+                new RuleDataSource.Builder(TRIGGER_ALIAS, TRIGGER_COLLECTOR_NAME)
+                        .setTrigger(true)
+                        .setConfigParams(new PersistableBundle())
+                        .build();
+
+        AstNode conditionTree = buildBooleanSignalValueTree(TRIGGER_ALIAS, "is_anomaly");
+        Rule rule =
+                createFlexibleRule(
+                        TEST_RULE_ID, TEST_RULE_NAME, List.of(triggerSource), conditionTree);
+
+        mDetector.setRules(Set.of(rule));
+
+        verify(mMockTriggerCollector)
+                .subscribe(any(FlexibleConfig.class), mReceiverCaptor.capture());
+        OutcomeReceiver<FlexibleData, Throwable> receiver = mReceiverCaptor.getValue();
+
+        Bundle payload = new Bundle();
+        payload.putBoolean("is_anomaly", false);
+        FlexibleData data = new FlexibleData(1000L, TEST_UID, payload);
+
+        receiver.onResult(data);
+
+        verify(mMockListener, never()).onAnomalyDetected(any());
+        verify(() -> StatsLog.write(any(StatsEvent.class)), never());
     }
 }
