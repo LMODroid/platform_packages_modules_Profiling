@@ -1,0 +1,40 @@
+# Configuration for Broadcast Spam Anomaly Detection via FlexibleRuleDetector
+# Atom 1377 (PENDING_BROADCAST_UPDATED) pending_broadcast_count (f3) > 100
+rules:
+  - name: "PendingBroadcastSpamDetection"
+    rule_id: 1377
+    condition_type: "flexible_rule"
+    anomaly_actions:
+      - "ACTION_TYPE_LOG"
+      - "ACTION_TYPE_COLLECT_PROFILE"
+    params: {}
+    config:
+      sources:
+        - alias: "pending_broadcast_signal"
+          collector: "android.profiling.statsd_atom_collector"
+          is_trigger: true
+          config:
+            atom_ids:
+              - 1377
+      logic:
+        node_type: 4
+        params: {}
+        children:
+          - node_type: 22
+            params:
+              source: "pending_broadcast_signal"
+              field: "f3"
+          - node_type: 19
+            params:
+              value: 100
+      reporting:
+        summary_template: "Process {pending_broadcast_signal.f5} (UID {pending_broadcast_signal.f1}, PID {pending_broadcast_signal.f4}) exceeded pending broadcast threshold with {pending_broadcast_signal.f3} pending broadcasts"
+        signature_fields:
+          - "pending_broadcast_signal.f1"
+          - "pending_broadcast_signal.f5"
+        profiling_type: "SYSTEM_TRACE"
+        profiling_duration_ms: 20000
+        profiling_params:
+          KEY_COLLECT_STACK_SAMPLING: true
+          KEY_SAMPLE_BINDER_ONLY: false
+

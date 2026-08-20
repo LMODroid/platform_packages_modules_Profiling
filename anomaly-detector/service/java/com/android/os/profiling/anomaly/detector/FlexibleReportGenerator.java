@@ -19,8 +19,12 @@ package com.android.os.profiling.anomaly.detector;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.os.Bundle;
 import android.os.PersistableBundle;
+import android.os.ProfilingManager;
+import android.os.profiling.anomaly.Rule;
 
+import com.android.os.profiling.anomaly.attribute.ProfilingParamsAttribute;
 import com.android.os.profiling.anomaly.attribute.RateLimitSignatureAttribute;
 import com.android.os.profiling.anomaly.attribute.SummaryAttribute;
 import com.android.os.profiling.anomaly.attribute.UidAttribute;
@@ -59,6 +63,7 @@ public final class FlexibleReportGenerator {
 
         addSummary(reportBuilder, state, reportingConfig, context);
         addRateLimitSignature(reportBuilder, reportingConfig, context);
+        addProfilingParams(reportBuilder, state, reportingConfig);
 
         return reportBuilder.build();
     }
@@ -70,7 +75,7 @@ public final class FlexibleReportGenerator {
             @NonNull EvaluationContext context) {
         String summary = null;
         if (reportingConfig != null) {
-            String summaryTemplate = reportingConfig.getString("summary_template");
+            String summaryTemplate = reportingConfig.getString(Rule.REPORT_KEY_SUMMARY_TEMPLATE);
             if (summaryTemplate != null) {
                 Object resolvedSummaryObj = context.interpolate(summaryTemplate);
                 if (resolvedSummaryObj != null) {
@@ -101,7 +106,8 @@ public final class FlexibleReportGenerator {
         if (reportingConfig == null) {
             return;
         }
-        String[] signatureFields = reportingConfig.getStringArray("signature_fields");
+        String[] signatureFields =
+                reportingConfig.getStringArray(Rule.REPORT_KEY_SIGNATURE_FIELDS);
         if (signatureFields == null) {
             return;
         }
@@ -118,6 +124,50 @@ public final class FlexibleReportGenerator {
         if (!signature.isEmpty()) {
             reportBuilder.addAttribute(new RateLimitSignatureAttribute(signature));
         }
+    }
+
+    private static void addProfilingParams(
+            @NonNull AnomalyReportImpl.Builder reportBuilder,
+            @NonNull RuleState state,
+            @Nullable PersistableBundle reportingConfig) {
+        if (!state.rule().getAnomalyActions().contains(Rule.ACTION_TYPE_COLLECT_PROFILE)) {
+            return;
+        }
+
+        long maxSessionDurationMs = Rule.DEFAULT_PROFILING_DURATION_MS;
+        int profilingType = ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE;
+        Bundle sessionParams = new Bundle();
+
+        if (reportingConfig != null) {
+            maxSessionDurationMs =
+                    reportingConfig.getLong(
+                            Rule.REPORT_KEY_PROFILING_DURATION_MILLIS,
+                            Rule.DEFAULT_PROFILING_DURATION_MS);
+            if (reportingConfig.containsKey(Rule.REPORT_KEY_PROFILING_TYPE)) {
+                profilingType =
+                        reportingConfig.getInt(Rule.REPORT_KEY_PROFILING_TYPE, profilingType);
+            }
+            if (reportingConfig.containsKey(Rule.REPORT_KEY_PROFILING_PARAMS)) {
+                PersistableBundle paramsBundle =
+                        reportingConfig.getPersistableBundle(Rule.REPORT_KEY_PROFILING_PARAMS);
+                if (paramsBundle != null) {
+                    sessionParams.putAll(paramsBundle);
+                }
+            }
+        } else if (state.rule().getRuleCondition() != null) {
+            maxSessionDurationMs =
+                    state.rule()
+                            .getRuleCondition()
+                            .getLong(
+                                    Rule.BUNDLE_KEY_PROFILING_SESSION_DURATION_MILLIS,
+                                    Rule.DEFAULT_PROFILING_DURATION_MS);
+        }
+
+        reportBuilder.addAttribute(
+                new ProfilingParamsAttribute(
+                        maxSessionDurationMs,
+                        profilingType,
+                        sessionParams));
     }
 }
 

@@ -110,13 +110,6 @@ public final class Rule implements Parcelable {
     public static final String CONDITION_TYPE_FLEXIBLE_RULE = RULE_KEY_PREFIX + "flexible_rule";
 
     /**
-     * {@link Bundle} key for the fully qualified name of the AIDL interface to monitor.
-     *
-     * <p>Example: {@code "android.app.IActivityManager"}
-     *
-     * <p>Used with {@link #CONDITION_TYPE_BINDER_SPAM}.
-     */
-    /**
      * Parameter key for the summary template. The summary template is used by the Log and Crash
      * handlers to format a human-readable anomaly message.
      */
@@ -140,6 +133,34 @@ public final class Rule implements Parcelable {
     @FlaggedApi(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
     public static final String REPORT_KEY_PROFILING_DURATION_MILLIS = "profiling_duration_ms";
 
+    /**
+     * Parameter key for the requested profiling type. Used by the Profile action handler.
+     * Expected type is int matching {@code ProfilingManager.PROFILING_TYPE_*}.
+     */
+    @Hide
+    public static final String REPORT_KEY_PROFILING_TYPE = "profiling_type";
+
+    /**
+     * Parameter key for custom profiling parameters. Used by the Profile action handler.
+     * Expected type is {@link android.os.PersistableBundle}.
+     */
+    @Hide
+    public static final String REPORT_KEY_PROFILING_PARAMS = "profiling_params";
+
+    /**
+     * Default profiling duration in milliseconds. Used by the Profile action handler when no
+     * duration is explicitly configured in reporting options or rule conditions.
+     */
+    @Hide
+    public static final long DEFAULT_PROFILING_DURATION_MS = 20_000L;
+
+    /**
+     * {@link Bundle} key for the fully qualified name of the AIDL interface to monitor.
+     *
+     * <p>Example: {@code "android.app.IActivityManager"}
+     *
+     * <p>Used with {@link #CONDITION_TYPE_BINDER_SPAM}.
+     */
     public static final String BUNDLE_KEY_CONDITION_BINDER_SPAM_INTERFACE_NAME =
             RULE_KEY_PREFIX + "binder_interface_name";
 
