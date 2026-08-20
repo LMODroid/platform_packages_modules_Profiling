@@ -22,6 +22,8 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import android.os.PersistableBundle;
+import android.os.ProfilingManager;
+import android.os.profiling.anomaly.Rule;
 
 import androidx.test.runner.AndroidJUnit4;
 
@@ -32,6 +34,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 @RunWith(AndroidJUnit4.class)
 public class FlexibleRuleParserTest {
@@ -218,5 +221,115 @@ public class FlexibleRuleParserTest {
         assertThrows(
                 JSONException.class,
                 () -> FlexibleRuleParser.parseConfig(json.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    public void parseConfig_withProfilingType_normalizesToInteger() throws Exception {
+        Map<String, Integer> stringTypeMapping =
+                Map.of(
+                        "PROFILING_TYPE_JAVA_HEAP_DUMP",
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        "JAVA_HEAP_DUMP",
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        "PROFILING_TYPE_HEAP_PROFILE",
+                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE,
+                        "HEAP_PROFILE",
+                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE,
+                        "PROFILING_TYPE_STACK_SAMPLING",
+                        ProfilingManager.PROFILING_TYPE_STACK_SAMPLING,
+                        "STACK_SAMPLING",
+                        ProfilingManager.PROFILING_TYPE_STACK_SAMPLING,
+                        "PROFILING_TYPE_SYSTEM_TRACE",
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
+                        "SYSTEM_TRACE",
+                        ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE);
+
+        for (Map.Entry<String, Integer> entry : stringTypeMapping.entrySet()) {
+            String json =
+                    "{"
+                            + "\"sources\": [{\"alias\": \"a\", \"collector\": \"c\"}],"
+                            + "\"logic\": {\"node_type\": 1, \"children\": []},"
+                            + "\"reporting\": {\"profiling_type\": \"" + entry.getKey() + "\"}"
+                            + "}";
+            FlexibleRuleParser.ParsedRuleConfig config =
+                    FlexibleRuleParser.parseConfig(json.getBytes(StandardCharsets.UTF_8));
+            assertNotNull(config.reportingConfig);
+            assertEquals(
+                    (int) entry.getValue(),
+                    config.reportingConfig.getInt(Rule.REPORT_KEY_PROFILING_TYPE));
+        }
+
+        // Numeric string "3" -> STACK_SAMPLING
+        String jsonNumericStr =
+                "{"
+                        + "\"sources\": [{\"alias\": \"a\", \"collector\": \"c\"}],"
+                        + "\"logic\": {\"node_type\": 1, \"children\": []},"
+                        + "\"reporting\": {\"profiling_type\": \"3\"}"
+                        + "}";
+        FlexibleRuleParser.ParsedRuleConfig configNumericStr =
+                FlexibleRuleParser.parseConfig(jsonNumericStr.getBytes(StandardCharsets.UTF_8));
+        assertNotNull(configNumericStr.reportingConfig);
+        assertEquals(
+                ProfilingManager.PROFILING_TYPE_STACK_SAMPLING,
+                configNumericStr.reportingConfig.getInt(Rule.REPORT_KEY_PROFILING_TYPE));
+
+        // Unknown string falls back to SYSTEM_TRACE
+        String jsonUnknown =
+                "{"
+                        + "\"sources\": [{\"alias\": \"a\", \"collector\": \"c\"}],"
+                        + "\"logic\": {\"node_type\": 1, \"children\": []},"
+                        + "\"reporting\": {\"profiling_type\": \"UNKNOWN_TYPE\"}"
+                        + "}";
+        FlexibleRuleParser.ParsedRuleConfig configUnknown =
+                FlexibleRuleParser.parseConfig(jsonUnknown.getBytes(StandardCharsets.UTF_8));
+        assertNotNull(configUnknown.reportingConfig);
+        assertEquals(
+                ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE,
+                configUnknown.reportingConfig.getInt(Rule.REPORT_KEY_PROFILING_TYPE));
+    }
+
+    @Test
+    public void parseConfig_withProfilingDuration_normalizesToLong() throws Exception {
+        // Integer duration
+        String jsonInt =
+                "{"
+                        + "\"sources\": [{\"alias\": \"a\", \"collector\": \"c\"}],"
+                        + "\"logic\": {\"node_type\": 1, \"children\": []},"
+                        + "\"reporting\": {\"profiling_duration_ms\": 10000}"
+                        + "}";
+        FlexibleRuleParser.ParsedRuleConfig configInt =
+                FlexibleRuleParser.parseConfig(jsonInt.getBytes(StandardCharsets.UTF_8));
+        assertNotNull(configInt.reportingConfig);
+        assertEquals(
+                10_000L,
+                configInt.reportingConfig.getLong(Rule.REPORT_KEY_PROFILING_DURATION_MILLIS));
+
+        // String duration
+        String jsonStr =
+                "{"
+                        + "\"sources\": [{\"alias\": \"a\", \"collector\": \"c\"}],"
+                        + "\"logic\": {\"node_type\": 1, \"children\": []},"
+                        + "\"reporting\": {\"profiling_duration_ms\": \" 25000 \"}"
+                        + "}";
+        FlexibleRuleParser.ParsedRuleConfig configStr =
+                FlexibleRuleParser.parseConfig(jsonStr.getBytes(StandardCharsets.UTF_8));
+        assertNotNull(configStr.reportingConfig);
+        assertEquals(
+                25_000L,
+                configStr.reportingConfig.getLong(Rule.REPORT_KEY_PROFILING_DURATION_MILLIS));
+
+        // Invalid string falls back to default 20_000L
+        String jsonInvalid =
+                "{"
+                        + "\"sources\": [{\"alias\": \"a\", \"collector\": \"c\"}],"
+                        + "\"logic\": {\"node_type\": 1, \"children\": []},"
+                        + "\"reporting\": {\"profiling_duration_ms\": \"not_a_number\"}"
+                        + "}";
+        FlexibleRuleParser.ParsedRuleConfig configInvalid =
+                FlexibleRuleParser.parseConfig(jsonInvalid.getBytes(StandardCharsets.UTF_8));
+        assertNotNull(configInvalid.reportingConfig);
+        assertEquals(
+                Rule.DEFAULT_PROFILING_DURATION_MS,
+                configInvalid.reportingConfig.getLong(Rule.REPORT_KEY_PROFILING_DURATION_MILLIS));
     }
 }

@@ -169,7 +169,7 @@ public class ProfilingSessionHelper {
             ProfilingRateLimiter profilingRateLimiter,
             @Nullable Map<String, String> signature,
             ProfilingConcurrencyConfig profilingConcurrencyConfig,
-            @NonNull PerfettoMetadata.AnomalyDetails anomalyDetails,
+            @Nullable PerfettoMetadata.AnomalyDetails anomalyDetails,
             long anomalyDurationMillis) {
         synchronized (mLock) {
             if (mUidSessionInfoSparseArray.contains(uid)) {
@@ -301,7 +301,7 @@ public class ProfilingSessionHelper {
             int uid,
             @Rule.ConditionType String conditionType,
             String packageName,
-            PerfettoMetadata.AnomalyDetails anomalyDetails,
+            @Nullable PerfettoMetadata.AnomalyDetails anomalyDetails,
             long anomalyDurationMillis) {
         SessionInfo ongoingSessionInfo = mUidSessionInfoSparseArray.get(uid);
         // Mark the ongoing session as acceptable, if the ongoing session and the incoming
@@ -311,16 +311,18 @@ public class ProfilingSessionHelper {
                     System.currentTimeMillis() - ongoingSessionInfo.startTime.toEpochMilli();
             int anomalyTypeIndex = conditionType.lastIndexOf('.') + 1;
             String anomalyType = conditionType.substring(anomalyTypeIndex);
-            try {
-                ongoingSessionInfo.perfettoMetadata.addAnomaly(
-                        uid,
-                        packageName,
-                        currentTimeRelativeToSessionStart - anomalyDurationMillis,
-                        currentTimeRelativeToSessionStart,
-                        anomalyType,
-                        anomalyDetails);
-            } catch (JSONException e) {
-                sLog.e("Failed to add anomaly details to metadata", e);
+            if (anomalyDetails != null) {
+                try {
+                    ongoingSessionInfo.perfettoMetadata.addAnomaly(
+                            uid,
+                            packageName,
+                            currentTimeRelativeToSessionStart - anomalyDurationMillis,
+                            currentTimeRelativeToSessionStart,
+                            anomalyType,
+                            anomalyDetails);
+                } catch (JSONException e) {
+                    sLog.e("Failed to add anomaly details to metadata", e);
+                }
             }
 
             SessionInfo sessionInfoAcceptingResult =
