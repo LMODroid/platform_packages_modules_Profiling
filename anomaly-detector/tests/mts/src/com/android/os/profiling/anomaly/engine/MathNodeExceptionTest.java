@@ -16,11 +16,13 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.astNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.literalNode;
+
 import androidx.test.runner.AndroidJUnit4;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.mockito.Mockito;
 
 /**
  * Exception tests for {@link MathNode}.
@@ -32,11 +34,8 @@ import org.mockito.Mockito;
 @RunWith(AndroidJUnit4.class)
 public class MathNodeExceptionTest {
 
-    private final EvaluationContext mCtx = Mockito.mock(EvaluationContext.class);
-
-    @Test(expected = IllegalStateException.class)
-    public void evaluate_invalidOp() {
-        MathNode node = new MathNode(999, new ConstNode(1.0), new ConstNode(1.0));
-        node.evaluate(mCtx);
+    @Test(expected = IllegalArgumentException.class)
+    public void from_invalidOp_throwsException() {
+        MathNode.from(astNode(999, literalNode(1.0), literalNode(1.0)));
     }
 }

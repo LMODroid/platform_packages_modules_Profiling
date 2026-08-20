@@ -16,6 +16,10 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_IS_NULL;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.astNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.literalNode;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import androidx.test.runner.AndroidJUnit4;
@@ -34,7 +38,7 @@ public class IsNullNodeTest {
         IsNullNode nodeNull = new IsNullNode(new NullNode());
         assertThat(nodeNull.evaluate(mCtx)).isEqualTo(true);
 
-        IsNullNode nodeNotNull = new IsNullNode(new ConstNode(5));
+        IsNullNode nodeNotNull = IsNullNode.from(astNode(NODE_TYPE_IS_NULL, literalNode(5)));
         assertThat(nodeNotNull.evaluate(mCtx)).isEqualTo(false);
     }
 }

@@ -21,33 +21,27 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.PersistableBundle;
 
-import com.android.internal.annotations.VisibleForTesting;
 import com.android.os.profiling.anomaly.core.AstNode;
 
-/**
- * Leaf AST node that wraps a constant evaluation value.
- *
- * <p>ConstNode represents literal constant values (such as numbers, strings, or booleans) passed as
- * rule parameters in an {@link AstNode} bundle.
- */
-// TODO(b/532168342): Rename ConstNode to LiteralNode.
-@Hide
-public class ConstNode extends EvaluationNode {
-    private final Object mValue;
+import java.util.Objects;
 
-    @VisibleForTesting
-    ConstNode(@Nullable Object value) {
-        mValue = value;
+/** Leaf node that represents a string value. */
+@Hide
+public final class StringNode extends EvaluationNode {
+    private final String mValue;
+
+    private StringNode(@NonNull String value) {
+        mValue = Objects.requireNonNull(value, "value cannot be null");
     }
 
     @SuppressWarnings("deprecation")
-    static ConstNode from(@NonNull AstNode astNode) {
+    static StringNode from(@NonNull AstNode astNode) {
         EvaluationNodeFactory.validateChildCount(astNode, 0);
-        PersistableBundle params = astNode.getParamsInternal();
-        if (params == null || !params.containsKey(EvaluationNodeFactory.PARAM_KEY_VALUE)) {
-            throw new IllegalArgumentException("CONST node requires 'value' parameter");
+        String value = astNode.getStringParameter(AstNode.PARAM_KEY_VALUE);
+        if (value == null) {
+            throw new IllegalArgumentException("STRING node requires 'value' parameter");
         }
-        return new ConstNode(params.get(EvaluationNodeFactory.PARAM_KEY_VALUE));
+        return new StringNode(value);
     }
 
     @Override

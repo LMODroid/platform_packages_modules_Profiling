@@ -16,7 +16,7 @@
 
 package com.android.os.profiling.anomaly.detector;
 
-import static com.android.os.profiling.anomaly.engine.EvaluationNodeFactory.PARAM_KEY_QUERY_PARAMS;
+import static com.android.os.profiling.anomaly.core.AstNode.PARAM_KEY_QUERY_PARAMS;
 
 import static com.google.common.truth.Truth.assertThat;
 

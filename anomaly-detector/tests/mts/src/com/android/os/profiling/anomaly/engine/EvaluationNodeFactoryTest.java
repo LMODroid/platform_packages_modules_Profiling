@@ -46,7 +46,21 @@ public class EvaluationNodeFactoryTest {
     }
 
     @Test
-    public void create_missingRequiredParams_returnsNullNode() {
+    public void create_numberNode_missingParam_returnsNullNode() {
+        AstNode invalid = new AstNode.Builder(AstNode.NODE_TYPE_NUMBER).build();
+        EvaluationNode result = EvaluationNodeFactory.create(invalid);
+        assertThat(result).isInstanceOf(NullNode.class);
+    }
+
+    @Test
+    public void create_stringNode_missingParam_returnsNullNode() {
+        AstNode invalid = new AstNode.Builder(AstNode.NODE_TYPE_STRING).build();
+        EvaluationNode result = EvaluationNodeFactory.create(invalid);
+        assertThat(result).isInstanceOf(NullNode.class);
+    }
+
+    @Test
+    public void create_signalValueNode_missingParam_returnsNullNode() {
         AstNode invalidSignal = astNode(AstNode.NODE_TYPE_SIGNAL_VALUE);
         EvaluationNode result = EvaluationNodeFactory.create(invalidSignal);
         assertThat(result).isInstanceOf(NullNode.class);

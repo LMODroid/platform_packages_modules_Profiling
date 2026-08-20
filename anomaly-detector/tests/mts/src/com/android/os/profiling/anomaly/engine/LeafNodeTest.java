@@ -18,9 +18,10 @@ package com.android.os.profiling.anomaly.engine;
 
 
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.booleanNode;
-import static com.android.os.profiling.anomaly.engine.AstTestUtils.constNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.numberNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalTimestampNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalValueNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.stringNode;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -85,18 +86,28 @@ public class LeafNodeTest {
             };
 
     @Test
-    public void evaluate_constantNode() {
-        EvaluationNode node = EvaluationNodeFactory.create(constNode(5));
-        assertThat(node).isInstanceOf(ConstNode.class);
+    public void evaluate_numberNode() {
+        EvaluationNode node = EvaluationNodeFactory.create(numberNode(5));
+        assertThat(node).isInstanceOf(NumberNode.class);
         assertThat(node.evaluate(mCtx)).isEqualTo(5);
 
-        EvaluationNode node2 = EvaluationNodeFactory.create(constNode("string"));
-        assertThat(node2).isInstanceOf(ConstNode.class);
-        assertThat(node2.evaluate(mCtx)).isEqualTo("string");
+        EvaluationNode nodeLong = EvaluationNodeFactory.create(numberNode(5000000000L));
+        assertThat(nodeLong).isInstanceOf(NumberNode.class);
+        assertThat(nodeLong.evaluate(mCtx)).isEqualTo(5000000000L);
+
+        EvaluationNode nodeDouble = EvaluationNodeFactory.create(numberNode(3.14));
+        assertThat(nodeDouble).isInstanceOf(NumberNode.class);
+        assertThat(nodeDouble.evaluate(mCtx)).isEqualTo(3.14);
     }
 
     @Test
+    public void evaluate_stringNode() {
+        EvaluationNode node = EvaluationNodeFactory.create(stringNode("string"));
+        assertThat(node).isInstanceOf(StringNode.class);
+        assertThat(node.evaluate(mCtx)).isEqualTo("string");
+    }
 
+    @Test
     public void evaluate_booleanNode() {
         EvaluationNode node = EvaluationNodeFactory.create(booleanNode(true));
         assertThat(node).isInstanceOf(BooleanNode.class);
@@ -149,5 +160,4 @@ public class LeafNodeTest {
         EvaluationNode node = EvaluationNodeFactory.create(signalTimestampNode());
         assertThat(node.evaluate(mCtx)).isEqualTo(12345L);
     }
-
 }
