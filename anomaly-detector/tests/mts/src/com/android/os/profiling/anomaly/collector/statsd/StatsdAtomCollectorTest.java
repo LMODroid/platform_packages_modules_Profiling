@@ -19,10 +19,12 @@ package com.android.os.profiling.anomaly.collector.statsd;
 import static android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C;
 
 import static com.google.common.truth.Truth.assertThat;
+import static org.junit.Assert.assertThrows;
 
 import android.os.Bundle;
 import android.os.OutcomeReceiver;
 import android.os.PersistableBundle;
+import android.os.Process;
 import android.os.profiling.anomaly.beta.flags.Flags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.SparseArray;
@@ -133,7 +135,7 @@ public final class StatsdAtomCollectorTest {
 
     @Test
     public void subscribeAndReceiveMockAtomCallback() {
-        Bundle params = StatsdAtomConfig.createBundle(new int[] {MOCK_ATOM_ID_1, MOCK_ATOM_ID_2});
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1);
         FlexibleConfig config = new FlexibleConfig(params);
 
         SubscriptionId subId = mCollector.subscribe(config, mReceiver);
@@ -142,7 +144,6 @@ public final class StatsdAtomCollectorTest {
         StatsdWrapper.SubscriptionInfo activeInfo = StatsdWrapper.getActiveConfigForTesting();
         assertThat(activeInfo).isNotNull();
         assertThat(activeInfo.callbacks).containsKey(MOCK_ATOM_ID_1);
-        assertThat(activeInfo.callbacks).containsKey(MOCK_ATOM_ID_2);
 
         // Inject mock atom entry directly via the registered callback
         SparseArray<Object> atomFields = new SparseArray<>();
@@ -170,7 +171,7 @@ public final class StatsdAtomCollectorTest {
 
     @Test
     public void subscribeAndReceiveProtoPayloadViaOnSubscriptionDataStatic() {
-        Bundle params = StatsdAtomConfig.createBundle(new int[] {PROTO_PAYLOAD_ATOM_ID});
+        Bundle params = StatsdAtomConfig.createBundle(PROTO_PAYLOAD_ATOM_ID);
         FlexibleConfig config = new FlexibleConfig(params);
 
         mCollector.subscribe(config, mReceiver);
@@ -194,7 +195,7 @@ public final class StatsdAtomCollectorTest {
     @Test
     public void ruleDataSourceIntegration() {
         PersistableBundle configParams =
-                StatsdAtomConfig.createPersistableBundle(new int[] {MOCK_ATOM_ID_1});
+                StatsdAtomConfig.createPersistableBundle(MOCK_ATOM_ID_1);
         RuleDataSource dataSource =
                 new RuleDataSource.Builder(SOURCE_STATSD, StatsdAtomCollector.COLLECTOR_NAME)
                         .setTrigger(true)
@@ -204,23 +205,30 @@ public final class StatsdAtomCollectorTest {
         assertThat(dataSource.getAlias()).isEqualTo(SOURCE_STATSD);
         assertThat(dataSource.getCollectorName()).isEqualTo(StatsdAtomCollector.COLLECTOR_NAME);
         assertThat(dataSource.isTrigger()).isTrue();
-        assertThat(dataSource.getConfigParams().getIntArray(StatsdAtomConfig.KEY_ATOM_IDS))
-                .isEqualTo(new int[] {MOCK_ATOM_ID_1});
+        assertThat(dataSource.getConfigParams().getInt(StatsdAtomConfig.KEY_ATOM_ID))
+                .isEqualTo(MOCK_ATOM_ID_1);
     }
 
     @Test
-    public void subscribe_emptyAtomIds_stopsCollecting() {
+    public void subscribe_invalidAtomId_throwsIllegalArgumentException() {
         Bundle emptyParams = new Bundle();
         FlexibleConfig config = new FlexibleConfig(emptyParams);
 
-        SubscriptionId subId = mCollector.subscribe(config, mReceiver);
-        assertThat(subId).isNotNull();
-        assertThat(StatsdWrapper.getActiveConfigForTesting()).isNull();
+        assertThrows(IllegalArgumentException.class, () -> mCollector.subscribe(config, mReceiver));
+    }
+
+    @Test
+    public void subscribe_negativeAtomId_throwsIllegalArgumentException() {
+        Bundle params = new Bundle();
+        params.putInt(StatsdAtomConfig.KEY_ATOM_ID, -100);
+        FlexibleConfig config = new FlexibleConfig(params);
+
+        assertThrows(IllegalArgumentException.class, () -> mCollector.subscribe(config, mReceiver));
     }
 
     @Test
     public void unsubscribe_stopsDelivery() {
-        Bundle params = StatsdAtomConfig.createBundle(new int[] {MOCK_ATOM_ID_1});
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1);
         FlexibleConfig config = new FlexibleConfig(params);
 
         SubscriptionId subId = mCollector.subscribe(config, mReceiver);
@@ -254,7 +262,7 @@ public final class StatsdAtomCollectorTest {
 
     @Test
     public void getData_returnsNull() {
-        Bundle params = StatsdAtomConfig.createBundle(new int[] {MOCK_ATOM_ID_1});
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1);
         FlexibleConfig config = new FlexibleConfig(params);
         SubscriptionId subId = mCollector.subscribe(config, mReceiver);
 
@@ -269,7 +277,7 @@ public final class StatsdAtomCollectorTest {
 
     @Test
     public void multiSubscriberFanOut() {
-        Bundle params = StatsdAtomConfig.createBundle(new int[] {MULTI_SUB_ATOM_ID});
+        Bundle params = StatsdAtomConfig.createBundle(MULTI_SUB_ATOM_ID);
         FlexibleConfig config1 = new FlexibleConfig(params);
         FlexibleConfig config2 = new FlexibleConfig(params);
 
@@ -305,28 +313,31 @@ public final class StatsdAtomCollectorTest {
     public void twoSubscriptionsWithDifferentAndOverlappingAtoms() {
         final int atom100 = 100;
         final int atom101 = 101;
-        final int atom102 = 102;
 
         FlexibleConfig config1 =
-                new FlexibleConfig(StatsdAtomConfig.createBundle(new int[] {atom100, atom101}));
+                new FlexibleConfig(StatsdAtomConfig.createBundle(atom100));
         FlexibleConfig config2 =
-                new FlexibleConfig(StatsdAtomConfig.createBundle(new int[] {atom101, atom102}));
+                new FlexibleConfig(StatsdAtomConfig.createBundle(atom101));
+        FlexibleConfig config3 =
+                new FlexibleConfig(StatsdAtomConfig.createBundle(atom101));
 
         TestReceiver receiver1 = new TestReceiver();
         TestReceiver receiver2 = new TestReceiver();
+        TestReceiver receiver3 = new TestReceiver();
 
         SubscriptionId sub1 = mCollector.subscribe(config1, receiver1);
         SubscriptionId sub2 = mCollector.subscribe(config2, receiver2);
+        SubscriptionId sub3 = mCollector.subscribe(config3, receiver3);
         assertThat(sub1).isNotEqualTo(sub2);
+        assertThat(sub2).isNotEqualTo(sub3);
 
         StatsdWrapper.SubscriptionInfo activeInfo = StatsdWrapper.getActiveConfigForTesting();
         assertThat(activeInfo).isNotNull();
         assertThat(activeInfo.callbacks).containsKey(atom100);
         assertThat(activeInfo.callbacks).containsKey(atom101);
-        assertThat(activeInfo.callbacks).containsKey(atom102);
         assertThat(activeInfo.callbacks.get(atom101)).hasSize(1); // Singleton dispatcher
 
-        // 1. Deliver overlapping atom 101 -> both receivers should get it
+        // 1. Deliver overlapping atom 101 -> receiver2 and receiver3 should get it
         SparseArray<Object> fields101 = new SparseArray<>();
         fields101.put(1, VAL_OVERLAP);
         SparseArray<Object> entry101 = new SparseArray<>();
@@ -335,9 +346,12 @@ public final class StatsdAtomCollectorTest {
         for (StatsdWrapper.StatsdCallback cb : activeInfo.callbacks.get(atom101)) {
             cb.onAtom(atom101, entry101);
         }
-        assertThat(receiver1.mReceivedData).hasSize(1);
+        assertThat(receiver1.mReceivedData).isEmpty();
         assertThat(receiver2.mReceivedData).hasSize(1);
-        assertThat(receiver1.mReceivedData.get(0).getPayload().getString(FIELD_1))
+        assertThat(receiver3.mReceivedData).hasSize(1);
+        assertThat(receiver2.mReceivedData.get(0).getPayload().getString(FIELD_1))
+                .isEqualTo(VAL_OVERLAP);
+        assertThat(receiver3.mReceivedData.get(0).getPayload().getString(FIELD_1))
                 .isEqualTo(VAL_OVERLAP);
 
         // 2. Deliver atom 100 -> only receiver 1 should get it
@@ -349,21 +363,23 @@ public final class StatsdAtomCollectorTest {
         for (StatsdWrapper.StatsdCallback cb : activeInfo.callbacks.get(atom100)) {
             cb.onAtom(atom100, entry100);
         }
-        assertThat(receiver1.mReceivedData).hasSize(2);
+        assertThat(receiver1.mReceivedData).hasSize(1);
         assertThat(receiver2.mReceivedData).hasSize(1);
+        assertThat(receiver3.mReceivedData).hasSize(1);
 
-        // 3. Unsubscribe sub1 and deliver atom 101 -> only receiver 2 should get it now
-        mCollector.unsubscribe(sub1);
+        // 3. Unsubscribe sub2 and deliver atom 101 -> only receiver 3 should get it now
+        mCollector.unsubscribe(sub2);
         for (StatsdWrapper.StatsdCallback cb : activeInfo.callbacks.get(atom101)) {
             cb.onAtom(atom101, entry101);
         }
-        assertThat(receiver1.mReceivedData).hasSize(2); // No new delivery to sub1
-        assertThat(receiver2.mReceivedData).hasSize(2); // Delivered to sub2
+        assertThat(receiver1.mReceivedData).hasSize(1);
+        assertThat(receiver2.mReceivedData).hasSize(1); // No new delivery to sub2
+        assertThat(receiver3.mReceivedData).hasSize(2); // Delivered to sub3
     }
 
     @Test
     public void primitiveAndBinaryTypePreservation() {
-        Bundle params = StatsdAtomConfig.createBundle(new int[] {MOCK_ATOM_ID_1});
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1);
         mCollector.subscribe(new FlexibleConfig(params), mReceiver);
 
         StatsdWrapper.SubscriptionInfo activeInfo = StatsdWrapper.getActiveConfigForTesting();
@@ -393,7 +409,7 @@ public final class StatsdAtomCollectorTest {
 
     @Test
     public void skipNestedAndArrayFieldTypes() {
-        Bundle params = StatsdAtomConfig.createBundle(new int[] {MOCK_ATOM_ID_1});
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1);
         mCollector.subscribe(new FlexibleConfig(params), mReceiver);
 
         StatsdWrapper.SubscriptionInfo activeInfo = StatsdWrapper.getActiveConfigForTesting();
@@ -424,7 +440,7 @@ public final class StatsdAtomCollectorTest {
 
     @Test
     public void onAtom_invalidContainerType_dropsPayload() {
-        Bundle params = StatsdAtomConfig.createBundle(new int[] {MOCK_ATOM_ID_1});
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1);
         mCollector.subscribe(new FlexibleConfig(params), mReceiver);
 
         StatsdWrapper.SubscriptionInfo activeInfo = StatsdWrapper.getActiveConfigForTesting();
@@ -443,7 +459,7 @@ public final class StatsdAtomCollectorTest {
 
     @Test
     public void onAtom_extractionException_invokesOnError() {
-        Bundle params = StatsdAtomConfig.createBundle(new int[] {MOCK_ATOM_ID_1});
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1);
         mCollector.subscribe(new FlexibleConfig(params), mReceiver);
 
         StatsdWrapper.SubscriptionInfo activeInfo = StatsdWrapper.getActiveConfigForTesting();
@@ -464,7 +480,7 @@ public final class StatsdAtomCollectorTest {
 
     @Test
     public void onResult_listenerThrowsException_doesNotDisruptOthers() {
-        Bundle params = StatsdAtomConfig.createBundle(new int[] {MOCK_ATOM_ID_1});
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1);
         FlexibleConfig config1 = new FlexibleConfig(params);
         FlexibleConfig config2 = new FlexibleConfig(params);
 
@@ -503,7 +519,7 @@ public final class StatsdAtomCollectorTest {
 
     @Test
     public void onError_listenerThrowsException_doesNotDisruptOthers() {
-        Bundle params = StatsdAtomConfig.createBundle(new int[] {MOCK_ATOM_ID_1});
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1);
         FlexibleConfig config1 = new FlexibleConfig(params);
         FlexibleConfig config2 = new FlexibleConfig(params);
 
@@ -540,7 +556,7 @@ public final class StatsdAtomCollectorTest {
 
     @Test
     public void requestUpdate_activeSubscription_noOp() {
-        Bundle params = StatsdAtomConfig.createBundle(new int[] {MOCK_ATOM_ID_1});
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1);
         SubscriptionId subId = mCollector.subscribe(new FlexibleConfig(params), mReceiver);
 
         mCollector.requestUpdate(subId);
@@ -551,5 +567,244 @@ public final class StatsdAtomCollectorTest {
     public void getData_unknownId_returnsNull() {
         SubscriptionId unknownId = SubscriptionId.generateNew();
         assertThat(mCollector.getData(unknownId)).isNull();
+    }
+
+    @Test
+    public void subscribeWithUidMappingAndReceiveAtom_integerUid() {
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1, 2);
+        FlexibleConfig config = new FlexibleConfig(params);
+
+        mCollector.subscribe(config, mReceiver);
+
+        StatsdWrapper.SubscriptionInfo activeInfo = StatsdWrapper.getActiveConfigForTesting();
+        assertThat(activeInfo).isNotNull();
+
+        // Inject mock atom entry with UID=10150 in field 2
+        SparseArray<Object> atomFields = new SparseArray<>();
+        atomFields.put(1, VAL_TEST_STRING);
+        atomFields.put(2, 10150); // UID field
+
+        SparseArray<Object> entry = new SparseArray<>();
+        entry.put(MOCK_ATOM_ID_1, atomFields);
+
+        for (StatsdWrapper.StatsdCallback cb : activeInfo.callbacks.get(MOCK_ATOM_ID_1)) {
+            cb.onAtom(MOCK_ATOM_ID_1, entry);
+        }
+
+        assertThat(mReceiver.mReceivedErrors).isEmpty();
+        assertThat(mReceiver.mReceivedData).hasSize(1);
+
+        FlexibleData data = mReceiver.mReceivedData.get(0);
+        assertThat(data.getUid()).isEqualTo(10150);
+    }
+
+    @Test
+    public void subscribeWithUidMappingAndReceiveAtom_longUid() {
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1, 3);
+        FlexibleConfig config = new FlexibleConfig(params);
+
+        mCollector.subscribe(config, mReceiver);
+
+        StatsdWrapper.SubscriptionInfo activeInfo = StatsdWrapper.getActiveConfigForTesting();
+        assertThat(activeInfo).isNotNull();
+
+        // Inject mock atom entry with UID=10150L in field 3
+        SparseArray<Object> atomFields = new SparseArray<>();
+        atomFields.put(1, VAL_TEST_STRING);
+        atomFields.put(3, 10150L); // UID field as Long
+
+        SparseArray<Object> entry = new SparseArray<>();
+        entry.put(MOCK_ATOM_ID_1, atomFields);
+
+        for (StatsdWrapper.StatsdCallback cb : activeInfo.callbacks.get(MOCK_ATOM_ID_1)) {
+            cb.onAtom(MOCK_ATOM_ID_1, entry);
+        }
+
+        assertThat(mReceiver.mReceivedErrors).isEmpty();
+        assertThat(mReceiver.mReceivedData).hasSize(1);
+
+        FlexibleData data = mReceiver.mReceivedData.get(0);
+        assertThat(data.getUid()).isEqualTo(10150);
+    }
+
+    @Test
+    public void subscribeWithUidMappingAndReceiveAtom_missingUidField_defaultsToInvalidUid() {
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1, 2);
+        FlexibleConfig config = new FlexibleConfig(params);
+
+        mCollector.subscribe(config, mReceiver);
+
+        StatsdWrapper.SubscriptionInfo activeInfo = StatsdWrapper.getActiveConfigForTesting();
+        assertThat(activeInfo).isNotNull();
+
+        // Inject mock atom entry without field 2
+        SparseArray<Object> atomFields = new SparseArray<>();
+        atomFields.put(1, VAL_TEST_STRING);
+
+        SparseArray<Object> entry = new SparseArray<>();
+        entry.put(MOCK_ATOM_ID_1, atomFields);
+
+        for (StatsdWrapper.StatsdCallback cb : activeInfo.callbacks.get(MOCK_ATOM_ID_1)) {
+            cb.onAtom(MOCK_ATOM_ID_1, entry);
+        }
+
+        assertThat(mReceiver.mReceivedErrors).isEmpty();
+        assertThat(mReceiver.mReceivedData).hasSize(1);
+
+        FlexibleData data = mReceiver.mReceivedData.get(0);
+        assertThat(data.getUid()).isEqualTo(Process.INVALID_UID);
+    }
+
+    @Test
+    public void subscribeWithUidMappingAndReceiveAtom_invalidUidType_defaultsToInvalidUid() {
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1, 2);
+        FlexibleConfig config = new FlexibleConfig(params);
+
+        mCollector.subscribe(config, mReceiver);
+
+        StatsdWrapper.SubscriptionInfo activeInfo = StatsdWrapper.getActiveConfigForTesting();
+        assertThat(activeInfo).isNotNull();
+
+        // Inject mock atom entry with String in field 2
+        SparseArray<Object> atomFields = new SparseArray<>();
+        atomFields.put(1, VAL_TEST_STRING);
+        atomFields.put(2, "not_a_uid");
+
+        SparseArray<Object> entry = new SparseArray<>();
+        entry.put(MOCK_ATOM_ID_1, atomFields);
+
+        for (StatsdWrapper.StatsdCallback cb : activeInfo.callbacks.get(MOCK_ATOM_ID_1)) {
+            cb.onAtom(MOCK_ATOM_ID_1, entry);
+        }
+
+        assertThat(mReceiver.mReceivedErrors).isEmpty();
+        assertThat(mReceiver.mReceivedData).hasSize(1);
+
+        FlexibleData data = mReceiver.mReceivedData.get(0);
+        assertThat(data.getUid()).isEqualTo(Process.INVALID_UID);
+    }
+
+    @Test
+    public void subscribeWithoutUidField_defaultsToInvalidUid() {
+        Bundle params = StatsdAtomConfig.createBundle(MOCK_ATOM_ID_1);
+        FlexibleConfig config = new FlexibleConfig(params);
+
+        mCollector.subscribe(config, mReceiver);
+
+        StatsdWrapper.SubscriptionInfo activeInfo = StatsdWrapper.getActiveConfigForTesting();
+        assertThat(activeInfo).isNotNull();
+
+        SparseArray<Object> atomFields = new SparseArray<>();
+        atomFields.put(1, 10150);
+
+        SparseArray<Object> entry = new SparseArray<>();
+        entry.put(MOCK_ATOM_ID_1, atomFields);
+
+        for (StatsdWrapper.StatsdCallback cb : activeInfo.callbacks.get(MOCK_ATOM_ID_1)) {
+            cb.onAtom(MOCK_ATOM_ID_1, entry);
+        }
+
+        assertThat(mReceiver.mReceivedErrors).isEmpty();
+        assertThat(mReceiver.mReceivedData).hasSize(1);
+
+        FlexibleData data = mReceiver.mReceivedData.get(0);
+        assertThat(data.getUid()).isEqualTo(Process.INVALID_UID);
+    }
+
+    @Test
+    public void multiSubscriberWithSameAtomAndUidField() {
+        Bundle params1 = StatsdAtomConfig.createBundle(MULTI_SUB_ATOM_ID, 2);
+        Bundle params2 = StatsdAtomConfig.createBundle(MULTI_SUB_ATOM_ID, 2);
+
+        TestReceiver receiver1 = new TestReceiver();
+        TestReceiver receiver2 = new TestReceiver();
+
+        mCollector.subscribe(new FlexibleConfig(params1), receiver1);
+        mCollector.subscribe(new FlexibleConfig(params2), receiver2);
+
+        StatsdWrapper.SubscriptionInfo activeInfo = StatsdWrapper.getActiveConfigForTesting();
+        assertThat(activeInfo).isNotNull();
+
+        SparseArray<Object> atomFields = new SparseArray<>();
+        atomFields.put(1, VAL_TEST_STRING);
+        atomFields.put(2, 10001);
+
+        SparseArray<Object> entry = new SparseArray<>();
+        entry.put(MULTI_SUB_ATOM_ID, atomFields);
+
+        for (StatsdWrapper.StatsdCallback cb : activeInfo.callbacks.get(MULTI_SUB_ATOM_ID)) {
+            cb.onAtom(MULTI_SUB_ATOM_ID, entry);
+        }
+
+        assertThat(receiver1.mReceivedData).hasSize(1);
+        assertThat(receiver2.mReceivedData).hasSize(1);
+        assertThat(receiver1.mReceivedData.get(0).getUid()).isEqualTo(10001);
+        assertThat(receiver2.mReceivedData.get(0).getUid()).isEqualTo(10001);
+    }
+
+    @Test
+    public void multiSubscriber_oneWithUidFieldAndOneWithout_eachReceivesOwnConfiguredUid() {
+        // First subscriber does not specify a UID field (defaults to 0 / unconfigured)
+        Bundle params1 = StatsdAtomConfig.createBundle(MULTI_SUB_ATOM_ID);
+        // Second subscriber specifies field 2
+        Bundle params2 = StatsdAtomConfig.createBundle(MULTI_SUB_ATOM_ID, 2);
+
+        TestReceiver receiver1 = new TestReceiver();
+        TestReceiver receiver2 = new TestReceiver();
+
+        mCollector.subscribe(new FlexibleConfig(params1), receiver1);
+        mCollector.subscribe(new FlexibleConfig(params2), receiver2);
+
+        StatsdWrapper.SubscriptionInfo activeInfo = StatsdWrapper.getActiveConfigForTesting();
+        assertThat(activeInfo).isNotNull();
+
+        SparseArray<Object> atomFields = new SparseArray<>();
+        atomFields.put(1, VAL_TEST_STRING);
+        atomFields.put(2, 10001);
+
+        SparseArray<Object> entry = new SparseArray<>();
+        entry.put(MULTI_SUB_ATOM_ID, atomFields);
+
+        for (StatsdWrapper.StatsdCallback cb : activeInfo.callbacks.get(MULTI_SUB_ATOM_ID)) {
+            cb.onAtom(MULTI_SUB_ATOM_ID, entry);
+        }
+
+        assertThat(receiver1.mReceivedData).hasSize(1);
+        assertThat(receiver2.mReceivedData).hasSize(1);
+        assertThat(receiver1.mReceivedData.get(0).getUid()).isEqualTo(Process.INVALID_UID);
+        assertThat(receiver2.mReceivedData.get(0).getUid()).isEqualTo(10001);
+    }
+
+    @Test
+    public void multiSubscriber_differentUidFields_eachReceivesConfiguredUid() {
+        // First subscriber specifies field 1
+        Bundle params1 = StatsdAtomConfig.createBundle(MULTI_SUB_ATOM_ID, 1);
+        // Second subscriber specifies field 2
+        Bundle params2 = StatsdAtomConfig.createBundle(MULTI_SUB_ATOM_ID, 2);
+
+        TestReceiver receiver1 = new TestReceiver();
+        TestReceiver receiver2 = new TestReceiver();
+
+        mCollector.subscribe(new FlexibleConfig(params1), receiver1);
+        mCollector.subscribe(new FlexibleConfig(params2), receiver2);
+
+        StatsdWrapper.SubscriptionInfo activeInfo = StatsdWrapper.getActiveConfigForTesting();
+        assertThat(activeInfo).isNotNull();
+
+        SparseArray<Object> atomFields = new SparseArray<>();
+        atomFields.put(1, 10001);
+        atomFields.put(2, 10002);
+
+        SparseArray<Object> entry = new SparseArray<>();
+        entry.put(MULTI_SUB_ATOM_ID, atomFields);
+
+        for (StatsdWrapper.StatsdCallback cb : activeInfo.callbacks.get(MULTI_SUB_ATOM_ID)) {
+            cb.onAtom(MULTI_SUB_ATOM_ID, entry);
+        }
+
+        assertThat(receiver1.mReceivedData).hasSize(1);
+        assertThat(receiver2.mReceivedData).hasSize(1);
+        assertThat(receiver1.mReceivedData.get(0).getUid()).isEqualTo(10001);
+        assertThat(receiver2.mReceivedData.get(0).getUid()).isEqualTo(10002);
     }
 }

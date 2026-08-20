@@ -3406,7 +3406,8 @@ public class ProfilingService extends IProfilingService.Stub {
                                                         ProfilingManager
                                                                 .PROFILING_TYPE_SYSTEM_TRACE,
                                                         true,
-                                                        null)
+                                                        null,
+                                                        /* shouldLog= */ false)
                                         == RateLimiterBase.RATE_LIMIT_RESULT_ALLOWED);
 
         return new BackgroundTraceEligibility(anyAppHasQuota, packageNames.toArray(new String[0]));

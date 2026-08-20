@@ -269,7 +269,7 @@ public final class AnomalyDetectorServiceTests {
             ds.put("is_trigger", true);
 
             JSONObject params = new JSONObject();
-            params.put(StatsdAtomConfig.KEY_ATOM_IDS, new JSONArray().put(10001));
+            params.put(StatsdAtomConfig.KEY_ATOM_ID, 10001);
             ds.put("config", params);
             sources.put(ds);
 
@@ -303,9 +303,9 @@ public final class AnomalyDetectorServiceTests {
                             .equals(storedDs.getCollectorName()));
             assertTrue(
                     storedDs.getConfigParams()
-                                    .getIntArray(
+                                    .getInt(
                                             com.android.os.profiling.anomaly.collector.statsd
-                                                    .StatsdAtomConfig.KEY_ATOM_IDS)[0]
+                                                    .StatsdAtomConfig.KEY_ATOM_ID)
                             == 10001);
         } catch (Exception e) {
             throw new RuntimeException(e);

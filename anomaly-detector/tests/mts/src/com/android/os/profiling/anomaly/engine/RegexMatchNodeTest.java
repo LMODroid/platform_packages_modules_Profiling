@@ -16,6 +16,8 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.literalNode;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import androidx.test.runner.AndroidJUnit4;
@@ -34,22 +36,27 @@ public class RegexMatchNodeTest {
     @Test
     public void evaluate_regexMatchNode() {
         RegexMatchNode nodeTrue =
-                new RegexMatchNode(new ConstNode("android.app.Activity"), ".*Activity.*");
+                new RegexMatchNode(
+                        EvaluationNodeFactory.create(literalNode("android.app.Activity")),
+                        ".*Activity.*");
         assertThat(nodeTrue.evaluate(mCtx)).isEqualTo(true);
 
         RegexMatchNode nodeFalse =
-                new RegexMatchNode(new ConstNode("android.app.Service"), ".*Activity.*");
+                new RegexMatchNode(
+                        EvaluationNodeFactory.create(literalNode("android.app.Service")),
+                        ".*Activity.*");
         assertThat(nodeFalse.evaluate(mCtx)).isEqualTo(false);
 
         RegexMatchNode nodeNull = new RegexMatchNode(new NullNode(), ".*");
         assertThat(nodeNull.evaluate(mCtx)).isNull();
 
-        RegexMatchNode nodeNotString = new RegexMatchNode(new ConstNode(123), ".*");
+        RegexMatchNode nodeNotString =
+                new RegexMatchNode(EvaluationNodeFactory.create(literalNode(123)), ".*");
         assertThat(nodeNotString.evaluate(mCtx)).isNull();
     }
 
     @Test(expected = PatternSyntaxException.class)
     public void evaluate_regexMatchNode_invalidPattern_throwsException() {
-        new RegexMatchNode(new ConstNode("test"), "[abc");
+        new RegexMatchNode(EvaluationNodeFactory.create(literalNode("test")), "[abc");
     }
 }

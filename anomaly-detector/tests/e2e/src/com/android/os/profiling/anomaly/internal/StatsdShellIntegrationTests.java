@@ -176,8 +176,7 @@ public final class StatsdShellIntegrationTests {
         StatsdWrapper.setSkipNativeForTesting(true);
         try {
             StatsdAtomCollector collector = new StatsdAtomCollector();
-            Bundle configParams = new Bundle();
-            configParams.putIntArray(StatsdAtomConfig.KEY_ATOM_IDS, new int[] {10009});
+            Bundle configParams = StatsdAtomConfig.createBundle(10009);
             collector.subscribe(new FlexibleConfig(configParams), result -> {});
 
             StatsdWrapper.SubscriptionInfo activeSub = StatsdWrapper.getActiveConfigForTesting();

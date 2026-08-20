@@ -20,6 +20,8 @@ import static android.profiling.cts.ProfilingTestUtils.getDeviceConfig;
 import static android.profiling.cts.ProfilingTestUtils.overrideDeviceConfig;
 import static android.profiling.cts.ProfilingTestUtils.resetOverriddenConfigs;
 import static android.profiling.cts.ProfilingTestUtils.sleep;
+import static android.profiling.utils.RateLimiterBase.StatsLogger.PROFILING_RATE_LIMITER_RESULT_DENIED_DATA_LOAD_FAILED;
+import static android.profiling.utils.RateLimiterBase.StatsLogger.UNSPECIFIED_FIELD;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doNothing;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
@@ -1139,14 +1141,146 @@ public final class ProfilingServiceTests {
 
         assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
 
-        // Check quota.
+        // Check quota with shouldLog = false.
         int status =
                 mRateLimiter.hasQuota(
-                        FAKE_UID, ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP, false, null);
+                        FAKE_UID,
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        false,
+                        null,
+                        /* shouldLog= */ false);
         assertEquals(RateLimiter.RATE_LIMIT_RESULT_ALLOWED, status);
 
         // Verify that no record was added.
         assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
+
+        // Verify that no statsd atom was emitted.
+        verify(
+                () ->
+                        ProfilingStatsLog.write(
+                                eq(ProfilingStatsLog.PROFILING_RATE_LIMITER_CHECK),
+                                anyInt(),
+                                anyBoolean(),
+                                anyInt(),
+                                anyLong(),
+                                anyInt(),
+                                anyInt(),
+                                anyInt(),
+                                anyInt(),
+                                anyInt(),
+                                anyBoolean()),
+                never());
+    }
+
+    /** Test that hasQuota with shouldLog=true emits telemetry. */
+    @Test
+    public void testRateLimiter_HasQuotaWithLoggingLogsStats() throws Exception {
+        overrideRateLimiterDefaults();
+
+        long currentTimeMillis = System.currentTimeMillis();
+        getRateLimiterPastRunsHour().removeOlderThan(currentTimeMillis);
+
+        // Check quota with shouldLog = true.
+        int status =
+                mRateLimiter.hasQuota(
+                        FAKE_UID,
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        false,
+                        null,
+                        /* shouldLog= */ true);
+        assertEquals(RateLimiter.RATE_LIMIT_RESULT_ALLOWED, status);
+
+        // Verify that statsd atom was emitted.
+        verify(
+                () ->
+                        ProfilingStatsLog.write(
+                                eq(ProfilingStatsLog.PROFILING_RATE_LIMITER_CHECK),
+                                anyInt(),
+                                anyBoolean(),
+                                anyInt(),
+                                anyLong(),
+                                anyInt(),
+                                anyInt(),
+                                anyInt(),
+                                anyInt(),
+                                anyInt(),
+                                anyBoolean()),
+                times(3));
+    }
+
+    /** Test that hasQuota when data load is incomplete returns blocked and does not log stats. */
+    @Test
+    public void testRateLimiter_DataLoadIncomplete_HasQuotaDoesNotLogStats() throws Exception {
+        overrideRateLimiterDefaults();
+
+        // Simulate incomplete / failed data loading.
+        mRateLimiter.mDataLoaded.set(false);
+
+        // Check quota (shouldLog = false).
+        int status =
+                mRateLimiter.hasQuota(
+                        FAKE_UID,
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        false,
+                        null,
+                        /* shouldLog= */ false);
+        assertEquals(RateLimiter.RATE_LIMIT_RESULT_BLOCKED_SYSTEM, status);
+
+        // Verify that no statsd atom was emitted.
+        verify(
+                () ->
+                        ProfilingStatsLog.write(
+                                eq(ProfilingStatsLog.PROFILING_RATE_LIMITER_CHECK),
+                                anyInt(),
+                                anyBoolean(),
+                                anyInt(),
+                                anyLong(),
+                                anyInt(),
+                                anyInt(),
+                                anyInt(),
+                                anyInt(),
+                                anyInt(),
+                                anyBoolean()),
+                never());
+    }
+
+    /**
+     * Test that hasQuota with shouldLog=true when data load is incomplete returns blocked and logs
+     * stats.
+     */
+    @Test
+    public void testRateLimiter_DataLoadIncomplete_HasQuotaWithLoggingLogsStats() throws Exception {
+        overrideRateLimiterDefaults();
+
+        // Simulate incomplete / failed data loading.
+        mRateLimiter.mDataLoaded.set(false);
+
+        // Check quota with shouldLog = true.
+        int status =
+                mRateLimiter.hasQuota(
+                        FAKE_UID,
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        false,
+                        null,
+                        /* shouldLog= */ true);
+        assertEquals(RateLimiter.RATE_LIMIT_RESULT_BLOCKED_SYSTEM, status);
+
+        // Verify that statsd atom was emitted with DENIED_DATA_LOAD_FAILED.
+        verify(
+                () ->
+                        ProfilingStatsLog.write(
+                                eq(ProfilingStatsLog.PROFILING_RATE_LIMITER_CHECK),
+                                eq(FAKE_UID),
+                                anyBoolean(),
+                                eq(PROFILING_RATE_LIMITER_RESULT_DENIED_DATA_LOAD_FAILED),
+                                anyLong(),
+                                eq(UNSPECIFIED_FIELD),
+                                eq(UNSPECIFIED_FIELD),
+                                eq(UNSPECIFIED_FIELD),
+                                eq(UNSPECIFIED_FIELD),
+                                eq(UNSPECIFIED_FIELD),
+                                anyBoolean()),
+                times(1));
     }
 
     /** Test that recordQuota records cost. */
@@ -1386,6 +1520,23 @@ public final class ProfilingServiceTests {
 
         // Confirm that persist to disk was attempted.
         verify(mRateLimiter, times(1)).maybePersistToDisk();
+
+        // Confirm that statsd atoms were emitted for the check.
+        verify(
+                () ->
+                        ProfilingStatsLog.write(
+                                eq(ProfilingStatsLog.PROFILING_RATE_LIMITER_CHECK),
+                                anyInt(),
+                                anyBoolean(),
+                                anyInt(),
+                                anyLong(),
+                                anyInt(),
+                                anyInt(),
+                                anyInt(),
+                                anyInt(),
+                                anyInt(),
+                                anyBoolean()),
+                times(3));
     }
 
     /** Test that rate limiter check for request denies for process hour limit as expected. */
@@ -3934,7 +4085,8 @@ public final class ProfilingServiceTests {
                         eq(FAKE_UID),
                         eq(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE),
                         eq(true),
-                        any());
+                        any(),
+                        anyBoolean());
 
         // Call startSystemTriggeredTrace directly.
         mSpyProfilingService.startSystemTriggeredTrace();
@@ -3964,7 +4116,8 @@ public final class ProfilingServiceTests {
                         eq(FAKE_UID),
                         eq(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE),
                         eq(true),
-                        any());
+                        any(),
+                        anyBoolean());
 
         // Call startSystemTriggeredTrace directly.
         mSpyProfilingService.startSystemTriggeredTrace();
@@ -4007,7 +4160,8 @@ public final class ProfilingServiceTests {
                         eq(FAKE_UID),
                         eq(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE),
                         eq(true),
-                        any());
+                        any(),
+                        anyBoolean());
 
         // Ensure debug package is null
         mSpyProfilingService.handleDebugPackageChangeLocked(null);

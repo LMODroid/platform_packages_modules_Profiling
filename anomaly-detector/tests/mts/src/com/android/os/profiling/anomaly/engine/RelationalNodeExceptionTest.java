@@ -16,6 +16,8 @@
 
 package com.android.os.profiling.anomaly.engine;
 
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.literalNode;
+
 import androidx.test.runner.AndroidJUnit4;
 
 import org.junit.Test;
@@ -36,7 +38,11 @@ public class RelationalNodeExceptionTest {
 
     @Test(expected = IllegalStateException.class)
     public void evaluate_invalidOp() {
-        RelationalNode node = new RelationalNode(999, new ConstNode(1.0), new ConstNode(1.0));
+        RelationalNode node =
+                new RelationalNode(
+                        999,
+                        EvaluationNodeFactory.create(literalNode(1.0)),
+                        EvaluationNodeFactory.create(literalNode(1.0)));
         node.evaluate(mCtx);
     }
 }

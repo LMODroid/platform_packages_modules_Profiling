@@ -43,7 +43,7 @@ public class RegexMatchNode extends EvaluationNode {
         EvaluationNodeFactory.validateChildCount(astNode, 1);
         String pattern =
                 EvaluationNodeFactory.getParamString(
-                        astNode, EvaluationNodeFactory.PARAM_KEY_PATTERN);
+                        astNode, AstNode.PARAM_KEY_PATTERN);
         if (pattern == null) {
             throw new IllegalArgumentException("REGEX_MATCH node requires 'pattern' parameter");
         }
