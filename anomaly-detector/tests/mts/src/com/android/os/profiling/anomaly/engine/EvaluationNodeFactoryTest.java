@@ -65,4 +65,11 @@ public class EvaluationNodeFactoryTest {
         EvaluationNode result = EvaluationNodeFactory.create(invalidSignal);
         assertThat(result).isInstanceOf(NullNode.class);
     }
+
+    @Test
+    public void create_systemConstantNode_missingParam_returnsNullNode() {
+        AstNode invalid = new AstNode.Builder(AstNode.NODE_TYPE_SYSTEM_CONSTANT).build();
+        EvaluationNode result = EvaluationNodeFactory.create(invalid);
+        assertThat(result).isInstanceOf(NullNode.class);
+    }
 }

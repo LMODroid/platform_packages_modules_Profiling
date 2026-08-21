@@ -35,7 +35,10 @@ SUPPORTED_CONDITION_TYPES = {
             "binder_call_limit": "int",
             "binder_call_interval_millis": "long",
         }
-    }
+    },
+    "flexible_rule": {
+        "params": {}
+    },
 }
 # LINT.ThenChange(/anomaly-detector/framework/java/android/os/profiling/anomaly/Rule.java:supported_condition_types)
 
@@ -105,6 +108,12 @@ def validate_rule(rule):
         f"Unsupported condition_type: '{condition_type}'. "
         f"Supported types are: {', '.join(SUPPORTED_CONDITION_TYPES.keys())}"
     )
+
+  if condition_type == "flexible_rule":
+    if "rule_id" not in rule:
+      raise KeyError("Missing required key: 'rule_id' for 'flexible_rule'.")
+    if not isinstance(rule["rule_id"], int):
+      raise ValueError("'rule_id' must be an integer.")
 
   # Validate anomaly actions
   if not isinstance(rule["anomaly_actions"], list):
@@ -193,6 +202,17 @@ def create_rule_textproto(rule):
   for action in rule["anomaly_actions"]:
     action_id = SUPPORTED_ACTIONS[action]
     parts.append(f"  anomaly_actions: {action_id}")
+
+  if "rule_id" in rule:
+    parts.append(f'  rule_id: {rule["rule_id"]}')
+
+  if "config" in rule:
+    config_str = rule["config"]
+    if isinstance(config_str, dict):
+      import json
+      config_str = json.dumps(config_str)
+    escaped_config = config_str.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
+    parts.append(f'  config: "{escaped_config}"')
 
   for param_name, param_details in rule["params"].items():
     param_key = f"{RULE_KEY_PREFIX}{param_name}"

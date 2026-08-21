@@ -38,6 +38,16 @@ import java.util.function.Function;
 @Hide
 public final class EvaluationNodeFactory {
 
+    public static final String PARAM_KEY_VALUE = "value";
+    public static final String PARAM_KEY_SOURCE = "source";
+    public static final String PARAM_KEY_FIELD = "field";
+    public static final String PARAM_KEY_PATTERN = "pattern";
+    public static final String PARAM_KEY_QUERY_PARAMS = "query_params";
+
+    public static final String PARAM_KEY_DURATION_MS = "duration_ms";
+    public static final String PARAM_KEY_BUCKET_SIZE_MS = "bucket_size_ms";
+    public static final String PARAM_KEY_PERCENTILE = "percentile";
+
     private static final Map<Integer, Function<AstNode, EvaluationNode>> CREATORS =
             buildCreatorsMap();
 
@@ -57,6 +67,9 @@ public final class EvaluationNodeFactory {
         map.put(AstNode.NODE_TYPE_NULL, NullNode::from);
         map.put(AstNode.NODE_TYPE_IS_NULL, IsNullNode::from);
         map.put(AstNode.NODE_TYPE_COLLECTION, CollectionNode::from);
+
+        // System Constants
+        map.put(AstNode.NODE_TYPE_SYSTEM_CONSTANT, SystemConstantNode::from);
 
         // Signal Sources & Accessors
         map.put(AstNode.NODE_TYPE_SIGNAL_VALUE, SignalValueNode::from);
@@ -95,6 +108,15 @@ public final class EvaluationNodeFactory {
         map.put(AstNode.NODE_TYPE_ARRAY_MIN, ArrayReductionNode::from);
         map.put(AstNode.NODE_TYPE_ARRAY_SUM, ArrayReductionNode::from);
 
+        // Time Bucketing & Aggregation Operations
+        map.put(AstNode.NODE_TYPE_RATE_OF_CHANGE, RateOfChangeNode::from);
+        map.put(AstNode.NODE_TYPE_SLIDING_WINDOW_AVG, SlidingWindowAvgNode::from);
+        map.put(AstNode.NODE_TYPE_SLIDING_WINDOW_COUNT, SlidingWindowCountNode::from);
+        map.put(AstNode.NODE_TYPE_SLIDING_WINDOW_MAX, SlidingWindowMaxNode::from);
+        map.put(AstNode.NODE_TYPE_SLIDING_WINDOW_MIN, SlidingWindowMinNode::from);
+        map.put(AstNode.NODE_TYPE_SLIDING_WINDOW_PERCENTILE, SlidingWindowPercentileNode::from);
+        map.put(AstNode.NODE_TYPE_SLIDING_WINDOW_SUM, SlidingWindowSumNode::from);
+
         return Map.copyOf(map);
     }
 
@@ -125,6 +147,13 @@ public final class EvaluationNodeFactory {
                     e);
             return new NullNode();
         }
+    }
+
+    /** Extracts the defaulted bucket size from the parameters or computes one dynamically. */
+    public static long getDefaultedBucketSizeMs(@NonNull android.os.PersistableBundle bundle) {
+        long duration = bundle.getLong(PARAM_KEY_DURATION_MS);
+        long bucket = bundle.getLong(PARAM_KEY_BUCKET_SIZE_MS);
+        return Math.max(bucket > 0 ? bucket : Math.max(1000L, duration / 10), duration / 1000);
     }
 
     /** Validates that an AST internal node has the expected number of children. */

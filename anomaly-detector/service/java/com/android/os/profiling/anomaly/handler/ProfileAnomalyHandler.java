@@ -22,6 +22,7 @@ import android.content.pm.PackageManager;
 import android.os.AnomalyProfilingClient;
 import android.os.AnomalyProfilingManager;
 import android.os.ProfilingTrigger;
+import android.profiling.utils.PerfettoMetadata;
 import android.text.TextUtils;
 
 import com.android.internal.annotations.VisibleForTesting;
@@ -100,9 +101,14 @@ public final class ProfileAnomalyHandler implements AnomalyHandler {
         }
 
         AnomalyDetailsAttribute anomalyDetailsAttribute = report.get(AnomalyDetailsAttribute.class);
-        if (anomalyDetailsAttribute == null) {
-            sLog.e("No anomaly details attribute in AnomalyReport");
-            return;
+        // We are allowing the profiling session to be started even if the anomaly details are not
+        // available, this is to avoid having to change the AnomalyDetails class every time we
+        // add a new anomaly type.
+        PerfettoMetadata.AnomalyDetails anomalyDetails = null;
+        long durationMillis = 0L;
+        if (anomalyDetailsAttribute != null) {
+            anomalyDetails = anomalyDetailsAttribute.anomalyDetails();
+            durationMillis = anomalyDetailsAttribute.durationMillis();
         }
 
         String packageName = getRegisteredPackageNameFromUid(uidAttribute.uid());
@@ -130,8 +136,8 @@ public final class ProfileAnomalyHandler implements AnomalyHandler {
                 mProfilingRateLimiter,
                 signature,
                 mProfilingConcurrencyConfig,
-                anomalyDetailsAttribute.anomalyDetails(),
-                anomalyDetailsAttribute.durationMillis());
+                anomalyDetails,
+                durationMillis);
     }
 
     /**

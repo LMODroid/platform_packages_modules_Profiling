@@ -17,20 +17,26 @@
 package com.android.os.profiling.anomaly.detector;
 
 import android.annotation.Hide;
+import android.annotation.Nullable;
 import android.os.PersistableBundle;
+import android.os.ProfilingManager;
+import android.os.profiling.anomaly.Rule;
 
 import com.android.os.profiling.anomaly.core.AstNode;
 import com.android.os.profiling.anomaly.core.RuleDataSource;
+import com.android.os.profiling.anomaly.util.LogUtil;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.Iterator;
+import java.util.Locale;
 import java.util.Set;
 
 @Hide
 public final class FlexibleRuleParser {
+    private static final LogUtil sLog = new LogUtil("FlexibleRuleParser");
 
     public static class ParsedRuleConfig {
         public final Set<RuleDataSource> dataSources;
@@ -71,10 +77,77 @@ public final class FlexibleRuleParser {
         PersistableBundle parsedReportingConfig = null;
         if (root.has("reporting")) {
             JSONObject reportingObj = root.getJSONObject("reporting");
-            parsedReportingConfig = jsonObjectToBundle(reportingObj, 1);
+            parsedReportingConfig = parseReportingConfig(reportingObj);
         }
 
         return new ParsedRuleConfig(parsedSources, parsedAst, parsedReportingConfig);
+    }
+
+    private static PersistableBundle parseReportingConfig(JSONObject reportingObj)
+            throws JSONException {
+        PersistableBundle reportingConfig = jsonObjectToBundle(reportingObj, 1);
+        if (reportingConfig.containsKey(Rule.REPORT_KEY_PROFILING_TYPE)) {
+            int profilingType =
+                    parseProfilingType(reportingConfig.get(Rule.REPORT_KEY_PROFILING_TYPE));
+            reportingConfig.putInt(Rule.REPORT_KEY_PROFILING_TYPE, profilingType);
+        }
+        if (reportingConfig.containsKey(Rule.REPORT_KEY_PROFILING_DURATION_MILLIS)) {
+            long durationMs =
+                    parseDurationMillis(
+                            reportingConfig.get(Rule.REPORT_KEY_PROFILING_DURATION_MILLIS),
+                            Rule.DEFAULT_PROFILING_DURATION_MS);
+            reportingConfig.putLong(Rule.REPORT_KEY_PROFILING_DURATION_MILLIS, durationMs);
+        }
+        return reportingConfig;
+    }
+
+    private static long parseDurationMillis(
+            @Nullable Object durationObj, long defaultDurationMs) {
+        if (durationObj instanceof Number n) {
+            return n.longValue();
+        }
+        if (durationObj instanceof String s) {
+            try {
+                return Long.parseLong(s.trim());
+            } catch (NumberFormatException e) {
+                sLog.e(
+                        "Failed to parse duration string '"
+                                + s
+                                + "', falling back to default: "
+                                + defaultDurationMs
+                                + " ms",
+                        e);
+            }
+        }
+        return defaultDurationMs;
+    }
+
+    private static int parseProfilingType(@Nullable Object typeObj) {
+        if (typeObj instanceof Integer) {
+            return (Integer) typeObj;
+        }
+        if (typeObj instanceof Long) {
+            return ((Long) typeObj).intValue();
+        }
+        if (typeObj instanceof String) {
+            String typeStr = ((String) typeObj).trim();
+            try {
+                return Integer.parseInt(typeStr);
+            } catch (NumberFormatException e) {
+                return switch (typeStr.toUpperCase(Locale.ROOT)) {
+                    case "PROFILING_TYPE_JAVA_HEAP_DUMP", "JAVA_HEAP_DUMP" ->
+                            ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP;
+                    case "PROFILING_TYPE_HEAP_PROFILE", "HEAP_PROFILE" ->
+                            ProfilingManager.PROFILING_TYPE_HEAP_PROFILE;
+                    case "PROFILING_TYPE_STACK_SAMPLING", "STACK_SAMPLING" ->
+                            ProfilingManager.PROFILING_TYPE_STACK_SAMPLING;
+                    case "PROFILING_TYPE_SYSTEM_TRACE", "SYSTEM_TRACE" ->
+                            ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE;
+                    default -> ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE;
+                };
+            }
+        }
+        return ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE;
     }
 
     private static Set<RuleDataSource> parseSources(JSONArray sourcesArray) throws JSONException {

@@ -21,6 +21,7 @@ import static android.os.ProfilingManager.KEY_SAMPLE_BINDER_ONLY;
 import static android.os.ProfilingManager.KEY_SIZE_KB;
 import static android.os.ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP;
 import static android.os.ProfilingManager.PROFILING_TYPE_STACK_SAMPLING;
+import static android.os.ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE;
 import static android.os.ProfilingTrigger.TRIGGER_TYPE_ANOMALY;
 
 import static com.google.common.truth.Truth.assertThat;
@@ -95,7 +96,7 @@ public class ProfilingSessionHelperTests {
     private static final String FAKE_RESULT_CONTENT = "TestContent";
     private static final String FAKE_RESULT_TAG = "TestTag";
 
-    private static final int MAX_SESSION_DURATION_MS = 20000;
+    private static final long MAX_SESSION_DURATION_MS = 20_000L;
 
     private static final int CONCURRENT_SESSIONS_LIMIT = 1;
 
@@ -246,6 +247,35 @@ public class ProfilingSessionHelperTests {
         assertThat(actualPerfettoMetadataString).contains(EXPECTED_ANOMALY_TYPE);
         assertThat(actualPerfettoMetadataString).contains(FAKE_INTERFACE_NAME);
         assertThat(actualPerfettoMetadataString).contains(FAKE_METHOD_NAME);
+    }
+
+    @Test
+    public void requestProfiling_withNullAnomalyDetails_shouldStartSuccessfully() {
+        Bundle sessionParams = new Bundle();
+        sessionParams.putBoolean(KEY_SAMPLE_BINDER_ONLY, true);
+
+        mProfilingSessionHelper.requestProfiling(
+                UID,
+                PACKAGE_NAME,
+                MAX_SESSION_DURATION_MS,
+                sessionParams,
+                PROFILING_TYPE_SYSTEM_TRACE,
+                Rule.CONDITION_TYPE_FLEXIBLE_RULE,
+                mMockProfilingRateLimiter,
+                /* signature= */ null,
+                mMockProfilingConcurrencyConfig,
+                /* anomalyDetails= */ null,
+                /* anomalyDurationMillis= */ 0L);
+
+        verify(mAnomalyProfilingManager)
+                .collectAnomalyProfile(
+                        eq(UID),
+                        eq(PACKAGE_NAME),
+                        eq(PROFILING_TYPE_SYSTEM_TRACE),
+                        eq(TRIGGER_TYPE_ANOMALY),
+                        isNull(),
+                        any());
+        assertThat(mProfilingSessionHelper.mUidSessionInfoSparseArray.get(UID)).isNotNull();
     }
 
     @Test

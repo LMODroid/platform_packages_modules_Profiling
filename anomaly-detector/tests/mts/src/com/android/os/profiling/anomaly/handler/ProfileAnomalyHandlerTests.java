@@ -27,6 +27,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -62,7 +63,7 @@ import java.util.Map;
 public class ProfileAnomalyHandlerTests {
     private static final int UID = 123;
 
-    private static final int MAX_SESSION_DURATION_MS = 20000;
+    private static final long MAX_SESSION_DURATION_MS = 20_000L;
 
     private static final String PACKAGE_NAME = "test.package.name";
 
@@ -298,7 +299,7 @@ public class ProfileAnomalyHandlerTests {
     }
 
     @Test
-    public void execute_noAnomalyDetailsAttribute_shouldNotStartProfiling() {
+    public void execute_noAnomalyDetailsAttribute_shouldStartProfiling() {
         when(mMockReport.get(UidAttribute.class)).thenReturn(new UidAttribute(UID));
         when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(null);
         when(mMockRule.getConditionType()).thenReturn(Rule.CONDITION_TYPE_BINDER_SPAM);
@@ -310,19 +311,19 @@ public class ProfileAnomalyHandlerTests {
 
         mHandler.execute(mMockReport);
 
-        verify(mProfilingSessionHelper, never())
+        verify(mProfilingSessionHelper)
                 .requestProfiling(
-                        anyInt(),
-                        anyString(),
-                        anyLong(),
-                        any(),
-                        anyInt(),
+                        eq(UID),
+                        eq(PACKAGE_NAME),
+                        eq(MAX_SESSION_DURATION_MS),
+                        eq(sSessionParams),
+                        eq(PROFILING_TYPE_STACK_SAMPLING),
                         eq(Rule.CONDITION_TYPE_BINDER_SPAM),
-                        any(),
-                        any(),
-                        any(),
-                        any(),
-                        anyLong());
+                        eq(mProfilingRateLimiter),
+                        isNull(),
+                        eq(mProfilingConcurrencyConfig),
+                        isNull(),
+                        eq(0L));
     }
 
     @Test
