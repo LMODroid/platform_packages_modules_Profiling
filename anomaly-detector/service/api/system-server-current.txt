@@ -2,7 +2,7 @@
 // - style=java
 package com.android.os.profiling.anomaly {
 
-  @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public interface AnomalyDetectorManagerLocal {
+  public interface AnomalyDetectorManagerLocal {
     method public <T extends com.android.os.profiling.anomaly.collector.SignalCollectorConfig, U extends com.android.os.profiling.anomaly.collector.SignalCollectorData> void registerSignalCollector(@NonNull Class<T>, @NonNull Class<U>, @NonNull com.android.os.profiling.anomaly.collector.SignalCollector<T, U>);
     method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public void registerSignalCollector(@NonNull String, @NonNull com.android.os.profiling.anomaly.collector.SignalCollector<com.android.os.profiling.anomaly.collector.FlexibleConfig, com.android.os.profiling.anomaly.collector.FlexibleData>);
     method public <T extends com.android.os.profiling.anomaly.collector.SignalCollectorConfig, U extends com.android.os.profiling.anomaly.collector.SignalCollectorData> void unregisterSignalCollector(@NonNull Class<T>, @NonNull Class<U>);
@@ -24,7 +24,7 @@ package com.android.os.profiling.anomaly.collector {
     method public int getUid();
   }
 
-  @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public interface SignalCollector<T extends com.android.os.profiling.anomaly.collector.SignalCollectorConfig, U extends com.android.os.profiling.anomaly.collector.SignalCollectorData> {
+  public interface SignalCollector<T extends com.android.os.profiling.anomaly.collector.SignalCollectorConfig, U extends com.android.os.profiling.anomaly.collector.SignalCollectorData> {
     method @Nullable public U getData(@NonNull com.android.os.profiling.anomaly.collector.SubscriptionId);
     method @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") @Nullable public default U getData(@NonNull com.android.os.profiling.anomaly.collector.SubscriptionId, @Nullable android.os.Bundle);
     method public void requestUpdate(@NonNull com.android.os.profiling.anomaly.collector.SubscriptionId);
@@ -33,13 +33,13 @@ package com.android.os.profiling.anomaly.collector {
     method public void unsubscribe(@NonNull com.android.os.profiling.anomaly.collector.SubscriptionId);
   }
 
-  @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public interface SignalCollectorConfig {
+  public interface SignalCollectorConfig {
   }
 
-  @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public interface SignalCollectorData {
+  public interface SignalCollectorData {
   }
 
-  @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public final class SubscriptionId {
+  public final class SubscriptionId {
     method @NonNull public static com.android.os.profiling.anomaly.collector.SubscriptionId generateNew();
   }
 
@@ -47,19 +47,19 @@ package com.android.os.profiling.anomaly.collector {
 
 package com.android.os.profiling.anomaly.collector.binder {
 
-  @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public final class BinderSpamConfig {
+  public final class BinderSpamConfig {
     method @NonNull public int[] getCallerImportanceList();
     method @NonNull public String getInterfaceName();
     method @NonNull public String getMethodName();
     method @NonNull public int[] getUids();
   }
 
-  @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public final class BinderSpamConfigList implements com.android.os.profiling.anomaly.collector.SignalCollectorConfig {
+  public final class BinderSpamConfigList implements com.android.os.profiling.anomaly.collector.SignalCollectorConfig {
     ctor public BinderSpamConfigList(@NonNull java.util.List<com.android.os.profiling.anomaly.collector.binder.BinderSpamConfig>);
     method @NonNull public java.util.List<com.android.os.profiling.anomaly.collector.binder.BinderSpamConfig> getConfigs();
   }
 
-  @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public final class BinderSpamData implements com.android.os.profiling.anomaly.collector.SignalCollectorData {
+  public final class BinderSpamData implements com.android.os.profiling.anomaly.collector.SignalCollectorData {
     method public int getCallCount();
     method public int getCallerImportance();
     method public int getCallingUid();
@@ -69,7 +69,7 @@ package com.android.os.profiling.anomaly.collector.binder {
     method @NonNull public java.time.Duration getTimespan();
   }
 
-  @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public static final class BinderSpamData.Builder {
+  public static final class BinderSpamData.Builder {
     ctor public BinderSpamData.Builder();
     method @NonNull public com.android.os.profiling.anomaly.collector.binder.BinderSpamData build();
     method @NonNull public com.android.os.profiling.anomaly.collector.binder.BinderSpamData.Builder setCallCount(int);

@@ -15,19 +15,16 @@
  */
 package android.os.profiling.anomaly;
 
-import android.annotation.FlaggedApi;
 import android.annotation.SystemApi;
 import android.annotation.SystemApi.Client;
 import android.app.SystemServiceRegistry;
 import android.content.Context;
-import android.os.profiling.anomaly.flags.Flags;
 
 import com.android.modules.utils.build.SdkLevel;
 
 /**
  * Class for performing registration for anomaly detector service.
  */
-@FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 @SystemApi(client = Client.MODULE_LIBRARIES)
 public final class AnomalyDetectorFrameworkInitializer {
     private AnomalyDetectorFrameworkInitializer() {}

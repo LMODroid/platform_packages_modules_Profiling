@@ -4199,8 +4199,7 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
-    public void testRegisterAnomalyCallbacks_failSecurityException() {
+    public void testIsTriggerRegistered_failSecurityException() {
         Throwable throwable =
                 assertThrows(
                         SecurityException.class,
@@ -4229,8 +4228,7 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
-    public void testIsTriggerRegistered_failSecurityException() {
+    public void testRegisterAnomalyCallbacks_failSecurityException() {
         Throwable throwable =
                 assertThrows(
                         SecurityException.class,
@@ -4242,7 +4240,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testSendAnomalyProfile_failSecurityException() {
         Throwable throwable =
                 assertThrows(
@@ -4284,7 +4281,6 @@ public final class ProfilingServiceTests {
      * the session to queue.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testSendAnomalyProfile_setsStartTime() {
         doNothing().when(mSpyProfilingService).enforceSystemCaller();
         mSpyProfilingService.mPendingProfilingResultStore.clear();
@@ -4320,7 +4316,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testSendAnomalyProfile_invalidFileName_throwsIllegalArgumentException() {
         doNothing().when(mSpyProfilingService).enforceSystemCaller();
 
@@ -4354,7 +4349,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testSendAnomalyProfile_nullFileName_throwsIllegalArgumentException() {
         doNothing().when(mSpyProfilingService).enforceSystemCaller();
 
@@ -4374,7 +4368,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testCollectAnomalyProfile_failSecurityException() {
         Throwable throwable =
                 assertThrows(
@@ -4420,7 +4413,6 @@ public final class ProfilingServiceTests {
      * LoggingHelper anomaly tag and trigger type enum values.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testBinderSpamAnomaly_correctlyTagged() {
         doNothing().when(mSpyProfilingService).enforceSystemCaller();
 
@@ -4455,7 +4447,6 @@ public final class ProfilingServiceTests {
      * limiter and proceeding with the session.
      */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testMemoryLimiterAnomaly_execution() {
         // Register for anomaly trigger.
         mSpyProfilingService.addTrigger(
@@ -4522,7 +4513,6 @@ public final class ProfilingServiceTests {
 
     /** Test that the memory limit anomaly result is bundled with metadata. */
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testMemoryLimiterAnomaly_bundling() throws Exception {
         // Create a session for memory limit anomaly.
         TracingSession session =
@@ -4672,7 +4662,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testIsTriggerRegistered_Success() {
         doNothing().when(mSpyProfilingService).enforceSystemCaller();
         // Add a trigger first
@@ -4691,7 +4680,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testAnomalyDetectorCallbackIntegration_NoRedaction() throws Exception {
         doNothing().when(mSpyProfilingService).enforceSystemCaller();
 
@@ -4732,7 +4720,6 @@ public final class ProfilingServiceTests {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
     public void testAnomalyDetectorCallbackIntegration_RedactionRequired() throws Exception {
         doNothing().when(mSpyProfilingService).enforceSystemCaller();
 

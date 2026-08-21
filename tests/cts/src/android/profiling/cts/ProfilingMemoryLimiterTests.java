@@ -97,7 +97,6 @@ public class ProfilingMemoryLimiterTests {
 
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE, "system_triggered_profiling_all_apps", true);
-        overrideDeviceConfig("backstage_power", "anomaly_detector_core_c", true);
 
         // Initialize the trigger first. This follows a "set-and-restart" pattern to verify that
         // profiling triggers (configured via addProfilingTriggers) correctly persist for the UID

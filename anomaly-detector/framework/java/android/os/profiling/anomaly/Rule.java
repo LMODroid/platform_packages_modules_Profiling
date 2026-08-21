@@ -24,11 +24,11 @@ import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.RequiresApi;
 import android.annotation.StringDef;
+import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.os.Bundle;
 import android.os.Parcel;
 import android.os.Parcelable;
-import android.os.profiling.anomaly.flags.Flags;
 import android.text.TextUtils;
 import android.util.ArraySet;
 
@@ -53,7 +53,6 @@ import java.util.Set;
  */
 @RequiresApi(37)
 @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-@FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public final class Rule implements Parcelable {
 
     private static final String RULE_KEY_PREFIX = "android.os.profiling.anomaly.Rule.";
@@ -517,11 +516,13 @@ public final class Rule implements Parcelable {
     }
 
     @Override
+    @SuppressLint("UnflaggedApi") // Standard Parcelable override exposed during flag cleanup
     public int describeContents() {
         return 0;
     }
 
     @Override
+    @SuppressLint("UnflaggedApi") // Standard Parcelable override exposed during flag cleanup
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeString(mName);
         dest.writeLong(mRuleId);
@@ -535,6 +536,7 @@ public final class Rule implements Parcelable {
     }
 
     @NonNull
+    @SuppressLint("UnflaggedApi") // Standard Parcelable override exposed during flag cleanup
     public static final Parcelable.Creator<Rule> CREATOR =
             new Parcelable.Creator<Rule>() {
                 @Override

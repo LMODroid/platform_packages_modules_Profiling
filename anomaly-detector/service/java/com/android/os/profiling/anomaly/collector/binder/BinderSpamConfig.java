@@ -18,12 +18,10 @@ package com.android.os.profiling.anomaly.collector.binder;
 
 import static android.annotation.SystemApi.Client.SYSTEM_SERVER;
 
-import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.app.ActivityManager;
-import android.os.profiling.anomaly.flags.Flags;
 import android.text.TextUtils;
 
 import com.android.internal.annotations.VisibleForTesting;
@@ -39,7 +37,6 @@ import java.util.Objects;
  * will collect {@link BinderSpamData} based on this information.
  */
 @SystemApi(client = SYSTEM_SERVER)
-@FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public final class BinderSpamConfig {
     /** The qualified name of the AIDL interface (e.g. android.app.IActivityManager). */
     private final String mInterfaceName;

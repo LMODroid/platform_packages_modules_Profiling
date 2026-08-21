@@ -16,8 +16,6 @@
 
 package com.android.os.profiling.anomaly.collector.statsd;
 
-import static android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C;
-
 import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
 
@@ -118,8 +116,7 @@ public final class StatsdAtomCollectorTest {
 
     @Before
     public void setUp() {
-        mSetFlagsRule.enableFlags(
-                Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE, FLAG_ANOMALY_DETECTOR_CORE_C);
+        mSetFlagsRule.enableFlags(Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE);
         StatsdWrapper.resetForTesting();
         StatsdWrapper.setSkipNativeForTesting(true);
 

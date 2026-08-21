@@ -2,11 +2,11 @@
 // - style=java
 package android.os.profiling.anomaly {
 
-  @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public final class AnomalyDetectorManager {
+  public final class AnomalyDetectorManager {
     method @RequiresPermission(android.Manifest.permission.CONFIGURE_ANOMALY_DETECTOR) public void setAnomalyDetectorRules(@NonNull java.util.Set<android.os.profiling.anomaly.Rule>);
   }
 
-  @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public final class Rule implements android.os.Parcelable {
+  public final class Rule implements android.os.Parcelable {
     method public int describeContents();
     method @NonNull public java.util.List<Integer> getAnomalyActions();
     method @NonNull public String getConditionType();
@@ -32,7 +32,7 @@ package android.os.profiling.anomaly {
     field @FlaggedApi("android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine") public static final String REPORT_KEY_SUMMARY_TEMPLATE = "summary_template";
   }
 
-  @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public static final class Rule.Builder {
+  public static final class Rule.Builder {
     ctor public Rule.Builder();
     method @NonNull public android.os.profiling.anomaly.Rule.Builder addAnomalyAction(int);
     method @NonNull public android.os.profiling.anomaly.Rule build();
