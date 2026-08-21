@@ -23,13 +23,13 @@ import static com.android.profiling.utils.DeviceConfigHelper.updateLong;
 import android.annotation.Nullable;
 import android.os.Bundle;
 import android.os.ProfilingManager;
-import android.profiling.utils.RateLimiterBase;
 import android.provider.DeviceConfig;
 import android.util.Log;
 import android.util.SparseIntArray;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.profiling.utils.DeviceConfigHelper;
+import com.android.profiling.utils.RateLimiterBase;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;

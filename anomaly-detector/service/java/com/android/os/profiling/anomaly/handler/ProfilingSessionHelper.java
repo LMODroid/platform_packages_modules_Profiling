@@ -29,7 +29,6 @@ import android.os.ProfilingManager;
 import android.os.ProfilingResult;
 import android.os.ProfilingTrigger;
 import android.os.profiling.anomaly.Rule;
-import android.profiling.utils.PerfettoMetadata;
 import android.util.SparseArray;
 
 import com.android.internal.annotations.VisibleForTesting;
@@ -37,6 +36,7 @@ import com.android.os.profiling.anomaly.config.ProfilingConcurrencyConfig;
 import com.android.os.profiling.anomaly.ratelimiter.ProfilingRateLimiter;
 import com.android.os.profiling.anomaly.util.LogUtil;
 import com.android.os.profiling.anomaly.wrapper.ExecutorServiceWrapper;
+import com.android.profiling.utils.PerfettoMetadata;
 
 import org.json.JSONException;
 

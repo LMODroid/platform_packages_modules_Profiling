@@ -23,7 +23,6 @@ import static org.mockito.Mockito.when;
 
 import android.os.Bundle;
 import android.os.profiling.anomaly.Rule;
-import android.profiling.utils.PerfettoMetadata;
 
 import androidx.test.runner.AndroidJUnit4;
 
@@ -34,6 +33,7 @@ import com.android.os.profiling.anomaly.attribute.UidAttribute;
 import com.android.os.profiling.anomaly.collector.binder.BinderSpamData;
 import com.android.os.profiling.anomaly.core.AnomalyReport;
 import com.android.os.profiling.anomaly.detector.BinderSpamAnomalyDetector.RuleEvaluator;
+import com.android.profiling.utils.PerfettoMetadata;
 
 import org.junit.After;
 import org.junit.Before;

@@ -17,10 +17,10 @@
 package android.os.profiling;
 
 import android.os.QueuedResultsWrapper;
-import android.profiling.utils.FilePersistenceHelper;
 import android.util.SparseArray;
 
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.profiling.utils.FilePersistenceHelper;
 
 import java.io.File;
 import java.util.ArrayList;

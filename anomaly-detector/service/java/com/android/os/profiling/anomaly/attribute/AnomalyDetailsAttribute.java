@@ -19,14 +19,13 @@ package com.android.os.profiling.anomaly.attribute;
 import android.annotation.Hide;
 
 import com.android.os.profiling.anomaly.core.AnomalyAttribute;
-
-import android.profiling.utils.PerfettoMetadata;
+import com.android.profiling.utils.PerfettoMetadata;
 
 /**
- * An attribute for holding the anomaly details for the usage of
- * {@link android.profiling.utils.PerfettoMetadata}.
+ * An attribute for holding the anomaly details for the usage of {@link
+ * com.android.profiling.utils.PerfettoMetadata}.
  */
 @Hide
 public record AnomalyDetailsAttribute(
-    PerfettoMetadata.AnomalyDetails anomalyDetails, long durationMillis)
+        PerfettoMetadata.AnomalyDetails anomalyDetails, long durationMillis)
         implements AnomalyAttribute {}
