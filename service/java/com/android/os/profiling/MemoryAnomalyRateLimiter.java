@@ -107,7 +107,7 @@ public class MemoryAnomalyRateLimiter extends RateLimiterBase {
                             mProcessLimit,
                             DeviceConfigHelper.DEFAULT_MEMORY_ANOMALY_RATE_LIMIT_PROCESS_QUANTITY);
 
-            maybeUpdateMaxCosts(buildTimeBuckets(mSystemLimit, mProcessLimit));
+            maybeUpdateConfigs(buildTimeBuckets(mSystemLimit, mProcessLimit));
         }
     }
 
@@ -117,7 +117,7 @@ public class MemoryAnomalyRateLimiter extends RateLimiterBase {
         synchronized (mLock) {
             mSystemLimit = systemQuantity;
             mProcessLimit = processQuantity;
-            maybeUpdateMaxCosts(buildTimeBuckets(mSystemLimit, mProcessLimit));
+            maybeUpdateConfigs(buildTimeBuckets(mSystemLimit, mProcessLimit));
         }
     }
 

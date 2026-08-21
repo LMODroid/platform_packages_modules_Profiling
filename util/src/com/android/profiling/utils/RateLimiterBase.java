@@ -536,23 +536,65 @@ public abstract class RateLimiterBase {
     }
 
     /**
-     * Update the max system and/or process costs for each time bucket. List of time buckets
-     * provided here is expected to match the one provided by {@link #getTimeBuckets()} by having
-     * the same number of entries, the same values for mTimeBucketLengthMs, and the same order
-     * within the list - only the cost values may differ. Cost values of <= 0 will result in the
-     * previous value being retained.
+     * Update the duration and max system and/or process costs for each time bucket. List of time
+     * buckets provided here is expected to match the one provided by {@link #getTimeBuckets()} by
+     * having the same number of entries and maintaining ascending duration order. Cost values of <=
+     * 0 or duration values of <= 0 will result in the previous value being retained.
      */
-    protected void maybeUpdateMaxCosts(List<TimeBucket> timeBuckets) {
+    protected void maybeUpdateConfigs(List<TimeBucket> timeBuckets) {
         // If mPastRuns is not yet initialized then there's nothing to update.
         if (mPastRuns == null || timeBuckets.size() != mPastRuns.size()) {
             return;
         }
 
-        for (int i = 0; i < timeBuckets.size(); i++) {
-            EntryGroupWrapper pastRuns = mPastRuns.get(i);
-            TimeBucket timeBucket = timeBuckets.get(i);
-            if (pastRuns.mTimeRangeMs == timeBucket.mTimeBucketLengthMs) {
-                pastRuns.maybeUpdateMaxCosts(timeBucket.mMaxCostSystem, timeBucket.mMaxCostProcess);
+        synchronized (mLock) {
+            boolean durationsChanged = false;
+            long prevDuration = 0;
+            boolean validDurations = true;
+            for (int i = 0; i < timeBuckets.size(); i++) {
+                long duration = timeBuckets.get(i).mTimeBucketLengthMs;
+                // If duration is non-positive, retain the existing bucket duration.
+                long effective = duration > 0 ? duration : mPastRuns.get(i).getTimeRangeMs();
+                // Validate that bucket durations are in strictly ascending order.
+                if (effective <= prevDuration) {
+                    validDurations = false;
+                    Log.w(
+                            TAG,
+                            "Invalid rate limiter time bucket durations order in update, retaining"
+                                    + " previous durations.");
+                    break;
+                }
+                // Check if any bucket duration has changed from its previous configured value.
+                if (duration > 0 && duration != mPastRuns.get(i).getTimeRangeMs()) {
+                    durationsChanged = true;
+                }
+                prevDuration = effective;
+            }
+
+            if (validDurations && durationsChanged) {
+                // Collect all entries from the longest bucket before modifying time ranges
+                EntryGroupWrapper longestBucket = mPastRuns.get(mPastRuns.size() - 1);
+                List<CollectionEntry> allEntries = longestBucket.getAllEntriesCopy();
+
+                final long currentTimeMillis = mInjector.getCurrentTimeMillis();
+                for (int i = 0; i < timeBuckets.size(); i++) {
+                    EntryGroupWrapper pastRuns = mPastRuns.get(i);
+                    TimeBucket timeBucket = timeBuckets.get(i);
+                    long duration = timeBucket.mTimeBucketLengthMs;
+                    pastRuns.resetAndRepopulate(
+                            duration,
+                            timeBucket.mMaxCostSystem,
+                            timeBucket.mMaxCostProcess,
+                            allEntries,
+                            currentTimeMillis);
+                }
+            } else {
+                for (int i = 0; i < timeBuckets.size(); i++) {
+                    EntryGroupWrapper pastRuns = mPastRuns.get(i);
+                    TimeBucket timeBucket = timeBuckets.get(i);
+                    pastRuns.maybeUpdateMaxCosts(
+                            timeBucket.mMaxCostSystem, timeBucket.mMaxCostProcess);
+                }
             }
         }
     }
@@ -593,11 +635,19 @@ public abstract class RateLimiterBase {
         final Queue<CollectionEntry> mEntries;
 
         // uid indexed
+        @GuardedBy("mLock")
         final SparseIntArray mPerUidCost;
-        final long mTimeRangeMs;
 
+        @GuardedBy("mLock")
+        long mTimeRangeMs;
+
+        @GuardedBy("mLock")
         int mMaxCost;
+
+        @GuardedBy("mLock")
         int mMaxCostPerUid;
+
+        @GuardedBy("mLock")
         int mTotalCost;
 
         EntryGroupWrapper(TimeBucket timeBucket, Object lock) {
@@ -608,6 +658,37 @@ public abstract class RateLimiterBase {
                 mTimeRangeMs = timeBucket.mTimeBucketLengthMs;
                 mEntries = new ArrayDeque<>();
                 mPerUidCost = new SparseIntArray();
+            }
+        }
+
+        /**
+         * Reset duration and max per system and process costs, and repopulate entries matching the
+         * new time window from the provided historical entries.
+         */
+        public void resetAndRepopulate(
+                long timeRangeMs,
+                int maxCost,
+                int maxPerUidCost,
+                List<CollectionEntry> allEntries,
+                long currentTimeMillis) {
+            synchronized (mLock) {
+                if (timeRangeMs > 0) {
+                    mTimeRangeMs = timeRangeMs;
+                }
+                if (maxCost >= 0) {
+                    mMaxCost = maxCost;
+                }
+                if (maxPerUidCost >= 0) {
+                    mMaxCostPerUid = maxPerUidCost;
+                }
+                mEntries.clear();
+                mPerUidCost.clear();
+                mTotalCost = 0;
+                for (CollectionEntry entry : allEntries) {
+                    if (entry.mTimestamp > currentTimeMillis - mTimeRangeMs) {
+                        add(entry.mUid, entry.mCost, entry.mTimestamp);
+                    }
+                }
             }
         }
 
@@ -623,20 +704,35 @@ public abstract class RateLimiterBase {
             }
         }
 
+        /** Returns a copy of all collection entries. */
+        public List<CollectionEntry> getAllEntriesCopy() {
+            synchronized (mLock) {
+                return new ArrayList<>(mEntries);
+            }
+        }
+
         public long getTimeRangeMs() {
-            return mTimeRangeMs;
+            synchronized (mLock) {
+                return mTimeRangeMs;
+            }
         }
 
         public int getMaxCost() {
-            return mMaxCost;
+            synchronized (mLock) {
+                return mMaxCost;
+            }
         }
 
         public int getMaxCostPerUid() {
-            return mMaxCostPerUid;
+            synchronized (mLock) {
+                return mMaxCostPerUid;
+            }
         }
 
         public int getTotalCost() {
-            return mTotalCost;
+            synchronized (mLock) {
+                return mTotalCost;
+            }
         }
 
         /** Returns a copy of the per-uid cost data. */
@@ -662,7 +758,7 @@ public abstract class RateLimiterBase {
 
         /** Clean up the queue by removing entries that are too old. */
         public void cleanUpOldRecords() {
-            removeOlderThan(mInjector.getCurrentTimeMillis() - mTimeRangeMs);
+            removeOlderThan(mInjector.getCurrentTimeMillis() - getTimeRangeMs());
         }
 
         /**

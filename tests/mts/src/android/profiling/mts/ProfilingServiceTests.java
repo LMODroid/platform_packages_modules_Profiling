@@ -89,6 +89,7 @@ import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.profiling.cts.ProfilingTestUtils;
+import android.provider.DeviceConfig;
 import android.util.Log;
 
 import androidx.test.core.app.ApplicationProvider;
@@ -121,7 +122,9 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -253,7 +256,7 @@ public final class ProfilingServiceTests {
         mRateLimiter =
                 spy(
                         new RateLimiter(
-                                new RateLimiter.HandlerCallback() {
+                                new RateLimiterBase.HandlerCallback() {
                                     @Override
                                     public Handler obtainHandler() {
                                         return null;
@@ -1682,6 +1685,243 @@ public final class ProfilingServiceTests {
 
         // Confirm request does not pass as allowed.
         assertNotEquals(RateLimiter.RATE_LIMIT_RESULT_ALLOWED, result);
+    }
+
+    /** Test that default time bucket durations match 1 hour, 1 day, and 7 days. */
+    @Test
+    public void testRateLimiter_DefaultTimeBucketDurations() throws Exception {
+        assertEquals(3, mRateLimiter.mPastRuns.size());
+        assertEquals(
+                RateLimiter.DEFAULT_RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                mRateLimiter.mPastRuns.get(0).getTimeRangeMs());
+        assertEquals(
+                RateLimiter.DEFAULT_RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                mRateLimiter.mPastRuns.get(1).getTimeRangeMs());
+        assertEquals(
+                RateLimiter.DEFAULT_RATE_LIMIT_LONG_WINDOW_DURATION_MS,
+                mRateLimiter.mPastRuns.get(2).getTimeRangeMs());
+    }
+
+    /** Test that custom time bucket durations are applied on initialization. */
+    @Test
+    public void testRateLimiter_Initialization_CustomProperties() throws Exception {
+        long customShort = 7 * 24 * 60 * 60 * 1000L; // 1 week
+        long customMedium = 14 * 24 * 60 * 60 * 1000L; // 2 weeks
+        long customLong = 28 * 24 * 60 * 60 * 1000L; // 4 weeks
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                String.valueOf(customShort));
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                String.valueOf(customMedium));
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.RATE_LIMIT_LONG_WINDOW_DURATION_MS,
+                String.valueOf(customLong));
+
+        RateLimiter customRateLimiter =
+                new RateLimiter(
+                        new RateLimiterBase.HandlerCallback() {
+                            @Override
+                            public Handler obtainHandler() {
+                                return null;
+                            }
+                        });
+        customRateLimiter.initialize();
+
+        assertEquals(3, customRateLimiter.mPastRuns.size());
+        assertEquals(customShort, customRateLimiter.mPastRuns.get(0).getTimeRangeMs());
+        assertEquals(customMedium, customRateLimiter.mPastRuns.get(1).getTimeRangeMs());
+        assertEquals(customLong, customRateLimiter.mPastRuns.get(2).getTimeRangeMs());
+    }
+
+    /** Test that invalid non-ascending durations on initialization fall back to defaults. */
+    @Test
+    public void testRateLimiter_Initialization_InvalidDurationsFallbackToDefaults()
+            throws Exception {
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                String.valueOf(5000L));
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                String.valueOf(2000L));
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.RATE_LIMIT_LONG_WINDOW_DURATION_MS,
+                String.valueOf(1000L));
+
+        RateLimiter customRateLimiter =
+                new RateLimiter(
+                        new RateLimiterBase.HandlerCallback() {
+                            @Override
+                            public Handler obtainHandler() {
+                                return null;
+                            }
+                        });
+        customRateLimiter.initialize();
+
+        assertEquals(3, customRateLimiter.mPastRuns.size());
+        assertEquals(
+                RateLimiter.DEFAULT_RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                customRateLimiter.mPastRuns.get(0).getTimeRangeMs());
+        assertEquals(
+                RateLimiter.DEFAULT_RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                customRateLimiter.mPastRuns.get(1).getTimeRangeMs());
+        assertEquals(
+                RateLimiter.DEFAULT_RATE_LIMIT_LONG_WINDOW_DURATION_MS,
+                customRateLimiter.mPastRuns.get(2).getTimeRangeMs());
+    }
+
+    /** Test that window-based max costs are properly configured on initialization. */
+    @Test
+    public void testRateLimiter_Initialization_CustomMaxCosts() throws Exception {
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_SHORT_WINDOW, 25);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_PROCESS_SHORT_WINDOW, 15);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_MEDIUM_WINDOW, 65);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.MAX_COST_PROCESS_MEDIUM_WINDOW,
+                35);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_LONG_WINDOW, 180);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_PROCESS_LONG_WINDOW, 45);
+
+        RateLimiter customRateLimiter =
+                new RateLimiter(
+                        new RateLimiterBase.HandlerCallback() {
+                            @Override
+                            public Handler obtainHandler() {
+                                return null;
+                            }
+                        });
+        customRateLimiter.initialize();
+
+        assertEquals(25, customRateLimiter.mPastRuns.get(0).getMaxCost());
+        assertEquals(15, customRateLimiter.mPastRuns.get(0).getMaxCostPerUid());
+        assertEquals(65, customRateLimiter.mPastRuns.get(1).getMaxCost());
+        assertEquals(35, customRateLimiter.mPastRuns.get(1).getMaxCostPerUid());
+        assertEquals(180, customRateLimiter.mPastRuns.get(2).getMaxCost());
+        assertEquals(45, customRateLimiter.mPastRuns.get(2).getMaxCostPerUid());
+    }
+
+    /** Test that time bucket durations can be dynamically updated via maybeUpdateConfigs. */
+    @Test
+    public void testRateLimiter_DynamicTimeBucketDurationUpdate() throws Exception {
+        Map<String, String> propertiesMap = new HashMap<>();
+        long newBucket1Duration = 2 * 60 * 60 * 1000L; // 2 hours
+        long newBucket2Duration = 48 * 60 * 60 * 1000L; // 2 days
+        long newBucket3Duration = 14 * 24 * 60 * 60 * 1000L; // 14 days
+        propertiesMap.put(
+                DeviceConfigHelper.RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                String.valueOf(newBucket1Duration));
+        propertiesMap.put(
+                DeviceConfigHelper.RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                String.valueOf(newBucket2Duration));
+        propertiesMap.put(
+                DeviceConfigHelper.RATE_LIMIT_LONG_WINDOW_DURATION_MS,
+                String.valueOf(newBucket3Duration));
+        DeviceConfig.Properties properties =
+                new DeviceConfig.Properties(DeviceConfigHelper.NAMESPACE, propertiesMap);
+
+        mRateLimiter.maybeUpdateConfigs(properties);
+
+        assertEquals(newBucket1Duration, mRateLimiter.mPastRuns.get(0).getTimeRangeMs());
+        assertEquals(newBucket2Duration, mRateLimiter.mPastRuns.get(1).getTimeRangeMs());
+        assertEquals(newBucket3Duration, mRateLimiter.mPastRuns.get(2).getTimeRangeMs());
+    }
+
+    /** Test that out-of-order time bucket duration updates are rejected. */
+    @Test
+    public void testRateLimiter_DynamicTimeBucketDurationUpdate_InvalidOrderIgnored()
+            throws Exception {
+        long originalBucket1 = mRateLimiter.mPastRuns.get(0).getTimeRangeMs();
+        long originalBucket2 = mRateLimiter.mPastRuns.get(1).getTimeRangeMs();
+        long originalBucket3 = mRateLimiter.mPastRuns.get(2).getTimeRangeMs();
+
+        Map<String, String> propertiesMap = new HashMap<>();
+        // Bucket 1 duration longer than Bucket 2
+        propertiesMap.put(
+                DeviceConfigHelper.RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                String.valueOf(10 * 24 * 60 * 60 * 1000L));
+        DeviceConfig.Properties properties =
+                new DeviceConfig.Properties(DeviceConfigHelper.NAMESPACE, propertiesMap);
+
+        mRateLimiter.maybeUpdateConfigs(properties);
+
+        // Durations should remain unchanged
+        assertEquals(originalBucket1, mRateLimiter.mPastRuns.get(0).getTimeRangeMs());
+        assertEquals(originalBucket2, mRateLimiter.mPastRuns.get(1).getTimeRangeMs());
+        assertEquals(originalBucket3, mRateLimiter.mPastRuns.get(2).getTimeRangeMs());
+    }
+
+    /** Test that reducing time bucket duration via maybeUpdateConfigs cleans up older records. */
+    @Test
+    public void testRateLimiter_DynamicDurationUpdate_CleansUpOldRecords() throws Exception {
+        long currentTimeMillis = System.currentTimeMillis();
+        getRateLimiterPastRunsHour().removeOlderThan(currentTimeMillis);
+
+        // Add a record from 30 minutes ago
+        getRateLimiterPastRunsHour().add(FAKE_UID, 1, currentTimeMillis - (30 * 60 * 1000L));
+        assertEquals(1, getRateLimiterPastRunsHour().getEntriesCopy().length);
+
+        // Update bucket 1 duration to 15 minutes
+        Map<String, String> propertiesMap = new HashMap<>();
+        propertiesMap.put(
+                DeviceConfigHelper.RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                String.valueOf(15 * 60 * 1000L));
+        DeviceConfig.Properties properties =
+                new DeviceConfig.Properties(DeviceConfigHelper.NAMESPACE, propertiesMap);
+
+        mRateLimiter.maybeUpdateConfigs(properties);
+
+        assertEquals(15 * 60 * 1000L, mRateLimiter.mPastRuns.get(0).getTimeRangeMs());
+        // Record older than 15 minutes should be pruned
+        assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
+    }
+
+    /**
+     * Test that expanding time bucket duration repopulates historical records from longest bucket.
+     */
+    @Test
+    public void testRateLimiter_DynamicDurationUpdate_ExpandingBucketRepopulatesRecords()
+            throws Exception {
+        long currentTimeMillis = System.currentTimeMillis();
+        getRateLimiterPastRunsHour().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsDay().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsWeek().removeOlderThan(currentTimeMillis);
+
+        // Add an entry from 2 days ago to the week bucket (longest bucket)
+        long twoDaysAgo = currentTimeMillis - (2 * 24 * 60 * 60 * 1000L);
+        getRateLimiterPastRunsWeek().add(FAKE_UID, 5, twoDaysAgo);
+
+        assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
+        assertEquals(1, getRateLimiterPastRunsWeek().getEntriesCopy().length);
+
+        // Expand short bucket from 1 hour to 3 days
+        Map<String, String> propertiesMap = new HashMap<>();
+        propertiesMap.put(
+                DeviceConfigHelper.RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                String.valueOf(3 * 24 * 60 * 60 * 1000L));
+        propertiesMap.put(
+                DeviceConfigHelper.RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                String.valueOf(5 * 24 * 60 * 60 * 1000L));
+        DeviceConfig.Properties properties =
+                new DeviceConfig.Properties(DeviceConfigHelper.NAMESPACE, propertiesMap);
+
+        mRateLimiter.maybeUpdateConfigs(properties);
+
+        // Short bucket was expanded to 3 days, so it should receive the 2-day-old record from week
+        // bucket.
+        assertEquals(1, getRateLimiterPastRunsHour().getEntriesCopy().length);
+        assertEquals(5, getRateLimiterPastRunsHour().getTotalCost());
     }
 
     @Test

@@ -194,12 +194,18 @@ public final class DeviceConfigHelper {
 
     // Rate limiter configs
     public static final String PERSIST_TO_DISK_FREQUENCY_MS = "persist_to_disk_frequency_ms";
-    public static final String MAX_COST_SYSTEM_1_HOUR = "max_cost_system_1_hour";
-    public static final String MAX_COST_PROCESS_1_HOUR = "max_cost_process_1_hour";
-    public static final String MAX_COST_SYSTEM_24_HOUR = "max_cost_system_24_hour";
-    public static final String MAX_COST_PROCESS_24_HOUR = "max_cost_process_24_hour";
-    public static final String MAX_COST_SYSTEM_7_DAY = "max_cost_system_7_day";
-    public static final String MAX_COST_PROCESS_7_DAY = "max_cost_process_7_day";
+    public static final String RATE_LIMIT_SHORT_WINDOW_DURATION_MS =
+            "rate_limit_short_window_duration_ms";
+    public static final String RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS =
+            "rate_limit_medium_window_duration_ms";
+    public static final String RATE_LIMIT_LONG_WINDOW_DURATION_MS =
+            "rate_limit_long_window_duration_ms";
+    public static final String MAX_COST_SYSTEM_SHORT_WINDOW = "max_cost_system_short_window";
+    public static final String MAX_COST_PROCESS_SHORT_WINDOW = "max_cost_process_short_window";
+    public static final String MAX_COST_SYSTEM_MEDIUM_WINDOW = "max_cost_system_medium_window";
+    public static final String MAX_COST_PROCESS_MEDIUM_WINDOW = "max_cost_process_medium_window";
+    public static final String MAX_COST_SYSTEM_LONG_WINDOW = "max_cost_system_long_window";
+    public static final String MAX_COST_PROCESS_LONG_WINDOW = "max_cost_process_long_window";
 
     // Memory Anomaly Rate Limiter configs.
     // Max number of memory anomaly profiling requests allowed across the whole system within 3
@@ -353,12 +359,15 @@ public final class DeviceConfigHelper {
     public static DeviceConfig.Properties getAllRateLimiterProperties() {
         return DeviceConfig.getProperties(
                 NAMESPACE,
-                MAX_COST_PROCESS_1_HOUR,
-                MAX_COST_SYSTEM_1_HOUR,
-                MAX_COST_PROCESS_24_HOUR,
-                MAX_COST_SYSTEM_24_HOUR,
-                MAX_COST_PROCESS_7_DAY,
-                MAX_COST_SYSTEM_7_DAY,
+                RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                RATE_LIMIT_LONG_WINDOW_DURATION_MS,
+                MAX_COST_PROCESS_SHORT_WINDOW,
+                MAX_COST_SYSTEM_SHORT_WINDOW,
+                MAX_COST_PROCESS_MEDIUM_WINDOW,
+                MAX_COST_SYSTEM_MEDIUM_WINDOW,
+                MAX_COST_PROCESS_LONG_WINDOW,
+                MAX_COST_SYSTEM_LONG_WINDOW,
                 COST_JAVA_HEAP_DUMP,
                 COST_HEAP_PROFILE,
                 COST_STACK_SAMPLING,

@@ -1694,22 +1694,22 @@ public final class ProfilingFrameworkTests {
         // limits but less than the process limits.
         overrideSystemTraceDeviceConfigValues(false, ONE_SECOND_MS, ONE_SECOND_MS, FIVE_SECONDS_MS);
         overrideDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_1_HOUR, 10);
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_SHORT_WINDOW, 10);
         overrideDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_24_HOUR, 10);
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_MEDIUM_WINDOW, 10);
         overrideDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_7_DAY, 10);
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_LONG_WINDOW, 10);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_PROCESS_1_HOUR,
+                DeviceConfigHelper.MAX_COST_PROCESS_SHORT_WINDOW,
                 Integer.MAX_VALUE);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_PROCESS_24_HOUR,
+                DeviceConfigHelper.MAX_COST_PROCESS_MEDIUM_WINDOW,
                 Integer.MAX_VALUE);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_PROCESS_7_DAY,
+                DeviceConfigHelper.MAX_COST_PROCESS_LONG_WINDOW,
                 Integer.MAX_VALUE);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.COST_SYSTEM_TRACE, 100);
@@ -1736,8 +1736,8 @@ public final class ProfilingFrameworkTests {
     /**
      * Test that profiling request fails process rate limiter when cost exceeds max.
      *
-     * <p>This test in particular will fail the hour bucket just to verify end to end a process
-     * deny. Testing for each time bucket is covered in service side tests.
+     * <p>This test in particular will fail the short window bucket just to verify end to end a
+     * process deny. Testing for each time bucket is covered in service side tests.
      */
     @Test
     @RequiresFlagsEnabled({Flags.FLAG_TELEMETRY_APIS, Flags.FLAG_REDACTION_ENABLED})
@@ -1751,22 +1751,24 @@ public final class ProfilingFrameworkTests {
         overrideSystemTraceDeviceConfigValues(false, ONE_SECOND_MS, ONE_SECOND_MS, FIVE_SECONDS_MS);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_SYSTEM_1_HOUR,
+                DeviceConfigHelper.MAX_COST_SYSTEM_SHORT_WINDOW,
                 Integer.MAX_VALUE);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_SYSTEM_24_HOUR,
+                DeviceConfigHelper.MAX_COST_SYSTEM_MEDIUM_WINDOW,
                 Integer.MAX_VALUE);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_SYSTEM_7_DAY,
+                DeviceConfigHelper.MAX_COST_SYSTEM_LONG_WINDOW,
                 Integer.MAX_VALUE);
         overrideDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_PROCESS_1_HOUR, 10);
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_PROCESS_SHORT_WINDOW, 10);
         overrideDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_PROCESS_24_HOUR, 10);
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.MAX_COST_PROCESS_MEDIUM_WINDOW,
+                10);
         overrideDeviceConfig(
-                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_PROCESS_7_DAY, 10);
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_PROCESS_LONG_WINDOW, 10);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.COST_SYSTEM_TRACE, 100);
 
@@ -1802,27 +1804,27 @@ public final class ProfilingFrameworkTests {
         overrideSystemTraceDeviceConfigValues(false, ONE_SECOND_MS, ONE_SECOND_MS, FIVE_SECONDS_MS);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_SYSTEM_1_HOUR,
+                DeviceConfigHelper.MAX_COST_SYSTEM_SHORT_WINDOW,
                 Integer.MAX_VALUE);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_SYSTEM_24_HOUR,
+                DeviceConfigHelper.MAX_COST_SYSTEM_MEDIUM_WINDOW,
                 Integer.MAX_VALUE);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_SYSTEM_7_DAY,
+                DeviceConfigHelper.MAX_COST_SYSTEM_LONG_WINDOW,
                 Integer.MAX_VALUE);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_PROCESS_1_HOUR,
+                DeviceConfigHelper.MAX_COST_PROCESS_SHORT_WINDOW,
                 Integer.MAX_VALUE);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_PROCESS_24_HOUR,
+                DeviceConfigHelper.MAX_COST_PROCESS_MEDIUM_WINDOW,
                 Integer.MAX_VALUE);
         overrideDeviceConfig(
                 DeviceConfigHelper.NAMESPACE,
-                DeviceConfigHelper.MAX_COST_PROCESS_7_DAY,
+                DeviceConfigHelper.MAX_COST_PROCESS_LONG_WINDOW,
                 Integer.MAX_VALUE);
         overrideDeviceConfig(DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.COST_SYSTEM_TRACE, 1);
 
