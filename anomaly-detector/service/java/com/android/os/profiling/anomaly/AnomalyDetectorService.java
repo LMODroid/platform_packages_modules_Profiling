@@ -18,6 +18,7 @@ package com.android.os.profiling.anomaly;
 
 import static android.Manifest.permission.CONFIGURE_ANOMALY_DETECTOR;
 import static android.os.profiling.anomaly.beta.flags.Flags.anomalyDetectorRuleEngine;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import android.annotation.FlaggedApi;
 import android.annotation.Hide;
@@ -317,12 +318,25 @@ public final class AnomalyDetectorService extends SystemService {
             if (rules != null) {
                 pw.println("Rules:");
                 for (Rule r : rules) {
-                    pw.println(
-                            r.getConditionType()
-                                    + " "
-                                    + r.getAnomalyActions()
-                                    + " "
-                                    + r.getRuleCondition());
+                    StringBuilder sb = new StringBuilder();
+                    sb.append(r.getName())
+                            .append(" ")
+                            .append(r.getConditionType())
+                            .append(" ")
+                            .append(r.getAnomalyActions());
+                    if (Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(r.getConditionType())) {
+                        String configJson =
+                                r.getConfig() != null
+                                        ? new String(r.getConfig(), UTF_8)
+                                        : "{}";
+                        sb.append(" [ruleId=")
+                                .append(r.getRuleId())
+                                .append("] ")
+                                .append(configJson);
+                    } else {
+                        sb.append(" ").append(r.getRuleCondition());
+                    }
+                    pw.println(sb.toString());
                 }
             }
         }
