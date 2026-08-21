@@ -34,6 +34,7 @@ import static org.mockito.Mockito.when;
 
 import android.content.pm.PackageManager;
 import android.os.AnomalyProfilingClient;
+import android.os.Binder;
 import android.os.Bundle;
 import android.os.profiling.anomaly.Rule;
 import android.profiling.utils.PerfettoMetadata;
@@ -67,7 +68,7 @@ public class ProfileAnomalyHandlerTests {
 
     private static final String PACKAGE_NAME = "test.package.name";
 
-    private static final String PACKAGE_NAME_2 = "test.package.name2";
+    private static final String PACKAGE_NAME_2 = "test.package.name.2";
 
     private static final String[] SINGLE_PACKAGE_NAME_ARRAY = {PACKAGE_NAME};
 
@@ -83,7 +84,10 @@ public class ProfileAnomalyHandlerTests {
 
     private static final ProfilingParamsAttribute PROFILING_PARAMS =
             new ProfilingParamsAttribute(
-                    MAX_SESSION_DURATION_MS, PROFILING_TYPE_STACK_SAMPLING, sSessionParams);
+                    MAX_SESSION_DURATION_MS,
+                    PROFILING_TYPE_STACK_SAMPLING,
+                    sSessionParams,
+                    /* fromStatsdCollector= */ false);
 
     private static final long ANOMALY_DURATION_MS = 1000L;
 
@@ -101,6 +105,7 @@ public class ProfileAnomalyHandlerTests {
 
     @Mock private ProfilingRateLimiter mProfilingRateLimiter;
     @Mock private ProfilingConcurrencyConfig mProfilingConcurrencyConfig;
+    @Mock private ProfileAnomalyHandler.Injector mMockInjector;
 
     @Mock private Rule mMockRule;
 
@@ -120,7 +125,8 @@ public class ProfileAnomalyHandlerTests {
                         mProfilingSessionHelper,
                         mAnomalyProfilingManager,
                         mProfilingRateLimiter,
-                        mProfilingConcurrencyConfig);
+                        mProfilingConcurrencyConfig,
+                        mMockInjector);
         mAnomalyDetailsAttribute =
                 new AnomalyDetailsAttribute(mMockAnomalyDetails, ANOMALY_DURATION_MS);
         when(mSystemServiceFetcher.getPackageManager()).thenReturn(mPackageManager);
@@ -387,5 +393,88 @@ public class ProfileAnomalyHandlerTests {
                         any(),
                         any(),
                         anyLong());
+    }
+
+    @Test
+    public void execute_fromStatsdCollector_clearsCallingIdentityAndSucceeds() {
+        when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(mAnomalyDetailsAttribute);
+        when(mMockReport.get(UidAttribute.class)).thenReturn(new UidAttribute(UID));
+        when(mMockRule.getConditionType()).thenReturn(Rule.CONDITION_TYPE_FLEXIBLE_RULE);
+        when(mMockReport.getRule()).thenReturn(mMockRule);
+        when(mPackageManager.getPackagesForUid(UID)).thenReturn(SINGLE_PACKAGE_NAME_ARRAY);
+
+        ProfilingParamsAttribute statsdParams =
+                new ProfilingParamsAttribute(
+                        MAX_SESSION_DURATION_MS,
+                        PROFILING_TYPE_STACK_SAMPLING,
+                        sSessionParams,
+                        /* fromStatsdCollector= */ true);
+        when(mMockReport.get(ProfilingParamsAttribute.class)).thenReturn(statsdParams);
+
+        when(mAnomalyProfilingManager.isTriggerRegistered(
+                        UID, PACKAGE_NAME, TRIGGER_TYPE_ANOMALY))
+                .thenReturn(true);
+
+        final long token = 0x12345L;
+        when(mMockInjector.clearCallingIdentity()).thenReturn(token);
+
+        mHandler.execute(mMockReport);
+
+        verify(mProfilingSessionHelper)
+                .requestProfiling(
+                        eq(UID),
+                        eq(PACKAGE_NAME),
+                        eq(MAX_SESSION_DURATION_MS),
+                        eq(sSessionParams),
+                        eq(PROFILING_TYPE_STACK_SAMPLING),
+                        eq(Rule.CONDITION_TYPE_FLEXIBLE_RULE),
+                        eq(mProfilingRateLimiter),
+                        isNull(),
+                        eq(mProfilingConcurrencyConfig),
+                        eq(mMockAnomalyDetails),
+                        eq(ANOMALY_DURATION_MS));
+
+        verify(mMockInjector).clearCallingIdentity();
+        verify(mMockInjector).restoreCallingIdentity(token);
+    }
+
+    @Test
+    public void execute_notFromStatsdCollector_doesNotClearCallingIdentityAndStartsProfiling() {
+        when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(mAnomalyDetailsAttribute);
+        when(mMockReport.get(UidAttribute.class)).thenReturn(new UidAttribute(UID));
+        when(mMockRule.getConditionType()).thenReturn(Rule.CONDITION_TYPE_BINDER_SPAM);
+        when(mMockReport.getRule()).thenReturn(mMockRule);
+        when(mPackageManager.getPackagesForUid(UID)).thenReturn(SINGLE_PACKAGE_NAME_ARRAY);
+
+        ProfilingParamsAttribute nonStatsdParams =
+                new ProfilingParamsAttribute(
+                        MAX_SESSION_DURATION_MS,
+                        PROFILING_TYPE_STACK_SAMPLING,
+                        sSessionParams,
+                        /* fromStatsdCollector= */ false);
+        when(mMockReport.get(ProfilingParamsAttribute.class)).thenReturn(nonStatsdParams);
+
+        when(mAnomalyProfilingManager.isTriggerRegistered(
+                        UID, PACKAGE_NAME, TRIGGER_TYPE_ANOMALY))
+                .thenReturn(true);
+
+        mHandler.execute(mMockReport);
+
+        verify(mProfilingSessionHelper)
+                .requestProfiling(
+                        eq(UID),
+                        eq(PACKAGE_NAME),
+                        eq(MAX_SESSION_DURATION_MS),
+                        eq(sSessionParams),
+                        eq(PROFILING_TYPE_STACK_SAMPLING),
+                        eq(Rule.CONDITION_TYPE_BINDER_SPAM),
+                        eq(mProfilingRateLimiter),
+                        isNull(),
+                        eq(mProfilingConcurrencyConfig),
+                        eq(mMockAnomalyDetails),
+                        eq(ANOMALY_DURATION_MS));
+
+        verify(mMockInjector, never()).clearCallingIdentity();
+        verify(mMockInjector, never()).restoreCallingIdentity(anyLong());
     }
 }

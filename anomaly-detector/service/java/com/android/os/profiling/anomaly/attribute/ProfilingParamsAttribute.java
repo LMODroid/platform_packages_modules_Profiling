@@ -29,5 +29,14 @@ import com.android.os.profiling.anomaly.core.AnomalyAttribute;
 public record ProfilingParamsAttribute(
         long maxSessionDurationMs,
         @ProfilingManager.ProfilingType int profilingType,
-        Bundle sessionParams)
-        implements AnomalyAttribute {}
+        Bundle sessionParams,
+        boolean fromStatsdCollector)
+        implements AnomalyAttribute {
+
+    public ProfilingParamsAttribute(
+            long maxSessionDurationMs,
+            @ProfilingManager.ProfilingType int profilingType,
+            Bundle sessionParams) {
+        this(maxSessionDurationMs, profilingType, sessionParams, false);
+    }
+}
