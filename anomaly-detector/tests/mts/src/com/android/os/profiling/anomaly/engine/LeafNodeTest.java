@@ -22,10 +22,16 @@ import static com.android.os.profiling.anomaly.engine.AstTestUtils.numberNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalTimestampNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalValueNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.stringNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.systemConstantNode;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import android.content.res.Resources;
+import android.os.Build;
 import android.os.Bundle;
+import android.system.Os;
+import android.system.OsConstants;
+import android.util.DisplayMetrics;
 
 import androidx.test.runner.AndroidJUnit4;
 
@@ -105,6 +111,38 @@ public class LeafNodeTest {
         EvaluationNode node = EvaluationNodeFactory.create(stringNode("string"));
         assertThat(node).isInstanceOf(StringNode.class);
         assertThat(node.evaluate(mCtx)).isEqualTo("string");
+    }
+
+    @Test
+    public void evaluate_systemConstantNode_systemConstants() {
+        EvaluationNode nodeMem =
+                EvaluationNodeFactory.create(
+                        systemConstantNode(SystemConstantNode.SYS_DEVICE_TOTAL_MEMORY_MB));
+        assertThat(nodeMem).isInstanceOf(SystemConstantNode.class);
+        long pages = Os.sysconf(OsConstants._SC_PHYS_PAGES);
+        long pageSize = Os.sysconf(OsConstants._SC_PAGE_SIZE);
+        Long expectedMem =
+                (pages <= 0 || pageSize <= 0) ? null : (pages * pageSize) / (1024L * 1024L);
+        assertThat(nodeMem.evaluate(mCtx)).isEqualTo(expectedMem);
+
+        EvaluationNode nodePixels =
+                EvaluationNodeFactory.create(
+                        systemConstantNode(SystemConstantNode.SYS_DEVICE_SCREEN_TOTAL_PIXELS));
+        assertThat(nodePixels).isInstanceOf(SystemConstantNode.class);
+        DisplayMetrics dm = Resources.getSystem().getDisplayMetrics();
+        long expectedPixels = (long) dm.widthPixels * dm.heightPixels;
+        assertThat(nodePixels.evaluate(mCtx)).isEqualTo(expectedPixels);
+
+        EvaluationNode nodeSdk =
+                EvaluationNodeFactory.create(
+                        systemConstantNode(SystemConstantNode.SYS_ANDROID_SDK_VERSION));
+        assertThat(nodeSdk).isInstanceOf(SystemConstantNode.class);
+        assertThat(nodeSdk.evaluate(mCtx)).isEqualTo(Build.VERSION.SDK_INT);
+
+        EvaluationNode nodeUnknown =
+                EvaluationNodeFactory.create(systemConstantNode("sys.unknown"));
+        assertThat(nodeUnknown).isInstanceOf(SystemConstantNode.class);
+        assertThat(nodeUnknown.evaluate(mCtx)).isNull();
     }
 
     @Test

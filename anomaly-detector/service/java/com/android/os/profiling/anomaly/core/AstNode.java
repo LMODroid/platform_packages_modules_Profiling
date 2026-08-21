@@ -121,7 +121,8 @@ public final class AstNode {
                 NODE_TYPE_IN,
                 NODE_TYPE_CONTAINS_ANY,
                 NODE_TYPE_CONTAINS_ALL,
-                NODE_TYPE_SIZE
+                NODE_TYPE_SIZE,
+                NODE_TYPE_SYSTEM_CONSTANT,
             })
     @Retention(RetentionPolicy.SOURCE)
     public @interface NodeType {}
@@ -303,11 +304,26 @@ public final class AstNode {
     /** Node type representing a sliding window sum aggregation. */
     public static final int NODE_TYPE_SLIDING_WINDOW_SUM = 36;
 
+    // System Constants
+
+    /**
+     * System constant leaf node. Returns a predefined system constant value (e.g.
+     * "sys.device.total_memory_mb", "sys.device.screen_total_pixels").
+     * Requires parameter: {@link #PARAM_KEY_NAME}.
+     */
+    public static final int NODE_TYPE_SYSTEM_CONSTANT = 37;
+
     /**
      * Parameter key for the literal value of a node. Used by: {@link #NODE_TYPE_NUMBER}, {@link
      * #NODE_TYPE_STRING}, {@link #NODE_TYPE_BOOLEAN}.
      */
     public static final String PARAM_KEY_VALUE = "value";
+
+    /**
+     * Parameter key for the system constant identifier name. Used by: {@link
+     * #NODE_TYPE_SYSTEM_CONSTANT}.
+     */
+    public static final String PARAM_KEY_NAME = "name";
 
     /**
      * Parameter key for the data source alias. Used by: {@link #NODE_TYPE_SIGNAL_VALUE}, {@link

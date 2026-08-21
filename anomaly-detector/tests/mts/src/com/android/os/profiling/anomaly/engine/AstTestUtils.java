@@ -17,13 +17,15 @@
 package com.android.os.profiling.anomaly.engine;
 
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_BOOLEAN;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_COLLECTION;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_NULL;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_NUMBER;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_SIGNAL_TIMESTAMP;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_SIGNAL_VALUE;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_STRING;
-import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_COLLECTION;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_SYSTEM_CONSTANT;
 import static com.android.os.profiling.anomaly.core.AstNode.PARAM_KEY_FIELD;
+import static com.android.os.profiling.anomaly.core.AstNode.PARAM_KEY_NAME;
 import static com.android.os.profiling.anomaly.core.AstNode.PARAM_KEY_QUERY_PARAMS;
 import static com.android.os.profiling.anomaly.core.AstNode.PARAM_KEY_SOURCE;
 import static com.android.os.profiling.anomaly.core.AstNode.PARAM_KEY_VALUE;
@@ -74,6 +76,12 @@ final class AstTestUtils {
         PersistableBundle params = new PersistableBundle();
         params.putString(PARAM_KEY_VALUE, value);
         return new AstNode.Builder(NODE_TYPE_STRING).setParamsInternal(params).build();
+    }
+
+    static AstNode systemConstantNode(String name) {
+        PersistableBundle params = new PersistableBundle();
+        params.putString(PARAM_KEY_NAME, name);
+        return new AstNode.Builder(NODE_TYPE_SYSTEM_CONSTANT).setParamsInternal(params).build();
     }
 
     static AstNode booleanNode(boolean value) {

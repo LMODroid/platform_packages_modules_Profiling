@@ -68,6 +68,9 @@ public final class EvaluationNodeFactory {
         map.put(AstNode.NODE_TYPE_IS_NULL, IsNullNode::from);
         map.put(AstNode.NODE_TYPE_COLLECTION, CollectionNode::from);
 
+        // System Constants
+        map.put(AstNode.NODE_TYPE_SYSTEM_CONSTANT, SystemConstantNode::from);
+
         // Signal Sources & Accessors
         map.put(AstNode.NODE_TYPE_SIGNAL_VALUE, SignalValueNode::from);
         map.put(AstNode.NODE_TYPE_SIGNAL_TIMESTAMP, SignalTimestampNode::from);
