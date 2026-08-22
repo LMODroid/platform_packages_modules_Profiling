@@ -18,11 +18,11 @@ package android.os.profiling;
 
 import static com.android.profiling.utils.DeviceConfigHelper.updateInt;
 
-import android.profiling.utils.RateLimiterBase;
 import android.provider.DeviceConfig;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.profiling.utils.DeviceConfigHelper;
+import com.android.profiling.utils.RateLimiterBase;
 
 import java.util.ArrayList;
 import java.util.List;

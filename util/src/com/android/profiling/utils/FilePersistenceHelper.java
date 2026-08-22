@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package android.profiling.utils;
+package com.android.profiling.utils;
 
 import android.util.AtomicFile;
 import android.util.Log;

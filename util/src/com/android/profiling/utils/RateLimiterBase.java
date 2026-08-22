@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package android.profiling.utils;
+package com.android.profiling.utils;
 
 import android.annotation.IntDef;
 import android.os.Binder;

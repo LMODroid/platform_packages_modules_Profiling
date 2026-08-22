@@ -44,12 +44,12 @@ import android.os.AnomalyRequestResult;
 import android.os.Bundle;
 import android.os.ProfilingResult;
 import android.os.profiling.anomaly.Rule;
-import android.profiling.utils.PerfettoMetadata;
 
 import androidx.test.runner.AndroidJUnit4;
 
 import com.android.os.profiling.anomaly.config.ProfilingConcurrencyConfig;
 import com.android.os.profiling.anomaly.ratelimiter.ProfilingRateLimiter;
+import com.android.profiling.utils.PerfettoMetadata;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -793,6 +793,35 @@ public class ProfilingSessionHelperTests {
     }
 
     @Test
+    public void requestProfiling_nullSessionParams_forNonHeapDump_insertsDefaultDuration() {
+        ArgumentCaptor<Bundle> bundleArgumentCaptor = ArgumentCaptor.forClass(Bundle.class);
+
+        mProfilingSessionHelper.requestProfiling(
+                UID,
+                PACKAGE_NAME,
+                MAX_SESSION_DURATION_MS,
+                /* sessionParams= */ null,
+                PROFILING_TYPE_SYSTEM_TRACE,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
+                mMockProfilingRateLimiter,
+                /* signature= */ null,
+                mMockProfilingConcurrencyConfig,
+                mAnomalyDetails,
+                ANOMALY_DURATION_MS);
+
+        verify(mAnomalyProfilingManager)
+                .collectAnomalyProfile(
+                        eq(UID),
+                        eq(PACKAGE_NAME),
+                        eq(PROFILING_TYPE_SYSTEM_TRACE),
+                        eq(TRIGGER_TYPE_ANOMALY),
+                        isNull(),
+                        bundleArgumentCaptor.capture());
+        Bundle capturedBundle = bundleArgumentCaptor.getValue();
+        assertThat(capturedBundle.getInt(KEY_DURATION_MS)).isEqualTo((int) MAX_SESSION_DURATION_MS);
+    }
+
+    @Test
     public void requestProfiling_nonHeapDump_allowsSessionParamsToOverrideDurationMs() {
         Bundle sessionParams = new Bundle();
         sessionParams.putLong(KEY_DURATION_MS, 30000L);
@@ -820,6 +849,97 @@ public class ProfilingSessionHelperTests {
                         isNull(),
                         bundleArgumentCaptor.capture());
         Bundle capturedBundle = bundleArgumentCaptor.getValue();
-        assertThat(capturedBundle.getLong(KEY_DURATION_MS)).isEqualTo(30000L);
+        assertThat(capturedBundle.getInt(KEY_DURATION_MS)).isEqualTo(30000);
+    }
+
+    @Test
+    public void requestProfiling_nonHeapDump_preservesPreExistingIntegerDurationMs() {
+        Bundle sessionParams = new Bundle();
+        sessionParams.putInt(KEY_DURATION_MS, 15000);
+        ArgumentCaptor<Bundle> bundleArgumentCaptor = ArgumentCaptor.forClass(Bundle.class);
+
+        mProfilingSessionHelper.requestProfiling(
+                UID,
+                PACKAGE_NAME,
+                MAX_SESSION_DURATION_MS,
+                sessionParams,
+                PROFILING_TYPE_STACK_SAMPLING,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
+                mMockProfilingRateLimiter,
+                /* signature= */ null,
+                mMockProfilingConcurrencyConfig,
+                mAnomalyDetails,
+                ANOMALY_DURATION_MS);
+
+        verify(mAnomalyProfilingManager)
+                .collectAnomalyProfile(
+                        eq(UID),
+                        eq(PACKAGE_NAME),
+                        eq(PROFILING_TYPE_STACK_SAMPLING),
+                        eq(TRIGGER_TYPE_ANOMALY),
+                        isNull(),
+                        bundleArgumentCaptor.capture());
+        Bundle capturedBundle = bundleArgumentCaptor.getValue();
+        assertThat(capturedBundle.getInt(KEY_DURATION_MS)).isEqualTo(15000);
+    }
+
+    @Test
+    public void requestProfiling_sessionParamsDurationExceedsMaxInt_clampsToIntegerMax() {
+        Bundle sessionParams = new Bundle();
+        sessionParams.putLong(KEY_DURATION_MS, (long) Integer.MAX_VALUE + 1000L);
+        ArgumentCaptor<Bundle> bundleArgumentCaptor = ArgumentCaptor.forClass(Bundle.class);
+
+        mProfilingSessionHelper.requestProfiling(
+                UID,
+                PACKAGE_NAME,
+                MAX_SESSION_DURATION_MS,
+                sessionParams,
+                PROFILING_TYPE_STACK_SAMPLING,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
+                mMockProfilingRateLimiter,
+                /* signature= */ null,
+                mMockProfilingConcurrencyConfig,
+                mAnomalyDetails,
+                ANOMALY_DURATION_MS);
+
+        verify(mAnomalyProfilingManager)
+                .collectAnomalyProfile(
+                        eq(UID),
+                        eq(PACKAGE_NAME),
+                        eq(PROFILING_TYPE_STACK_SAMPLING),
+                        eq(TRIGGER_TYPE_ANOMALY),
+                        isNull(),
+                        bundleArgumentCaptor.capture());
+        Bundle capturedBundle = bundleArgumentCaptor.getValue();
+        assertThat(capturedBundle.getInt(KEY_DURATION_MS)).isEqualTo(Integer.MAX_VALUE);
+    }
+
+    @Test
+    public void requestProfiling_maxSessionDurationExceedsMaxInt_clampsToIntegerMax() {
+        ArgumentCaptor<Bundle> bundleArgumentCaptor = ArgumentCaptor.forClass(Bundle.class);
+
+        mProfilingSessionHelper.requestProfiling(
+                UID,
+                PACKAGE_NAME,
+                (long) Integer.MAX_VALUE + 5000L,
+                /* sessionParams= */ null,
+                PROFILING_TYPE_STACK_SAMPLING,
+                Rule.CONDITION_TYPE_BINDER_SPAM,
+                mMockProfilingRateLimiter,
+                /* signature= */ null,
+                mMockProfilingConcurrencyConfig,
+                mAnomalyDetails,
+                ANOMALY_DURATION_MS);
+
+        verify(mAnomalyProfilingManager)
+                .collectAnomalyProfile(
+                        eq(UID),
+                        eq(PACKAGE_NAME),
+                        eq(PROFILING_TYPE_STACK_SAMPLING),
+                        eq(TRIGGER_TYPE_ANOMALY),
+                        isNull(),
+                        bundleArgumentCaptor.capture());
+        Bundle capturedBundle = bundleArgumentCaptor.getValue();
+        assertThat(capturedBundle.getInt(KEY_DURATION_MS)).isEqualTo(Integer.MAX_VALUE);
     }
 }

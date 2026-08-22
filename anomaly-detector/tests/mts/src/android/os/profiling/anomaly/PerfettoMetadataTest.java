@@ -20,9 +20,9 @@ import static com.google.common.truth.Truth.assertThat;
 
 import static org.junit.Assert.assertThrows;
 
-import android.profiling.utils.PerfettoMetadata;
-
 import androidx.test.runner.AndroidJUnit4;
+
+import com.android.profiling.utils.PerfettoMetadata;
 
 import com.google.common.truth.Expect;
 

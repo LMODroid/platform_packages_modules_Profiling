@@ -25,7 +25,6 @@ import android.os.Bundle;
 import android.os.OutcomeReceiver;
 import android.os.SystemClock;
 import android.os.profiling.anomaly.Rule;
-import android.profiling.utils.PerfettoMetadata;
 import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.SparseIntArray;
@@ -50,6 +49,7 @@ import com.android.os.profiling.anomaly.core.SignalCollectorRegistry;
 import com.android.os.profiling.anomaly.core.SignalTypeId;
 import com.android.os.profiling.anomaly.internal.AnomalyReportImpl;
 import com.android.os.profiling.anomaly.util.LogUtil;
+import com.android.profiling.utils.PerfettoMetadata;
 
 import org.json.JSONException;
 

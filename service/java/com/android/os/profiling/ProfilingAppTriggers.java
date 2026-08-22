@@ -18,12 +18,12 @@ package android.os.profiling;
 
 import android.os.ProfilingTrigger;
 import android.os.ProfilingTriggersWrapper;
-import android.profiling.utils.FilePersistenceHelper;
 import android.util.ArrayMap;
 import android.util.Log;
 import android.util.SparseArray;
 
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.profiling.utils.FilePersistenceHelper;
 
 import java.io.File;
 import java.io.PrintWriter;
