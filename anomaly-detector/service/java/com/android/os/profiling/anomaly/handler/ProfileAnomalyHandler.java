@@ -21,6 +21,7 @@ import android.annotation.Nullable;
 import android.content.pm.PackageManager;
 import android.os.AnomalyProfilingClient;
 import android.os.AnomalyProfilingManager;
+import android.os.Binder;
 import android.os.ProfilingTrigger;
 import android.text.TextUtils;
 
@@ -58,6 +59,7 @@ public final class ProfileAnomalyHandler implements AnomalyHandler {
     // The handler should check with the rate limiter before starting a
     // profiling session.
     private final ProfilingRateLimiter mProfilingRateLimiter;
+    private final Injector mInjector;
 
     public ProfileAnomalyHandler(
             SystemServiceFetcher systemServiceFetcher,
@@ -68,7 +70,8 @@ public final class ProfileAnomalyHandler implements AnomalyHandler {
                 new ProfilingSessionHelper(),
                 new AnomalyProfilingManager(),
                 profilingRateLimiter,
-                profilingConcurrencyConfig);
+                profilingConcurrencyConfig,
+                new Injector());
     }
 
     @VisibleForTesting
@@ -77,12 +80,14 @@ public final class ProfileAnomalyHandler implements AnomalyHandler {
             ProfilingSessionHelper profilingSessionHelper,
             AnomalyProfilingClient anomalyProfilingManager,
             ProfilingRateLimiter profilingRateLimiter,
-            ProfilingConcurrencyConfig profilingConcurrencyConfig) {
+            ProfilingConcurrencyConfig profilingConcurrencyConfig,
+            Injector injector) {
         mSystemServiceFetcher = systemServiceFetcher;
         mProfilingSessionHelper = profilingSessionHelper;
         mAnomalyProfilingManager = anomalyProfilingManager;
         mProfilingRateLimiter = profilingRateLimiter;
         mProfilingConcurrencyConfig = profilingConcurrencyConfig;
+        mInjector = injector;
     }
 
     @Override
@@ -100,6 +105,8 @@ public final class ProfileAnomalyHandler implements AnomalyHandler {
             return;
         }
 
+        boolean fromStatsdCollector = profilingManagerParametersAttribute.fromStatsdCollector();
+
         AnomalyDetailsAttribute anomalyDetailsAttribute = report.get(AnomalyDetailsAttribute.class);
         // We are allowing the profiling session to be started even if the anomaly details are not
         // available, this is to avoid having to change the AnomalyDetails class every time we
@@ -111,33 +118,44 @@ public final class ProfileAnomalyHandler implements AnomalyHandler {
             durationMillis = anomalyDetailsAttribute.durationMillis();
         }
 
-        String packageName = getRegisteredPackageNameFromUid(uidAttribute.uid());
-        if (TextUtils.isEmpty(packageName)) {
-            return;
+        // Clear the calling identity if from a statsd collector so that we can profile if the
+        // caller does not have permission to do so. This token is only used to restore the
+        // calling identity if the caller is a statsd collector.
+        final long token = fromStatsdCollector ? mInjector.clearCallingIdentity() : 0L;
+        try {
+            String packageName = getRegisteredPackageNameFromUid(uidAttribute.uid());
+            if (TextUtils.isEmpty(packageName)) {
+                return;
+            }
+
+            sLog.d(
+                    String.format(
+                            "Anomaly report received, starting profiling for uid: %d,"
+                                    + " packageName: %s",
+                            uidAttribute.uid(), packageName));
+
+            RateLimitSignatureAttribute signatureAttribute =
+                    report.get(RateLimitSignatureAttribute.class);
+            Map<String, String> signature =
+                    (signatureAttribute != null) ? signatureAttribute.signature() : null;
+
+            mProfilingSessionHelper.requestProfiling(
+                    uidAttribute.uid(),
+                    packageName,
+                    profilingManagerParametersAttribute.maxSessionDurationMs(),
+                    profilingManagerParametersAttribute.sessionParams(),
+                    profilingManagerParametersAttribute.profilingType(),
+                    report.getRule().getConditionType(),
+                    mProfilingRateLimiter,
+                    signature,
+                    mProfilingConcurrencyConfig,
+                    anomalyDetails,
+                    durationMillis);
+        } finally {
+            if (fromStatsdCollector) {
+                mInjector.restoreCallingIdentity(token);
+            }
         }
-
-        sLog.d(
-                String.format(
-                        "Anomaly report received, starting profiling for uid: %d, packageName: %s",
-                        uidAttribute.uid(), packageName));
-
-        RateLimitSignatureAttribute signatureAttribute =
-                report.get(RateLimitSignatureAttribute.class);
-        Map<String, String> signature =
-                (signatureAttribute != null) ? signatureAttribute.signature() : null;
-
-        mProfilingSessionHelper.requestProfiling(
-                uidAttribute.uid(),
-                packageName,
-                profilingManagerParametersAttribute.maxSessionDurationMs(),
-                profilingManagerParametersAttribute.sessionParams(),
-                profilingManagerParametersAttribute.profilingType(),
-                report.getRule().getConditionType(),
-                mProfilingRateLimiter,
-                signature,
-                mProfilingConcurrencyConfig,
-                anomalyDetails,
-                durationMillis);
     }
 
     /**
@@ -191,5 +209,16 @@ public final class ProfileAnomalyHandler implements AnomalyHandler {
         }
 
         return packageNamesWithTriggerRegistered.get(0);
+    }
+
+    @VisibleForTesting
+    static class Injector {
+        public long clearCallingIdentity() {
+            return Binder.clearCallingIdentity();
+        }
+
+        public void restoreCallingIdentity(long token) {
+            Binder.restoreCallingIdentity(token);
+        }
     }
 }

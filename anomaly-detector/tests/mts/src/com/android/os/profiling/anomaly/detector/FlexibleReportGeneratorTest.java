@@ -32,7 +32,10 @@ import com.android.os.profiling.anomaly.attribute.ProfilingParamsAttribute;
 import com.android.os.profiling.anomaly.attribute.RateLimitSignatureAttribute;
 import com.android.os.profiling.anomaly.attribute.SummaryAttribute;
 import com.android.os.profiling.anomaly.attribute.UidAttribute;
+import com.android.os.profiling.anomaly.collector.FlexibleConfig;
 import com.android.os.profiling.anomaly.collector.FlexibleData;
+import com.android.os.profiling.anomaly.collector.SignalCollector;
+import com.android.os.profiling.anomaly.collector.statsd.StatsdAtomCollector;
 import com.android.os.profiling.anomaly.core.AnomalyReport;
 import com.android.os.profiling.anomaly.engine.EvaluationContext;
 import com.android.os.profiling.anomaly.engine.EvaluationNode;
@@ -83,12 +86,19 @@ public final class FlexibleReportGeneratorTest {
     }
 
     private RuleState createRuleState(Rule rule, PersistableBundle reportingConfig) {
+        return createRuleState(rule, reportingConfig, Map.of());
+    }
+
+    private RuleState createRuleState(
+            Rule rule,
+            PersistableBundle reportingConfig,
+            Map<String, SignalCollector<FlexibleConfig, FlexibleData>> collectors) {
         return new RuleState(
                 rule,
                 mMockEvaluationRoot,
                 Map.of(),
                 Map.of(),
-                Map.of(),
+                collectors,
                 reportingConfig);
     }
 
@@ -200,6 +210,38 @@ public final class FlexibleReportGeneratorTest {
                 .isEqualTo(Rule.DEFAULT_PROFILING_DURATION_MS);
         assertThat(params.profilingType()).isEqualTo(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE);
         assertThat(params.sessionParams().isEmpty()).isTrue();
+        assertThat(params.fromStatsdCollector()).isFalse();
+    }
+
+    @Test
+    public void generate_collectProfile_withStatsdCollector_setsFromStatsdCollectorTrue() {
+        Rule rule = createRule(List.of(Rule.ACTION_TYPE_COLLECT_PROFILE));
+
+        StatsdAtomCollector statsdCollector = mock(StatsdAtomCollector.class);
+        RuleState state = createRuleState(rule, null, Map.of("alias_statsd", statsdCollector));
+
+        AnomalyReport report = FlexibleReportGenerator.generate(state, mTriggerData, mMockContext);
+
+        ProfilingParamsAttribute params = report.get(ProfilingParamsAttribute.class);
+        assertThat(params).isNotNull();
+        assertThat(params.fromStatsdCollector()).isTrue();
+    }
+
+    @Test
+    public void generate_collectProfile_withNonStatsdCollector_setsFromStatsdCollectorFalse() {
+        Rule rule = createRule(List.of(Rule.ACTION_TYPE_COLLECT_PROFILE));
+
+        @SuppressWarnings("unchecked")
+        SignalCollector<FlexibleConfig, FlexibleData> nonStatsdCollector =
+                mock(SignalCollector.class);
+        RuleState state =
+                createRuleState(rule, null, Map.of("alias_test", nonStatsdCollector));
+
+        AnomalyReport report = FlexibleReportGenerator.generate(state, mTriggerData, mMockContext);
+
+        ProfilingParamsAttribute params = report.get(ProfilingParamsAttribute.class);
+        assertThat(params).isNotNull();
+        assertThat(params.fromStatsdCollector()).isFalse();
     }
 
     @Test

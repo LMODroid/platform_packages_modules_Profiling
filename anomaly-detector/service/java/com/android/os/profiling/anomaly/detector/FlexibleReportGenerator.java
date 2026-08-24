@@ -29,6 +29,8 @@ import com.android.os.profiling.anomaly.attribute.RateLimitSignatureAttribute;
 import com.android.os.profiling.anomaly.attribute.SummaryAttribute;
 import com.android.os.profiling.anomaly.attribute.UidAttribute;
 import com.android.os.profiling.anomaly.collector.FlexibleData;
+import com.android.os.profiling.anomaly.collector.SignalCollector;
+import com.android.os.profiling.anomaly.collector.statsd.StatsdAtomCollector;
 import com.android.os.profiling.anomaly.core.AnomalyReport;
 import com.android.os.profiling.anomaly.engine.EvaluationContext;
 import com.android.os.profiling.anomaly.internal.AnomalyReportImpl;
@@ -163,11 +165,21 @@ public final class FlexibleReportGenerator {
                                     Rule.DEFAULT_PROFILING_DURATION_MS);
         }
 
+        // Check if any of the active collectors for this rule are StatsdAtomCollector.
+        boolean fromStatsdCollector = false;
+        for (SignalCollector<?, ?> collector : state.collectors().values()) {
+            if (collector instanceof StatsdAtomCollector) {
+                fromStatsdCollector = true;
+                break;
+            }
+        }
+
         reportBuilder.addAttribute(
                 new ProfilingParamsAttribute(
                         maxSessionDurationMs,
                         profilingType,
-                        sessionParams));
+                        sessionParams,
+                        fromStatsdCollector));
     }
 }
 
