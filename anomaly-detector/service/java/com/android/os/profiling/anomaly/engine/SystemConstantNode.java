@@ -28,8 +28,6 @@ import android.util.DisplayMetrics;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.os.profiling.anomaly.core.AstNode;
 
-import java.util.Objects;
-
 /**
  * Leaf AST node that resolves a system constant value.
  *
@@ -46,10 +44,26 @@ public final class SystemConstantNode extends EvaluationNode {
     @VisibleForTesting
     static final String SYS_ANDROID_SDK_VERSION = "sys.android.sdk_version";
 
+    private static class DeviceTotalMemoryMbHolder {
+        static final SystemConstantNode INSTANCE =
+                new SystemConstantNode(computeDeviceTotalMemoryMb());
+    }
+
+    private static class DeviceScreenTotalPixelsHolder {
+        static final SystemConstantNode INSTANCE =
+                new SystemConstantNode(computeDeviceScreenTotalPixels());
+    }
+
+    private static class AndroidSdkVersionHolder {
+        static final SystemConstantNode INSTANCE =
+                new SystemConstantNode(Build.VERSION.SDK_INT);
+    }
+
+    @Nullable
     private final Object mValue;
 
-    private SystemConstantNode(@NonNull String name) {
-        mValue = getSystemConstantValue(Objects.requireNonNull(name));
+    private SystemConstantNode(@Nullable Object value) {
+        mValue = value;
     }
 
     static SystemConstantNode from(@NonNull AstNode astNode) {
@@ -60,7 +74,12 @@ public final class SystemConstantNode extends EvaluationNode {
             throw new IllegalArgumentException(
                     "SYSTEM_CONSTANT node requires non-empty 'name' parameter");
         }
-        return new SystemConstantNode(name);
+        return switch (name) {
+            case SYS_DEVICE_TOTAL_MEMORY_MB -> DeviceTotalMemoryMbHolder.INSTANCE;
+            case SYS_DEVICE_SCREEN_TOTAL_PIXELS -> DeviceScreenTotalPixelsHolder.INSTANCE;
+            case SYS_ANDROID_SDK_VERSION -> AndroidSdkVersionHolder.INSTANCE;
+            default -> throw new IllegalArgumentException("Unknown system constant: " + name);
+        };
     }
 
     @Override
@@ -69,30 +88,19 @@ public final class SystemConstantNode extends EvaluationNode {
         return mValue;
     }
 
-    /**
-     * Resolves the value of a system constant by name.
-     *
-     * @param name The system constant key (e.g. "sys.device.total_memory_mb").
-     * @return The resolved constant value, or {@code null} if the constant is unrecognized.
-     */
     @Nullable
-    private static Object getSystemConstantValue(@NonNull String name) {
-        return switch (name) {
-            case SYS_DEVICE_TOTAL_MEMORY_MB -> {
-                long pages = Os.sysconf(OsConstants._SC_PHYS_PAGES);
-                long pageSize = Os.sysconf(OsConstants._SC_PAGE_SIZE);
-                if (pages <= 0 || pageSize <= 0) {
-                    yield null;
-                }
-                yield (pages * pageSize) / (1024L * 1024L);
-            }
-            case SYS_DEVICE_SCREEN_TOTAL_PIXELS -> {
-                DisplayMetrics dm = Resources.getSystem().getDisplayMetrics();
-                yield (long) dm.widthPixels * dm.heightPixels;
-            }
-            case SYS_ANDROID_SDK_VERSION -> Build.VERSION.SDK_INT;
-            default -> null;
-        };
+    private static Long computeDeviceTotalMemoryMb() {
+        long pages = Os.sysconf(OsConstants._SC_PHYS_PAGES);
+        long pageSize = Os.sysconf(OsConstants._SC_PAGE_SIZE);
+        if (pages <= 0 || pageSize <= 0) {
+            return null;
+        }
+        return (pages * pageSize) / (1024L * 1024L);
+    }
+
+    private static Long computeDeviceScreenTotalPixels() {
+        DisplayMetrics dm = Resources.getSystem().getDisplayMetrics();
+        return (long) dm.widthPixels * dm.heightPixels;
     }
 }
 
