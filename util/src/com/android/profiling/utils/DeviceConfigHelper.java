@@ -77,6 +77,7 @@ public final class DeviceConfigHelper {
     // Begin section: Server registered constants
     // Values here can be accessed with all getters except {@link #getTestBoolean}.
 
+    // LINT.IfChange(profiling_device_configs)
     // Namespace for server configureable values
     public static final String NAMESPACE = "profiling";
     // System trace
@@ -177,6 +178,9 @@ public final class DeviceConfigHelper {
     public static final int DEFAULT_STACK_SAMPLING_FREQUENCY_MAX = 200;
     public static final String STACK_SAMPLING_DISCARD_BUFFER_SIZE_KB =
             "stack_sampling_discard_buffer_size_kb";
+
+    // LINT.ThenChange(/tests/mts/src/android/profiling/mts/ConfigsTests.java
+    // :profiling_device_configs)
 
     // System Triggered System Trace
     public static final String COST_SYSTEM_TRIGGERED_SYSTEM_TRACE =
