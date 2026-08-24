@@ -34,7 +34,7 @@ public class EvaluationNodeFactoryTest {
     public void create_unknownNodeType_returnsNullNode() {
         AstNode invalid = astNode(1000); // Unknown node type
         EvaluationNode result = EvaluationNodeFactory.create(invalid);
-        assertThat(result).isInstanceOf(NullNode.class);
+        assertThat(result).isSameInstanceAs(NullNode.INSTANCE);
     }
 
     @Test
@@ -42,34 +42,41 @@ public class EvaluationNodeFactoryTest {
         AstNode invalidSignal =
                 astNode(AstNode.NODE_TYPE_SIGNAL_TIMESTAMP, astNode(AstNode.NODE_TYPE_UNKNOWN));
         EvaluationNode result = EvaluationNodeFactory.create(invalidSignal);
-        assertThat(result).isInstanceOf(NullNode.class);
+        assertThat(result).isSameInstanceAs(NullNode.INSTANCE);
     }
 
     @Test
     public void create_numberNode_missingParam_returnsNullNode() {
         AstNode invalid = new AstNode.Builder(AstNode.NODE_TYPE_NUMBER).build();
         EvaluationNode result = EvaluationNodeFactory.create(invalid);
-        assertThat(result).isInstanceOf(NullNode.class);
+        assertThat(result).isSameInstanceAs(NullNode.INSTANCE);
     }
 
     @Test
     public void create_stringNode_missingParam_returnsNullNode() {
         AstNode invalid = new AstNode.Builder(AstNode.NODE_TYPE_STRING).build();
         EvaluationNode result = EvaluationNodeFactory.create(invalid);
-        assertThat(result).isInstanceOf(NullNode.class);
+        assertThat(result).isSameInstanceAs(NullNode.INSTANCE);
     }
 
     @Test
     public void create_signalValueNode_missingParam_returnsNullNode() {
         AstNode invalidSignal = astNode(AstNode.NODE_TYPE_SIGNAL_VALUE);
         EvaluationNode result = EvaluationNodeFactory.create(invalidSignal);
-        assertThat(result).isInstanceOf(NullNode.class);
+        assertThat(result).isSameInstanceAs(NullNode.INSTANCE);
     }
 
     @Test
     public void create_systemConstantNode_missingParam_returnsNullNode() {
         AstNode invalid = new AstNode.Builder(AstNode.NODE_TYPE_SYSTEM_CONSTANT).build();
         EvaluationNode result = EvaluationNodeFactory.create(invalid);
-        assertThat(result).isInstanceOf(NullNode.class);
+        assertThat(result).isSameInstanceAs(NullNode.INSTANCE);
+    }
+
+    @Test
+    public void create_booleanNode_missingParam_returnsNullNode() {
+        AstNode invalid = new AstNode.Builder(AstNode.NODE_TYPE_BOOLEAN).build();
+        EvaluationNode result = EvaluationNodeFactory.create(invalid);
+        assertThat(result).isSameInstanceAs(NullNode.INSTANCE);
     }
 }

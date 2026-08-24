@@ -135,7 +135,7 @@ public final class EvaluationNodeFactory {
         Function<AstNode, EvaluationNode> creator = CREATORS.get(nodeType);
         if (creator == null) {
             sLog.w("Unknown node type: " + nodeType + ", returning NullNode");
-            return new NullNode();
+            return NullNode.INSTANCE;
         }
         try {
             return creator.apply(node);
@@ -145,7 +145,7 @@ public final class EvaluationNodeFactory {
                             + nodeType
                             + ", returning NullNode",
                     e);
-            return new NullNode();
+            return NullNode.INSTANCE;
         }
     }
 

@@ -17,7 +17,13 @@
 package com.android.os.profiling.anomaly.engine;
 
 
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_BOOLEAN;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_NULL;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_SIGNAL_TIMESTAMP;
+import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_SYSTEM_CONSTANT;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.astNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.booleanNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.nullNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.numberNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalTimestampNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.signalValueNode;
@@ -25,6 +31,8 @@ import static com.android.os.profiling.anomaly.engine.AstTestUtils.stringNode;
 import static com.android.os.profiling.anomaly.engine.AstTestUtils.systemConstantNode;
 
 import static com.google.common.truth.Truth.assertThat;
+
+import static org.junit.Assert.assertThrows;
 
 import android.content.res.Resources;
 import android.os.Build;
@@ -36,6 +44,7 @@ import android.util.DisplayMetrics;
 import androidx.test.runner.AndroidJUnit4;
 
 import com.android.os.profiling.anomaly.collector.FlexibleData;
+import com.android.os.profiling.anomaly.core.AstNode;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -114,6 +123,16 @@ public class LeafNodeTest {
     }
 
     @Test
+    public void evaluate_nullNode() {
+        EvaluationNode node1 = EvaluationNodeFactory.create(nullNode());
+        EvaluationNode node2 = EvaluationNodeFactory.create(nullNode());
+        assertThat(node1).isInstanceOf(NullNode.class);
+        assertThat(node1.evaluate(mCtx)).isNull();
+        assertThat(node1).isSameInstanceAs(node2);
+        assertThat(node1).isSameInstanceAs(NullNode.INSTANCE);
+    }
+
+    @Test
     public void evaluate_systemConstantNode_systemConstants() {
         EvaluationNode nodeMem =
                 EvaluationNodeFactory.create(
@@ -124,6 +143,10 @@ public class LeafNodeTest {
         Long expectedMem =
                 (pages <= 0 || pageSize <= 0) ? null : (pages * pageSize) / (1024L * 1024L);
         assertThat(nodeMem.evaluate(mCtx)).isEqualTo(expectedMem);
+        assertThat(
+                        EvaluationNodeFactory.create(
+                                systemConstantNode(SystemConstantNode.SYS_DEVICE_TOTAL_MEMORY_MB)))
+                .isSameInstanceAs(nodeMem);
 
         EvaluationNode nodePixels =
                 EvaluationNodeFactory.create(
@@ -132,24 +155,42 @@ public class LeafNodeTest {
         DisplayMetrics dm = Resources.getSystem().getDisplayMetrics();
         long expectedPixels = (long) dm.widthPixels * dm.heightPixels;
         assertThat(nodePixels.evaluate(mCtx)).isEqualTo(expectedPixels);
+        assertThat(
+                        EvaluationNodeFactory.create(
+                                systemConstantNode(
+                                        SystemConstantNode.SYS_DEVICE_SCREEN_TOTAL_PIXELS)))
+                .isSameInstanceAs(nodePixels);
 
         EvaluationNode nodeSdk =
                 EvaluationNodeFactory.create(
                         systemConstantNode(SystemConstantNode.SYS_ANDROID_SDK_VERSION));
         assertThat(nodeSdk).isInstanceOf(SystemConstantNode.class);
         assertThat(nodeSdk.evaluate(mCtx)).isEqualTo(Build.VERSION.SDK_INT);
+        assertThat(
+                        EvaluationNodeFactory.create(
+                                systemConstantNode(SystemConstantNode.SYS_ANDROID_SDK_VERSION)))
+                .isSameInstanceAs(nodeSdk);
 
         EvaluationNode nodeUnknown =
                 EvaluationNodeFactory.create(systemConstantNode("sys.unknown"));
-        assertThat(nodeUnknown).isInstanceOf(SystemConstantNode.class);
-        assertThat(nodeUnknown.evaluate(mCtx)).isNull();
+        assertThat(nodeUnknown).isSameInstanceAs(NullNode.INSTANCE);
     }
 
     @Test
     public void evaluate_booleanNode() {
-        EvaluationNode node = EvaluationNodeFactory.create(booleanNode(true));
-        assertThat(node).isInstanceOf(BooleanNode.class);
-        assertThat(node.evaluate(mCtx)).isEqualTo(true);
+        EvaluationNode nodeTrue1 = EvaluationNodeFactory.create(booleanNode(true));
+        EvaluationNode nodeTrue2 = EvaluationNodeFactory.create(booleanNode(true));
+        EvaluationNode nodeFalse1 = EvaluationNodeFactory.create(booleanNode(false));
+        EvaluationNode nodeFalse2 = EvaluationNodeFactory.create(booleanNode(false));
+
+        assertThat(nodeTrue1).isInstanceOf(BooleanNode.class);
+        assertThat(nodeTrue1.evaluate(mCtx)).isEqualTo(true);
+        assertThat(nodeFalse1).isInstanceOf(BooleanNode.class);
+        assertThat(nodeFalse1.evaluate(mCtx)).isEqualTo(false);
+
+        assertThat(nodeTrue1).isSameInstanceAs(nodeTrue2);
+        assertThat(nodeFalse1).isSameInstanceAs(nodeFalse2);
+        assertThat(nodeTrue1).isNotSameInstanceAs(nodeFalse1);
     }
 
     @Test
@@ -195,7 +236,55 @@ public class LeafNodeTest {
 
     @Test
     public void evaluate_signalTimestampNode() {
-        EvaluationNode node = EvaluationNodeFactory.create(signalTimestampNode());
-        assertThat(node.evaluate(mCtx)).isEqualTo(12345L);
+        EvaluationNode node1 = EvaluationNodeFactory.create(signalTimestampNode());
+        EvaluationNode node2 = EvaluationNodeFactory.create(signalTimestampNode());
+        assertThat(node1).isInstanceOf(SignalTimestampNode.class);
+        assertThat(node1.evaluate(mCtx)).isEqualTo(12345L);
+        assertThat(node1).isSameInstanceAs(node2);
+    }
+
+    @Test
+    public void from_nullNode_invalidChildCount_throwsException() {
+        AstNode invalid = astNode(NODE_TYPE_NULL, booleanNode(true));
+        assertThrows(IllegalArgumentException.class, () -> NullNode.from(invalid));
+    }
+
+    @Test
+    public void from_booleanNode_invalidChildCount_throwsException() {
+        AstNode invalid = astNode(NODE_TYPE_BOOLEAN, booleanNode(true));
+        assertThrows(IllegalArgumentException.class, () -> BooleanNode.from(invalid));
+    }
+
+    @Test
+    public void from_booleanNode_missingParam_throwsException() {
+        AstNode invalid = new AstNode.Builder(NODE_TYPE_BOOLEAN).build();
+        assertThrows(IllegalArgumentException.class, () -> BooleanNode.from(invalid));
+    }
+
+    @Test
+    public void from_signalTimestampNode_invalidChildCount_throwsException() {
+        AstNode invalid = astNode(NODE_TYPE_SIGNAL_TIMESTAMP, booleanNode(true));
+        assertThrows(IllegalArgumentException.class, () -> SignalTimestampNode.from(invalid));
+    }
+
+    @Test
+    public void from_systemConstantNode_invalidChildCount_throwsException() {
+        AstNode invalid = astNode(NODE_TYPE_SYSTEM_CONSTANT, booleanNode(true));
+        assertThrows(IllegalArgumentException.class, () -> SystemConstantNode.from(invalid));
+    }
+
+    @Test
+    public void from_systemConstantNode_missingOrEmptyParam_throwsException() {
+        AstNode invalidMissing = new AstNode.Builder(NODE_TYPE_SYSTEM_CONSTANT).build();
+        assertThrows(IllegalArgumentException.class, () -> SystemConstantNode.from(invalidMissing));
+
+        AstNode invalidEmpty = systemConstantNode("");
+        assertThrows(IllegalArgumentException.class, () -> SystemConstantNode.from(invalidEmpty));
+    }
+
+    @Test
+    public void from_systemConstantNode_unknownName_throwsException() {
+        AstNode invalidUnknown = systemConstantNode("sys.unknown");
+        assertThrows(IllegalArgumentException.class, () -> SystemConstantNode.from(invalidUnknown));
     }
 }

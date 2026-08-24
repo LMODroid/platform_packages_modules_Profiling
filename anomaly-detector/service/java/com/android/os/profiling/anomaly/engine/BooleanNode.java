@@ -21,16 +21,17 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.PersistableBundle;
 
-import com.android.internal.annotations.VisibleForTesting;
 import com.android.os.profiling.anomaly.core.AstNode;
 
 /** Leaf node that represents a boolean value. */
 @Hide
 public final class BooleanNode extends EvaluationNode {
+    private static final BooleanNode TRUE = new BooleanNode(true);
+    private static final BooleanNode FALSE = new BooleanNode(false);
+
     private final boolean mValue;
 
-    @VisibleForTesting
-    BooleanNode(boolean value) {
+    private BooleanNode(boolean value) {
         mValue = value;
     }
 
@@ -40,7 +41,7 @@ public final class BooleanNode extends EvaluationNode {
         if (params == null || !params.containsKey(AstNode.PARAM_KEY_VALUE)) {
             throw new IllegalArgumentException("BOOLEAN node requires 'value' parameter");
         }
-        return new BooleanNode(params.getBoolean(AstNode.PARAM_KEY_VALUE));
+        return params.getBoolean(AstNode.PARAM_KEY_VALUE) ? TRUE : FALSE;
     }
 
     @Override
