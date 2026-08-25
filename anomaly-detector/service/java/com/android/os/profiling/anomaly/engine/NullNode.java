@@ -20,20 +20,21 @@ import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
-import com.android.internal.annotations.VisibleForTesting;
 import com.android.os.profiling.anomaly.core.AstNode;
 
 /** Leaf node that represents a null value. */
 @Hide
 public class NullNode extends EvaluationNode {
 
-    @VisibleForTesting
-    NullNode() {}
+    static final NullNode INSTANCE = new NullNode();
+
+    private NullNode() {}
 
     static NullNode from(@NonNull AstNode astNode) {
         EvaluationNodeFactory.validateChildCount(astNode, 0);
-        return new NullNode();
+        return INSTANCE;
     }
+
     @Override
     @Nullable
     public Object evaluate(@NonNull EvaluationContext ctx) {

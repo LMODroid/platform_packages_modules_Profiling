@@ -47,7 +47,7 @@ public class RegexMatchNodeTest {
                         ".*Activity.*");
         assertThat(nodeFalse.evaluate(mCtx)).isEqualTo(false);
 
-        RegexMatchNode nodeNull = new RegexMatchNode(new NullNode(), ".*");
+        RegexMatchNode nodeNull = new RegexMatchNode(NullNode.INSTANCE, ".*");
         assertThat(nodeNull.evaluate(mCtx)).isNull();
 
         RegexMatchNode nodeNotString =

@@ -33,11 +33,13 @@ import com.android.os.profiling.anomaly.core.AstNode;
 @Hide
 public class SignalTimestampNode extends EvaluationNode {
 
+    private static final SignalTimestampNode INSTANCE = new SignalTimestampNode();
+
     private SignalTimestampNode() {}
 
     static SignalTimestampNode from(@NonNull AstNode astNode) {
         EvaluationNodeFactory.validateChildCount(astNode, 0);
-        return new SignalTimestampNode();
+        return INSTANCE;
     }
 
     @Override

@@ -35,7 +35,7 @@ public class IsNullNodeTest {
 
     @Test
     public void evaluate_isNullNode() {
-        IsNullNode nodeNull = new IsNullNode(new NullNode());
+        IsNullNode nodeNull = new IsNullNode(NullNode.INSTANCE);
         assertThat(nodeNull.evaluate(mCtx)).isEqualTo(true);
 
         IsNullNode nodeNotNull = IsNullNode.from(astNode(NODE_TYPE_IS_NULL, literalNode(5)));
