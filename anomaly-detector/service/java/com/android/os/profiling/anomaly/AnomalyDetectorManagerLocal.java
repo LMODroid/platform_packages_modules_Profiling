@@ -21,7 +21,6 @@ import static android.annotation.SystemApi.Client.SYSTEM_SERVER;
 import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
-import android.os.profiling.anomaly.flags.Flags;
 
 import com.android.os.profiling.anomaly.collector.FlexibleConfig;
 import com.android.os.profiling.anomaly.collector.FlexibleData;
@@ -34,7 +33,6 @@ import com.android.os.profiling.anomaly.collector.SignalCollectorData;
  * components to register {@link SignalCollector} instances.
  */
 @SystemApi(client = SYSTEM_SERVER)
-@FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public interface AnomalyDetectorManagerLocal {
     /**
      * Registers a new {@link SignalCollector} with the AnomalyDetector service. This method allows

@@ -101,12 +101,6 @@ public final class AnomalyProfilingManager implements AnomalyProfilingClient {
     @Retention(RetentionPolicy.SOURCE)
     public @interface AnomalyTriggerType {}
 
-    public AnomalyProfilingManager() {
-        if (!android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()) {
-            throw new IllegalStateException(
-                    "Attempting to use AnomalyProfilingManager with flag off.");
-        }
-    }
 
     @Override
     public void registerCallback(@NonNull Consumer<AnomalyRequestResult> callback) {

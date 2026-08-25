@@ -17,7 +17,6 @@
 package com.android.os.profiling.anomaly.internal;
 
 import static android.os.profiling.anomaly.beta.flags.Flags.FLAG_ANOMALY_DETECTOR_RULE_ENGINE;
-import static android.os.profiling.anomaly.flags.Flags.FLAG_ANOMALY_DETECTOR_CORE_C;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -66,7 +65,7 @@ import java.io.InputStreamReader;
  * </pre>
  */
 @RunWith(AndroidJUnit4.class)
-@RequiresFlagsEnabled({FLAG_ANOMALY_DETECTOR_CORE_C, FLAG_ANOMALY_DETECTOR_RULE_ENGINE})
+@RequiresFlagsEnabled(FLAG_ANOMALY_DETECTOR_RULE_ENGINE)
 public final class StatsdShellIntegrationTests {
 
     @Rule

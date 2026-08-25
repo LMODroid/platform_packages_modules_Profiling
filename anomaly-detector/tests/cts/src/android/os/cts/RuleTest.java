@@ -24,7 +24,6 @@ import static org.junit.Assert.assertThrows;
 
 import android.os.Bundle;
 import android.os.profiling.anomaly.Rule;
-import android.os.profiling.anomaly.flags.Flags;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
@@ -40,7 +39,6 @@ import java.util.List;
 
 /** Cts tests for {@link Rule}. */
 @RunWith(AndroidJUnit4.class)
-@RequiresFlagsEnabled(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public final class RuleTest {
     @org.junit.Rule
     public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
