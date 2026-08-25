@@ -444,12 +444,12 @@ public abstract class RateLimiterBase {
             }
 
             // Populate in memory records stores
-            RateLimiterRecordsWrapper.EntryGroupWrapper weekGroupWrapper =
+            RateLimiterRecordsWrapper.EntryGroupWrapper persistedGroupWrapper =
                     outerWrapper.getRecords();
             final long currentTimeMillis = mInjector.getCurrentTimeMillis();
-            for (int i = 0; i < weekGroupWrapper.getEntriesCount(); i++) {
+            for (int i = 0; i < persistedGroupWrapper.getEntriesCount(); i++) {
                 RateLimiterRecordsWrapper.EntryGroupWrapper.Entry entry =
-                        weekGroupWrapper.getEntries(i);
+                        persistedGroupWrapper.getEntries(i);
                 // Check if this timestamp fits the time range for each records collection.
                 for (int j = 0; j < mPastRuns.size(); j++) {
                     EntryGroupWrapper pastRuns = mPastRuns.get(j);
@@ -517,7 +517,7 @@ public abstract class RateLimiterBase {
             // new useable one - the feature is now ready to be used!
             // However, we may have lost some records from the bad file, so add some fake records
             // for the current time with a very high cost, this effectively disables the feature
-            // for the duration of rate limiting (1 week) to err on the cautious side regarding the
+            // for the maximum duration of rate limiting to err on the cautious side regarding the
             // potentially lost records.
             final long timestamp = mInjector.getCurrentTimeMillis();
             for (int i = 0; i < mPastRuns.size(); i++) {

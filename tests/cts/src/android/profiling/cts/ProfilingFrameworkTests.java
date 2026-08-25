@@ -1680,8 +1680,8 @@ public final class ProfilingFrameworkTests {
     /**
      * Test that profiling request fails system rate limiter when cost exceeds max.
      *
-     * <p>This test in particular will fail the hour bucket just to verify end to end a system deny.
-     * Testing for each time bucket is covered in service side tests.
+     * <p>This test in particular will fail the short window bucket just to verify end to end a
+     * system deny. Testing for each time bucket is covered in service side tests.
      */
     @Test
     @RequiresFlagsEnabled({Flags.FLAG_TELEMETRY_APIS, Flags.FLAG_REDACTION_ENABLED})
