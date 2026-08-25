@@ -61,6 +61,7 @@ public final class Rule implements Parcelable {
     public static final int ACTION_TYPE_LOG = 1;
 
     /** Action to collect a profile of the package the anomaly originated from. */
+    @SuppressLint("UnflaggedApi") // False positive from flag cleanup; finalized in SDK 37.1
     public static final int ACTION_TYPE_COLLECT_PROFILE = 2;
 
     /**
@@ -201,6 +202,7 @@ public final class Rule implements Parcelable {
      * <p>This is an optional key in the rule condition bundle. If not provided, a default value
      * will be used.
      */
+    @SuppressLint("UnflaggedApi") // False positive from flag cleanup; finalized in SDK 37.1
     public static final String BUNDLE_KEY_PROFILING_SESSION_DURATION_MILLIS =
             RULE_KEY_PREFIX + "profiling_session_duration_millis";
 
