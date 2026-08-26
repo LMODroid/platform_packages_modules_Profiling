@@ -24,9 +24,7 @@
 
     <target_preparer class="com.android.tradefed.targetprep.RunCommandTargetPreparer">
         <option name="run-command" value="aflags enable com_android_profiling/android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine || true" />
-        <option name="run-command" value="aflags enable backstage_power/android.os.profiling.anomaly.flags.anomaly_detector_core_c || true" />
         <option name="teardown-command" value="aflags disable com_android_profiling/android.os.profiling.anomaly.beta.flags.anomaly_detector_rule_engine || true" />
-        <option name="teardown-command" value="aflags disable backstage_power/android.os.profiling.anomaly.flags.anomaly_detector_core_c || true" />
     </target_preparer>
     <target_preparer class="com.android.tradefed.targetprep.RebootTargetPreparer" />
 

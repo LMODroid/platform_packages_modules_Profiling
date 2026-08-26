@@ -159,6 +159,104 @@ public class ProfilingTraceValidationHostTest extends BaseHostJUnit4Test {
         assertWithMessage("Query count").that(count).isGreaterThan(0);
     }
 
+    /** Validates System Trace with only SOURCE_ACTIVITY_MANAGER (1). */
+    @Test
+    public void testSystemTraceValidation_sourceActivityManager() throws Exception {
+        int count =
+                runValidationTest(
+                        /* profilingType= */ 4,
+                        ".perfetto-trace",
+                        "SELECT count(*) FROM ftrace_event",
+                        ACTION_REGISTER_AND_CPU_LOOP,
+                        " --sources activity_manager",
+                        this::parseQueryCount);
+        assertWithMessage("Query count").that(count).isGreaterThan(0);
+    }
+
+    /** Validates System Trace with only SOURCE_ANDROID_RUNTIME (2). */
+    @Test
+    public void testSystemTraceValidation_sourceAndroidRuntime() throws Exception {
+        int count =
+                runValidationTest(
+                        /* profilingType= */ 4,
+                        ".perfetto-trace",
+                        "SELECT count(*) FROM ftrace_event",
+                        ACTION_REGISTER_AND_CPU_LOOP,
+                        " --sources android_runtime",
+                        this::parseQueryCount);
+        assertWithMessage("Query count").that(count).isGreaterThan(0);
+    }
+
+    /** Validates System Trace with only SOURCE_BIONIC_LIBRARY (3). */
+    @Test
+    public void testSystemTraceValidation_sourceBionicLibrary() throws Exception {
+        int count =
+                runValidationTest(
+                        /* profilingType= */ 4,
+                        ".perfetto-trace",
+                        "SELECT count(*) FROM ftrace_event",
+                        ACTION_REGISTER_AND_CPU_LOOP,
+                        " --sources bionic_library",
+                        this::parseQueryCount);
+        assertWithMessage("Query count").that(count).isGreaterThan(0);
+    }
+
+    /** Validates System Trace with only SOURCE_BINDER_IPC (4). */
+    @Test
+    public void testSystemTraceValidation_sourceBinderIpc() throws Exception {
+        int count =
+                runValidationTest(
+                        /* profilingType= */ 4,
+                        ".perfetto-trace",
+                        "SELECT count(*) FROM ftrace_event",
+                        ACTION_REGISTER_AND_CPU_LOOP,
+                        " --sources binder_ipc",
+                        this::parseQueryCount);
+        assertWithMessage("Query count").that(count).isGreaterThan(0);
+    }
+
+    /** Validates System Trace with only SOURCE_VIEW_SYSTEM (5). */
+    @Test
+    public void testSystemTraceValidation_sourceViewSystem() throws Exception {
+        int count =
+                runValidationTest(
+                        /* profilingType= */ 4,
+                        ".perfetto-trace",
+                        "SELECT count(*) FROM ftrace_event",
+                        ACTION_REGISTER_AND_CPU_LOOP,
+                        " --sources view_system",
+                        this::parseQueryCount);
+        assertWithMessage("Query count").that(count).isGreaterThan(0);
+    }
+
+    /** Validates System Trace with only SOURCE_INPUT (6). */
+    @Test
+    public void testSystemTraceValidation_sourceInput() throws Exception {
+        int count =
+                runValidationTest(
+                        /* profilingType= */ 4,
+                        ".perfetto-trace",
+                        "SELECT count(*) FROM ftrace_event",
+                        ACTION_REGISTER_AND_CPU_LOOP,
+                        " --sources input",
+                        this::parseQueryCount);
+        assertWithMessage("Query count").that(count).isGreaterThan(0);
+    }
+
+    /** Validates System Trace with only SOURCE_GRAPHICS (7). */
+    @Test
+    public void testSystemTraceValidation_sourceGraphics() throws Exception {
+        int count =
+                runValidationTest(
+                        /* profilingType= */ 4,
+                        ".perfetto-trace",
+                        "SELECT count(*) FROM ftrace_event",
+                        ACTION_REGISTER_AND_CPU_LOOP,
+                        " --sources graphics",
+                        this::parseQueryCount);
+        assertWithMessage("Query count").that(count).isGreaterThan(0);
+    }
+
     /**
      * Functional interface for parsing the raw standard output of a trace_processor SQL query.
      * Future validation tests must override or implement this interface (via lambdas or method
@@ -190,6 +288,30 @@ public class ProfilingTraceValidationHostTest extends BaseHostJUnit4Test {
             int action,
             QueryResultParser<T> parser)
             throws Exception {
+        return runValidationTest(profilingType, fileSuffix, sqlQuery, action, "", parser);
+    }
+
+    /**
+     * Executes a full profiling validation workflow: clears app state, launches helper app with
+     * specified action, triggers profiling service with optional extra arguments, pulls generated
+     * trace to host, runs SQL query, and delegates output parsing to custom parser.
+     *
+     * @param profilingType The profiling type ID passed to ProfilingService request-profiling.
+     * @param fileSuffix The expected file extension/suffix of the generated Perfetto trace.
+     * @param sqlQuery The PerfettoSQL query to run against the collected trace file.
+     * @param action The intent action ID passed to helper activity to trigger target workload.
+     * @param extraArgs Extra shell command arguments (e.g. {@code --sources activity_manager}).
+     * @param parser Custom lambda defining how to parse raw trace_processor SQL output.
+     * @return The parsed query result of type T.
+     */
+    private <T> T runValidationTest(
+            int profilingType,
+            String fileSuffix,
+            String sqlQuery,
+            int action,
+            String extraArgs,
+            QueryResultParser<T> parser)
+            throws Exception {
         // Clear app data to ensure clean profiling directory
         mDevice.executeShellV2Command("pm clear " + HELPER_APP_PACKAGE);
 
@@ -211,8 +333,8 @@ public class ProfilingTraceValidationHostTest extends BaseHostJUnit4Test {
         String durationArg = (profilingType == 1) ? "" : " --duration 5000";
         String requestCmd =
                 String.format(
-                        "cmd profiling_service request-profiling %d %s%s",
-                        profilingType, HELPER_APP_PACKAGE, durationArg);
+                        "cmd profiling_service request-profiling %d %s%s%s",
+                        profilingType, HELPER_APP_PACKAGE, durationArg, extraArgs);
         CommandResult requestResult = mDevice.executeShellV2Command(requestCmd);
         assertWithMessage("Request status")
                 .that(requestResult.getStatus())

@@ -18,9 +18,7 @@ package com.android.os.profiling.anomaly.collector;
 
 import static android.annotation.SystemApi.Client.SYSTEM_SERVER;
 
-import android.annotation.FlaggedApi;
 import android.annotation.SystemApi;
-import android.os.profiling.anomaly.flags.Flags;
 
 /**
  * Base interface for data collection configurations.
@@ -30,7 +28,6 @@ import android.os.profiling.anomaly.flags.Flags;
  * defined in concrete classes that implement this interface.
  */
 @SystemApi(client = SYSTEM_SERVER)
-@FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public interface SignalCollectorConfig {
     // No methods defined here as it serves as a base type.
     // Specific configurations will be defined in implementing classes.

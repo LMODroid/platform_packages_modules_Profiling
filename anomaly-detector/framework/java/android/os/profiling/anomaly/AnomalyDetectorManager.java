@@ -18,7 +18,6 @@ package android.os.profiling.anomaly;
 
 import static android.Manifest.permission.CONFIGURE_ANOMALY_DETECTOR;
 
-import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.RequiresApi;
@@ -27,7 +26,6 @@ import android.annotation.SystemApi;
 import android.annotation.SystemService;
 import android.content.Context;
 import android.os.RemoteException;
-import android.os.profiling.anomaly.flags.Flags;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,7 +35,6 @@ import java.util.Set;
 /**
  * Manager used to interact with the system anomaly detector service.
  */
-@FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 @SystemApi
 @SystemService(Context.ANOMALY_DETECTOR_SERVICE)
 public final class AnomalyDetectorManager {

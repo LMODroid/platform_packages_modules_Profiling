@@ -18,16 +18,13 @@ package com.android.os.profiling.anomaly.collector;
 
 import static android.annotation.SystemApi.Client.SYSTEM_SERVER;
 
-import android.annotation.FlaggedApi;
 import android.annotation.SystemApi;
-import android.os.profiling.anomaly.flags.Flags;
 
 /**
  * Marker interface for collected data signals. Implementations of this interface will contain the
  * actual data collected by the platform and delivered to the anomaly detector.
  */
 @SystemApi(client = SYSTEM_SERVER)
-@FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public interface SignalCollectorData {
     // No methods defined here as it serves as a base type.
     // Specific data fields will be defined in implementing classes.

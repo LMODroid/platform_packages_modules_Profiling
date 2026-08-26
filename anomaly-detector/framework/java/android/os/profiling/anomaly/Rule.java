@@ -24,11 +24,11 @@ import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.RequiresApi;
 import android.annotation.StringDef;
+import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.os.Bundle;
 import android.os.Parcel;
 import android.os.Parcelable;
-import android.os.profiling.anomaly.flags.Flags;
 import android.text.TextUtils;
 import android.util.ArraySet;
 
@@ -53,7 +53,6 @@ import java.util.Set;
  */
 @RequiresApi(37)
 @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
-@FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public final class Rule implements Parcelable {
 
     private static final String RULE_KEY_PREFIX = "android.os.profiling.anomaly.Rule.";
@@ -62,6 +61,7 @@ public final class Rule implements Parcelable {
     public static final int ACTION_TYPE_LOG = 1;
 
     /** Action to collect a profile of the package the anomaly originated from. */
+    @SuppressLint("UnflaggedApi") // False positive from flag cleanup; finalized in SDK 37.1
     public static final int ACTION_TYPE_COLLECT_PROFILE = 2;
 
     /**
@@ -202,6 +202,7 @@ public final class Rule implements Parcelable {
      * <p>This is an optional key in the rule condition bundle. If not provided, a default value
      * will be used.
      */
+    @SuppressLint("UnflaggedApi") // False positive from flag cleanup; finalized in SDK 37.1
     public static final String BUNDLE_KEY_PROFILING_SESSION_DURATION_MILLIS =
             RULE_KEY_PREFIX + "profiling_session_duration_millis";
 
@@ -517,11 +518,13 @@ public final class Rule implements Parcelable {
     }
 
     @Override
+    @SuppressLint("UnflaggedApi") // Standard Parcelable override exposed during flag cleanup
     public int describeContents() {
         return 0;
     }
 
     @Override
+    @SuppressLint("UnflaggedApi") // Standard Parcelable override exposed during flag cleanup
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeString(mName);
         dest.writeLong(mRuleId);
@@ -535,6 +538,7 @@ public final class Rule implements Parcelable {
     }
 
     @NonNull
+    @SuppressLint("UnflaggedApi") // Standard Parcelable override exposed during flag cleanup
     public static final Parcelable.Creator<Rule> CREATOR =
             new Parcelable.Creator<Rule>() {
                 @Override

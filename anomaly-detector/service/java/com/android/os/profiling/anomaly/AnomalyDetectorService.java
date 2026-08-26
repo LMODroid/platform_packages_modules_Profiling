@@ -20,7 +20,6 @@ import static android.Manifest.permission.CONFIGURE_ANOMALY_DETECTOR;
 import static android.os.profiling.anomaly.beta.flags.Flags.anomalyDetectorRuleEngine;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.PermissionManuallyEnforced;
@@ -37,7 +36,6 @@ import android.os.ParcelFileDescriptor;
 import android.os.profiling.anomaly.IAnomalyDetectorService;
 import android.os.profiling.anomaly.Rule;
 import android.os.profiling.anomaly.RuleParcel;
-import android.os.profiling.anomaly.flags.Flags;
 import android.util.ArraySet;
 
 import com.android.internal.annotations.VisibleForTesting;
@@ -92,14 +90,8 @@ import java.util.concurrent.Executors;
 
 /**
  * Anomaly Detector Service.
- *
- * <p>This entire service is part of a feature controlled by the {@link
- * Flags#FLAG_ANOMALY_DETECTOR_CORE_C} flag. It is started by the SystemServer only when this flag
- * is enabled. As a result, the entire class is annotated with {@link FlaggedApi} to signify that
- * its existence and all of its APIs are conditional upon this feature flag.
  */
 @Hide
-@FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public final class AnomalyDetectorService extends SystemService {
     static final String FULL_BINDER_SPAM_DETECTION_CONFIG_FILE_NAME =
             "anomaly_detection.full_binder_spam_detection";

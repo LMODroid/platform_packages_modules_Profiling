@@ -27,7 +27,6 @@ import android.content.Context;
 import android.os.Bundle;
 import android.os.profiling.anomaly.AnomalyDetectorManager;
 import android.os.profiling.anomaly.Rule;
-import android.os.profiling.anomaly.flags.Flags;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
@@ -48,7 +47,6 @@ import java.util.Collections;
 
 /** Cts tests for {@link AnomalyDetectorManager}. */
 @RunWith(AndroidJUnit4.class)
-@RequiresFlagsEnabled(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public final class AnomalyDetectorManagerTest {
     @org.junit.Rule
     public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();

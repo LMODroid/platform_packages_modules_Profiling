@@ -18,10 +18,8 @@ package com.android.os.profiling.anomaly.collector;
 
 import static android.annotation.SystemApi.Client.SYSTEM_SERVER;
 
-import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
-import android.os.profiling.anomaly.flags.Flags;
 
 import com.android.internal.annotations.VisibleForTesting;
 
@@ -33,7 +31,6 @@ import java.util.UUID;
  * for better type safety, and readability.
  */
 @SystemApi(client = SYSTEM_SERVER)
-@FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public final class SubscriptionId {
     private final UUID mUuid;
 

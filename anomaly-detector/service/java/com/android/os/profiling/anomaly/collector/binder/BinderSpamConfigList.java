@@ -18,10 +18,8 @@ package com.android.os.profiling.anomaly.collector.binder;
 
 import static android.annotation.SystemApi.Client.SYSTEM_SERVER;
 
-import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
-import android.os.profiling.anomaly.flags.Flags;
 
 import com.android.os.profiling.anomaly.collector.SignalCollectorConfig;
 
@@ -32,7 +30,6 @@ import java.util.Objects;
  * A data class that represents a list of {@link BinderSpamConfig}.
  */
 @SystemApi(client = SYSTEM_SERVER)
-@FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public final class BinderSpamConfigList implements SignalCollectorConfig {
     private final List<BinderSpamConfig> mConfigs;
 

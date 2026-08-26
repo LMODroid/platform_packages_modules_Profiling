@@ -24,7 +24,6 @@ import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.os.Bundle;
 import android.os.OutcomeReceiver;
-import android.os.profiling.anomaly.flags.Flags;
 
 /**
  * Defines the contract for a data collector provided by the platform. The platform will implement
@@ -35,7 +34,6 @@ import android.os.profiling.anomaly.flags.Flags;
  * @param <U> The specific type of {@link SignalCollectorData} this collector produces.
  */
 @SystemApi(client = SYSTEM_SERVER)
-@FlaggedApi(Flags.FLAG_ANOMALY_DETECTOR_CORE_C)
 public interface SignalCollector<T extends SignalCollectorConfig, U extends SignalCollectorData> {
 
     /**
