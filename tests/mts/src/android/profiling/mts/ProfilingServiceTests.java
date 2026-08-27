@@ -51,6 +51,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 
 import android.annotation.Nullable;
+import android.app.ActivityManager;
 import android.app.Instrumentation;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -5178,6 +5179,9 @@ public final class ProfilingServiceTests {
                 .isProfilingRequestAllowed(anyInt(), anyInt(), anyBoolean(), any());
 
         // Mock startProfilingProcess to succeed.
+        doReturn(12345)
+                .when(mSpyProfilingService)
+                .getRunningPidForPackageAndUid(anyInt(), anyString());
         doReturn(mActiveTrace).when(mSpyProfilingService).startProfilingProcess(any(), anyString());
         doReturn(true).when(mActiveTrace).isAlive();
 
@@ -5200,6 +5204,7 @@ public final class ProfilingServiceTests {
         expect.withMessage("session.getKeyLeastSigBits()")
                 .that(session.getKeyLeastSigBits())
                 .isNotEqualTo(0L);
+        expect.withMessage("session.getTargetPid()").that(session.getTargetPid()).isEqualTo(12345);
     }
 
     @Test
@@ -5716,5 +5721,172 @@ public final class ProfilingServiceTests {
 
     private int getTriggerCount(String packageName, int uid) {
         return mSpyProfilingService.mAppTriggers.getTriggerCount(packageName, uid);
+    }
+
+    @Test
+    public void testGetRunningPidForPackageAndUid_matchingProcessName() {
+        ActivityManager mockAm = mock(ActivityManager.class);
+        doReturn(mockAm).when(mContext).getSystemService(ActivityManager.class);
+
+        ActivityManager.RunningAppProcessInfo proc1 = new ActivityManager.RunningAppProcessInfo();
+        proc1.pid = 9876;
+        proc1.uid = FAKE_UID;
+        proc1.processName = APP_PACKAGE_NAME;
+        proc1.pkgList = new String[] {APP_PACKAGE_NAME};
+
+        ActivityManager.RunningAppProcessInfo proc2 = new ActivityManager.RunningAppProcessInfo();
+        proc2.pid = 5432;
+        proc2.uid = FAKE_UID_2;
+        proc2.processName = APP_PACKAGE_NAME;
+        proc2.pkgList = new String[] {APP_PACKAGE_NAME};
+
+        doReturn(Arrays.asList(proc2, proc1)).when(mockAm).getRunningAppProcesses();
+
+        int pid = mSpyProfilingService.getRunningPidForPackageAndUid(FAKE_UID, APP_PACKAGE_NAME);
+        assertEquals(9876, pid);
+    }
+
+    @Test
+    public void testGetRunningPidForPackageAndUid_fallbackPkgList() {
+        ActivityManager mockAm = mock(ActivityManager.class);
+        doReturn(mockAm).when(mContext).getSystemService(ActivityManager.class);
+
+        ActivityManager.RunningAppProcessInfo proc = new ActivityManager.RunningAppProcessInfo();
+        proc.pid = 1122;
+        proc.uid = FAKE_UID;
+        proc.processName = APP_PACKAGE_NAME + ":remote";
+        proc.pkgList = new String[] {APP_PACKAGE_NAME};
+
+        doReturn(Arrays.asList(proc)).when(mockAm).getRunningAppProcesses();
+
+        int pid = mSpyProfilingService.getRunningPidForPackageAndUid(FAKE_UID, APP_PACKAGE_NAME);
+        assertEquals(1122, pid);
+    }
+
+    @Test
+    public void testGetRunningPidForPackageAndUid_noMatch_returnsZero() {
+        ActivityManager mockAm = mock(ActivityManager.class);
+        doReturn(mockAm).when(mContext).getSystemService(ActivityManager.class);
+
+        ActivityManager.RunningAppProcessInfo proc = new ActivityManager.RunningAppProcessInfo();
+        proc.pid = 1122;
+        proc.uid = FAKE_UID_2;
+        proc.processName = APP_PACKAGE_NAME;
+        proc.pkgList = new String[] {APP_PACKAGE_NAME};
+
+        doReturn(Arrays.asList(proc)).when(mockAm).getRunningAppProcesses();
+
+        int pid = mSpyProfilingService.getRunningPidForPackageAndUid(FAKE_UID, APP_PACKAGE_NAME);
+        assertEquals(0, pid);
+    }
+
+    @Test
+    public void testStartProfiling_noRunningProcess_javaHeapDump_failsFast() {
+        ActivityManager mockAm = mock(ActivityManager.class);
+        doReturn(mockAm).when(mContext).getSystemService(ActivityManager.class);
+        doReturn(new ArrayList<ActivityManager.RunningAppProcessInfo>())
+                .when(mockAm)
+                .getRunningAppProcesses();
+
+        ProfilingResultCallback callback = new ProfilingResultCallback();
+        mSpyProfilingService.registerResultsCallback(false, callback);
+
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        null,
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+
+        mSpyProfilingService.advanceTracingSession(session, TracingState.APPROVED);
+
+        assertEquals(TracingState.ERROR_OCCURRED, session.getState());
+        assertEquals(ProfilingResult.ERROR_FAILED_INVALID_REQUEST, session.getErrorStatus());
+    }
+
+    @Test
+    public void testStartProfiling_noRunningProcess_heapProfile_failsFast() {
+        ActivityManager mockAm = mock(ActivityManager.class);
+        doReturn(mockAm).when(mContext).getSystemService(ActivityManager.class);
+        doReturn(new ArrayList<ActivityManager.RunningAppProcessInfo>())
+                .when(mockAm)
+                .getRunningAppProcesses();
+
+        ProfilingResultCallback callback = new ProfilingResultCallback();
+        mSpyProfilingService.registerResultsCallback(false, callback);
+
+        TracingSession session =
+                new TracingSession(
+                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE,
+                        null,
+                        FAKE_UID,
+                        APP_PACKAGE_NAME,
+                        REQUEST_TAG,
+                        KEY_MOST_SIG_BITS,
+                        KEY_LEAST_SIG_BITS,
+                        TRIGGER_TYPE_NONE);
+
+        mSpyProfilingService.advanceTracingSession(session, TracingState.APPROVED);
+
+        assertEquals(TracingState.ERROR_OCCURRED, session.getState());
+        assertEquals(ProfilingResult.ERROR_FAILED_INVALID_REQUEST, session.getErrorStatus());
+    }
+
+    @Test
+    public void testRequestProfilingInternal_withTargetPid_setsTargetPidOnSession() {
+        int fakeTargetPid = 4321;
+        doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)
+                .when(mRateLimiter)
+                .isProfilingRequestAllowed(anyInt(), anyInt(), anyBoolean(), any());
+        doReturn(mActiveTrace).when(mSpyProfilingService).startProfilingProcess(any(), anyString());
+        doReturn(true).when(mActiveTrace).isAlive();
+
+        mSpyProfilingService.requestProfilingInternal(
+                ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                null,
+                REQUEST_TAG,
+                KEY_MOST_SIG_BITS,
+                KEY_LEAST_SIG_BITS,
+                APP_PACKAGE_NAME,
+                FAKE_UID,
+                fakeTargetPid,
+                System.currentTimeMillis());
+
+        assertWithMessage("active sessions")
+                .that(mSpyProfilingService.mActiveTracingSessions.size())
+                .isEqualTo(1);
+        TracingSession session = mSpyProfilingService.mActiveTracingSessions.valueAt(0);
+        assertEquals(fakeTargetPid, session.getTargetPid());
+    }
+
+    @Test
+    public void testProcessTrigger_oom_capturesTargetPid() {
+        int fakeOomPid = 6789;
+        doReturn(RateLimiter.RATE_LIMIT_RESULT_ALLOWED)
+                .when(mRateLimiter)
+                .isProfilingRequestAllowed(anyInt(), anyInt(), anyBoolean(), any());
+        doReturn(mActiveTrace).when(mSpyProfilingService).startProfilingProcess(any(), anyString());
+        doReturn(true).when(mActiveTrace).isAlive();
+
+        mSpyProfilingService.addTrigger(
+                FAKE_UID, APP_PACKAGE_NAME, ProfilingTrigger.TRIGGER_TYPE_OOM, 0);
+
+        mSpyProfilingService.processTriggerInternal(
+                FAKE_UID,
+                APP_PACKAGE_NAME,
+                ProfilingTrigger.TRIGGER_TYPE_OOM,
+                null,
+                fakeOomPid,
+                null);
+
+        assertWithMessage("active sessions")
+                .that(mSpyProfilingService.mActiveTracingSessions.size())
+                .isEqualTo(1);
+        TracingSession session = mSpyProfilingService.mActiveTracingSessions.valueAt(0);
+        assertEquals(fakeOomPid, session.getTargetPid());
     }
 }

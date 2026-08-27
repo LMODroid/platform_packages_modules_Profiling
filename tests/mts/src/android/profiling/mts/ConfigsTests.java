@@ -62,6 +62,7 @@ public final class ConfigsTests {
     private static final int HEAPPROFD_SHMEM_SIZE_BYTES = 8388608; // 8MB
     private static final int PROFILING_TYPE_INVALID = 999;
     private static final int MAX_PROFILING_TIME_BUFFER_MS = 10 * 1000;
+    private static final int TARGET_PID = 12345;
     public static final int INVALID_POLICY = 999;
 
     @Before
@@ -129,7 +130,10 @@ public final class ConfigsTests {
         Bundle params = new Bundle();
         byte[] configBytes =
                 Configs.generateConfigForRequest(
-                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP, params, PACKAGE_NAME);
+                        ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                        params,
+                        PACKAGE_NAME,
+                        TARGET_PID);
 
         TraceConfig config = TraceConfig.parseFrom(configBytes);
         assertWithMessage("config").that(config).isNotNull();
@@ -145,9 +149,9 @@ public final class ConfigsTests {
         expect.withMessage("ds.getConfig().getName()")
                 .that(ds.getConfig().getName())
                 .isEqualTo("android.java_hprof");
-        expect.withMessage("ds.getConfig().getJavaHprofConfig().getProcessCmdlineList()")
-                .that(ds.getConfig().getJavaHprofConfig().getProcessCmdlineList())
-                .contains(PACKAGE_NAME);
+        expect.withMessage("ds.getConfig().getJavaHprofConfig().getPidList()")
+                .that(ds.getConfig().getJavaHprofConfig().getPidList())
+                .containsExactly((long) TARGET_PID);
         expect.withMessage("ds.getConfig().getJavaHprofConfig().getDumpSmaps()")
                 .that(ds.getConfig().getJavaHprofConfig().getDumpSmaps())
                 .isTrue();
@@ -159,7 +163,10 @@ public final class ConfigsTests {
         Bundle params = new Bundle();
         byte[] configBytes =
                 Configs.generateConfigForRequest(
-                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE, params, PACKAGE_NAME);
+                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE,
+                        params,
+                        PACKAGE_NAME,
+                        TARGET_PID);
 
         TraceConfig config = TraceConfig.parseFrom(configBytes);
         assertWithMessage("config").that(config).isNotNull();
@@ -175,9 +182,9 @@ public final class ConfigsTests {
         expect.withMessage("ds.getConfig().getName()")
                 .that(ds.getConfig().getName())
                 .isEqualTo("android.heapprofd");
-        expect.withMessage("ds.getConfig().getHeapprofdConfig().getProcessCmdlineList()")
-                .that(ds.getConfig().getHeapprofdConfig().getProcessCmdlineList())
-                .contains(PACKAGE_NAME);
+        expect.withMessage("ds.getConfig().getHeapprofdConfig().getPidList()")
+                .that(ds.getConfig().getHeapprofdConfig().getPidList())
+                .containsExactly((long) TARGET_PID);
         expect.withMessage("ds.getConfig().getHeapprofdConfig().getShmemSizeBytes()")
                 .that(ds.getConfig().getHeapprofdConfig().getShmemSizeBytes())
                 .isEqualTo(HEAPPROFD_SHMEM_SIZE_BYTES);
@@ -904,7 +911,10 @@ public final class ConfigsTests {
         paramsMin.putInt(ProfilingManager.KEY_DURATION_MS, 1); // Below minimum
         byte[] configBytesMin =
                 Configs.generateConfigForRequest(
-                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE, paramsMin, PACKAGE_NAME);
+                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE,
+                        paramsMin,
+                        PACKAGE_NAME,
+                        TARGET_PID);
         TraceConfig configMin = TraceConfig.parseFrom(configBytesMin);
         assertWithMessage("configMin.getDurationMs()")
                 .that(configMin.getDurationMs())
@@ -918,7 +928,10 @@ public final class ConfigsTests {
         paramsMax.putInt(ProfilingManager.KEY_DURATION_MS, Integer.MAX_VALUE); // Above maximum
         byte[] configBytesMax =
                 Configs.generateConfigForRequest(
-                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE, paramsMax, PACKAGE_NAME);
+                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE,
+                        paramsMax,
+                        PACKAGE_NAME,
+                        TARGET_PID);
         TraceConfig configMax = TraceConfig.parseFrom(configBytesMax);
         assertWithMessage("configMax.getDurationMs()")
                 .that(configMax.getDurationMs())
@@ -938,7 +951,8 @@ public final class ConfigsTests {
                             Configs.generateConfigForRequest(
                                     ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
                                     params,
-                                    PACKAGE_NAME);
+                                    PACKAGE_NAME,
+                                    TARGET_PID);
                         });
         assertWithMessage("exception")
                 .that(e)
@@ -955,7 +969,10 @@ public final class ConfigsTests {
 
         byte[] configBytes =
                 Configs.generateConfigForRequest(
-                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE, params, PACKAGE_NAME);
+                        ProfilingManager.PROFILING_TYPE_HEAP_PROFILE,
+                        params,
+                        PACKAGE_NAME,
+                        TARGET_PID);
 
         TraceConfig config = TraceConfig.parseFrom(configBytes);
         assertWithMessage("config").that(config).isNotNull();
@@ -967,6 +984,40 @@ public final class ConfigsTests {
         expect.withMessage("ds.getConfig().getHeapprofdConfig().getSamplingIntervalBytes()")
                 .that(ds.getConfig().getHeapprofdConfig().getSamplingIntervalBytes())
                 .isEqualTo(1024L);
+    }
+
+    @Test
+    public void testGenerateConfigForRequest_javaHeapDump_noPidThrows() {
+        overrideKillswitch(ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP, false);
+        Bundle params = new Bundle();
+        Throwable e =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> {
+                            Configs.generateConfigForRequest(
+                                    ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP,
+                                    params,
+                                    PACKAGE_NAME,
+                                    0);
+                        });
+        assertWithMessage("exception").that(e).hasMessageThat().contains("Target PID required");
+    }
+
+    @Test
+    public void testGenerateConfigForRequest_heapProfile_noPidThrows() {
+        overrideKillswitch(ProfilingManager.PROFILING_TYPE_HEAP_PROFILE, false);
+        Bundle params = new Bundle();
+        Throwable e =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> {
+                            Configs.generateConfigForRequest(
+                                    ProfilingManager.PROFILING_TYPE_HEAP_PROFILE,
+                                    params,
+                                    PACKAGE_NAME,
+                                    0);
+                        });
+        assertWithMessage("exception").that(e).hasMessageThat().contains("Target PID required");
     }
 
     @Test
@@ -1055,7 +1106,7 @@ public final class ConfigsTests {
                             IllegalArgumentException.class,
                             () ->
                                     Configs.generateConfigForRequest(
-                                            profilingType, null, PACKAGE_NAME));
+                                            profilingType, null, PACKAGE_NAME, TARGET_PID));
             assertWithMessage("exception").that(e).hasMessageThat().contains(expectedMessage);
         } finally {
             overrideKillswitch(profilingType, false);
