@@ -122,4 +122,16 @@ public final class FlexibleData implements SignalCollectorData {
     public Bundle getPayload() {
         return new Bundle(mPayload);
     }
+
+    @Override
+    public String toString() {
+        return "FlexibleData{"
+                + "timestampMillis="
+                + mTimestampMillis
+                + ", uid="
+                + mUid
+                + ", payload="
+                + mPayload
+                + '}';
+    }
 }

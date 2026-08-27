@@ -72,4 +72,9 @@ public final class FlexibleConfig implements SignalCollectorConfig {
     public Bundle getParams() {
         return new Bundle(mParams);
     }
+
+    @Override
+    public String toString() {
+        return "FlexibleConfig{" + "params=" + mParams + '}';
+    }
 }
