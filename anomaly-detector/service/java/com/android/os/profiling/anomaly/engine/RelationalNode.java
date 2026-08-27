@@ -33,6 +33,7 @@ import com.android.os.profiling.anomaly.core.AstNode;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 /** Evaluation node for relational operations. */
@@ -129,6 +130,32 @@ public final class RelationalNode extends EvaluationNode {
                 case OP_EQ, OP_NEQ -> throw new IllegalStateException("Handled earlier");
                 default -> throw new IllegalStateException("Unexpected Op: " + mOp);
             };
+        }
+
+        // Support lexicographical comparison for strings, byte arrays, and CharSequence
+        String lStr = toStringOrNull(lVal);
+        String rStr = toStringOrNull(rVal);
+        if (lStr != null && rStr != null) {
+            int cmp = lStr.compareTo(rStr);
+            return switch (mOp) {
+                case OP_GT -> cmp > 0;
+                case OP_LT -> cmp < 0;
+                case OP_GTE -> cmp >= 0;
+                case OP_LTE -> cmp <= 0;
+                case OP_EQ, OP_NEQ -> throw new IllegalStateException("Handled earlier");
+                default -> throw new IllegalStateException("Unexpected Op: " + mOp);
+            };
+        }
+
+        return null;
+    }
+
+    @Nullable
+    private static String toStringOrNull(@Nullable Object val) {
+        if (val instanceof byte[] b) {
+            return new String(b, StandardCharsets.UTF_8);
+        } else if (val instanceof CharSequence cs) {
+            return cs.toString();
         }
         return null;
     }

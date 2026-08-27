@@ -23,6 +23,7 @@ import android.annotation.Nullable;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.os.profiling.anomaly.core.AstNode;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -61,8 +62,11 @@ public class RegexMatchNode extends EvaluationNode {
         if (val == null) {
             return null;
         }
-        if (val instanceof String strVal) {
-            return mPattern.matcher(strVal).matches();
+        if (val instanceof byte[] byteVal) {
+            return mPattern.matcher(new String(byteVal, StandardCharsets.UTF_8)).matches();
+        }
+        if (val instanceof CharSequence seqVal) {
+            return mPattern.matcher(seqVal).matches();
         }
         return null; // Type mismatch
     }

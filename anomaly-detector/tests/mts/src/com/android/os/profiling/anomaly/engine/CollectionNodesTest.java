@@ -19,15 +19,14 @@ package com.android.os.profiling.anomaly.engine;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_ARRAY_MAX;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_ARRAY_MIN;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_ARRAY_SUM;
-import static com.android.os.profiling.anomaly.engine.AstTestUtils.astNode;
-import static com.android.os.profiling.anomaly.engine.AstTestUtils.booleanNode;
-import static com.android.os.profiling.anomaly.engine.AstTestUtils.collectionNode;
-import static com.android.os.profiling.anomaly.engine.AstTestUtils.literalNode;
-import static com.android.os.profiling.anomaly.engine.AstTestUtils.nullNode;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_CONTAINS_ALL;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_CONTAINS_ANY;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_IN;
 import static com.android.os.profiling.anomaly.core.AstNode.NODE_TYPE_SIZE;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.astNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.collectionNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.literalNode;
+import static com.android.os.profiling.anomaly.engine.AstTestUtils.nullNode;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -109,6 +108,26 @@ public class CollectionNodesTest {
                 EvaluationNodeFactory.create(
                         astNode(NODE_TYPE_IN, literalNode(false), booleanColl));
         assertThat(booleanNodeTrue.evaluate(mCtx)).isEqualTo(true);
+
+        // byte[] scalar in String collection
+        EvaluationNode byteScalarNode =
+                new EvaluationNode() {
+                    @Override
+                    public Object evaluate(EvaluationContext ctx) {
+                        return "b".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    }
+                };
+        EvaluationNode inByteNode =
+                new InNode(byteScalarNode, EvaluationNodeFactory.create(stringColl));
+        assertThat(inByteNode.evaluate(mCtx)).isEqualTo(true);
+
+        // Boolean scalar in Number collection
+        EvaluationNode inBoolNumNode =
+                new InNode(
+                        EvaluationNodeFactory.create(literalNode(true)),
+                        EvaluationNodeFactory.create(
+                                collectionNode(literalNode(0L), literalNode(1L))));
+        assertThat(inBoolNumNode.evaluate(mCtx)).isEqualTo(true);
     }
 
     @Test

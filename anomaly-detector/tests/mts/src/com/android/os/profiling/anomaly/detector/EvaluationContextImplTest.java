@@ -43,6 +43,7 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /** Tests for {@link EvaluationContextImpl}. */
@@ -339,9 +340,37 @@ public final class EvaluationContextImplTest {
         mContext.putIntoBundle(b, "short_val", (short) 10);
         mContext.putIntoBundle(b, "byte_val", (byte) 20);
         mContext.putIntoBundle(b, "char_val", 'A');
+        mContext.putIntoBundle(b, "bytes_val", "hello".getBytes(StandardCharsets.UTF_8));
 
         assertThat(b.getShort("short_val")).isEqualTo((short) 10);
         assertThat(b.getByte("byte_val")).isEqualTo((byte) 20);
         assertThat(b.getChar("char_val")).isEqualTo('A');
+        assertThat(b.getByteArray("bytes_val"))
+                .isEqualTo("hello".getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void interpolate_byteArrayField_decodesAsUtf8String() {
+        Bundle triggerPayload = new Bundle();
+        triggerPayload.putByteArray(
+                "class_name_bytes",
+                "android.graphics.Bitmap".getBytes(StandardCharsets.UTF_8));
+        FlexibleData triggerData = new FlexibleData(TEST_TIMESTAMP, TEST_UID, triggerPayload);
+        EvaluationContextImpl context =
+                new EvaluationContextImpl(TRIGGER_ALIAS, triggerData, mRuleState);
+
+        // Single placeholder
+        Object singleResult = context.interpolate("{" + TRIGGER_ALIAS + ".class_name_bytes}");
+        assertThat(singleResult).isEqualTo("android.graphics.Bitmap");
+
+        // Mixed template
+        Object mixedResult =
+                context.interpolate(
+                        "Allocated {"
+                                + TRIGGER_ALIAS
+                                + ".class_name_bytes} in UID {"
+                                + TRIGGER_ALIAS
+                                + ".uid}");
+        assertThat(mixedResult).isEqualTo("Allocated android.graphics.Bitmap in UID " + TEST_UID);
     }
 }

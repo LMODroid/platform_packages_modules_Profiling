@@ -186,6 +186,24 @@ public final class FlexibleReportGeneratorTest {
     }
 
     @Test
+    public void generate_withByteArraySignatureField_decodesAsUtf8String() {
+        Rule rule = createRule(List.of(Rule.ACTION_TYPE_LOG));
+        PersistableBundle reportingConfig = new PersistableBundle();
+        reportingConfig.putStringArray(
+                Rule.REPORT_KEY_SIGNATURE_FIELDS, new String[] {"source.f5"});
+        RuleState state = createRuleState(rule, reportingConfig);
+
+        when(mMockContext.resolvePath("source.f5"))
+                .thenReturn("android.graphics.Bitmap".getBytes(StandardCharsets.UTF_8));
+
+        AnomalyReport report = FlexibleReportGenerator.generate(state, mTriggerData, mMockContext);
+
+        RateLimitSignatureAttribute sigAttr = report.get(RateLimitSignatureAttribute.class);
+        assertThat(sigAttr).isNotNull();
+        assertThat(sigAttr.signature()).containsExactly("source.f5", "android.graphics.Bitmap");
+    }
+
+    @Test
     public void generate_withEmptySignatureFields_noRateLimitSignatureAttribute() {
         Rule rule = createRule(List.of(Rule.ACTION_TYPE_LOG));
         PersistableBundle reportingConfig = new PersistableBundle();
@@ -206,8 +224,7 @@ public final class FlexibleReportGeneratorTest {
 
         ProfilingParamsAttribute params = report.get(ProfilingParamsAttribute.class);
         assertThat(params).isNotNull();
-        assertThat(params.maxSessionDurationMs())
-                .isEqualTo(Rule.DEFAULT_PROFILING_DURATION_MS);
+        assertThat(params.maxSessionDurationMs()).isEqualTo(Rule.DEFAULT_PROFILING_DURATION_MS);
         assertThat(params.profilingType()).isEqualTo(ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE);
         assertThat(params.sessionParams().isEmpty()).isTrue();
         assertThat(params.fromStatsdCollector()).isFalse();

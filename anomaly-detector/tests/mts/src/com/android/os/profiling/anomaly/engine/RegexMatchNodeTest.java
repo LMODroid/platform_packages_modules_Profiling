@@ -26,6 +26,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mockito;
 
+import java.nio.charset.StandardCharsets;
 import java.util.regex.PatternSyntaxException;
 
 @RunWith(AndroidJUnit4.class)
@@ -46,6 +47,30 @@ public class RegexMatchNodeTest {
                         EvaluationNodeFactory.create(literalNode("android.app.Service")),
                         ".*Activity.*");
         assertThat(nodeFalse.evaluate(mCtx)).isEqualTo(false);
+
+        // byte[] matching
+        EvaluationNode byteNode =
+                new EvaluationNode() {
+                    @Override
+                    public Object evaluate(EvaluationContext ctx) {
+                        return "android.graphics.Bitmap".getBytes(StandardCharsets.UTF_8);
+                    }
+                };
+        RegexMatchNode byteNodeTrue = new RegexMatchNode(byteNode, ".*Bitmap.*");
+        assertThat(byteNodeTrue.evaluate(mCtx)).isEqualTo(true);
+        RegexMatchNode byteNodeFalse = new RegexMatchNode(byteNode, ".*Activity.*");
+        assertThat(byteNodeFalse.evaluate(mCtx)).isEqualTo(false);
+
+        // CharSequence (StringBuilder) matching
+        EvaluationNode seqNode =
+                new EvaluationNode() {
+                    @Override
+                    public Object evaluate(EvaluationContext ctx) {
+                        return new StringBuilder("android.widget.TextView");
+                    }
+                };
+        RegexMatchNode seqNodeTrue = new RegexMatchNode(seqNode, ".*TextView.*");
+        assertThat(seqNodeTrue.evaluate(mCtx)).isEqualTo(true);
 
         RegexMatchNode nodeNull = new RegexMatchNode(NullNode.INSTANCE, ".*");
         assertThat(nodeNull.evaluate(mCtx)).isNull();
