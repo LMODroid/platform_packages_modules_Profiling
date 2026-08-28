@@ -64,6 +64,7 @@ public final class TracingSession {
     private int mMaxProfilingTimeAllowedMs = 0;
     @Nullable private IProfilingTriggerCallback mProfilingTriggerCallback = null;
     private boolean mReturnToAnomalyDetectorOnly = false;
+    private int mTargetPid = -1;
 
     public TracingSession(
             int profilingType,
@@ -153,9 +154,22 @@ public final class TracingSession {
 
     // LINT.ThenChange(:to_proto)
 
+    public void setTargetPid(int targetPid) {
+        mTargetPid = targetPid;
+    }
+
+    public int getTargetPid() {
+        return mTargetPid;
+    }
+
+    /** Generates the config for this request and converts to bytes. */
+    public byte[] getConfigBytes(int pid) throws IllegalArgumentException {
+        return Configs.generateConfigForRequest(mProfilingType, mParams, mPackageName, pid);
+    }
+
     /** Generates the config for this request and converts to bytes. */
     public byte[] getConfigBytes() throws IllegalArgumentException {
-        return Configs.generateConfigForRequest(mProfilingType, mParams, mPackageName);
+        return getConfigBytes(mTargetPid);
     }
 
     /**
