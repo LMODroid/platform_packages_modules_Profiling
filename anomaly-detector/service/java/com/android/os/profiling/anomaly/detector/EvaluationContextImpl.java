@@ -94,7 +94,9 @@ final class EvaluationContextImpl implements EvaluationContext {
         }
 
         try {
-            return collector.getData(subId, effectiveQueryParams);
+            FlexibleData data = collector.getData(subId, effectiveQueryParams);
+            sLog.d("Pulled data for alias '" + sourceAlias + "': " + data);
+            return data;
         } catch (Exception e) {
             sLog.e("Error pulling data from collector for alias: " + sourceAlias, e);
             return null;
