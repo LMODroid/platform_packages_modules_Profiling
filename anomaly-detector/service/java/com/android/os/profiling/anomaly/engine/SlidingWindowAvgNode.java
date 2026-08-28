@@ -33,7 +33,7 @@ public final class SlidingWindowAvgNode extends TimeBucketEvaluationNode {
         android.os.PersistableBundle bundle = node.getParamsInternal();
         return new SlidingWindowAvgNode(
                 EvaluationNodeFactory.createChild(node, 0),
-                bundle.getLong(EvaluationNodeFactory.PARAM_KEY_DURATION_MS),
+                node.getLongParameter(EvaluationNodeFactory.PARAM_KEY_DURATION_MS, 0L),
                 EvaluationNodeFactory.getDefaultedBucketSizeMs(bundle));
     }
 

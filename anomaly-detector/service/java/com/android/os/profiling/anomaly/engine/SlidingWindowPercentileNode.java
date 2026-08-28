@@ -38,8 +38,8 @@ public final class SlidingWindowPercentileNode
         android.os.PersistableBundle bundle = node.getParamsInternal();
         return new SlidingWindowPercentileNode(
                 EvaluationNodeFactory.createChild(node, 0),
-                bundle.getDouble(EvaluationNodeFactory.PARAM_KEY_PERCENTILE),
-                bundle.getLong(EvaluationNodeFactory.PARAM_KEY_DURATION_MS),
+                node.getDoubleParameter(EvaluationNodeFactory.PARAM_KEY_PERCENTILE, 0.0),
+                node.getLongParameter(EvaluationNodeFactory.PARAM_KEY_DURATION_MS, 0L),
                 EvaluationNodeFactory.getDefaultedBucketSizeMs(bundle));
     }
 
