@@ -42,16 +42,18 @@ public class RateLimiter extends RateLimiterBase {
     private static final String RATE_LIMITER_STORE_DIR = "profiling_rate_limiter_store";
     private static final String RATE_LIMITER_INFO_FILE = "profiling_rate_limiter_info";
 
-    private static final long TIME_HOUR_MS = 60 * 60 * 1000;
-    private static final long TIME_DAY_MS = 24 * 60 * 60 * 1000;
-    private static final long TIME_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+    // Default time bucket durations: 1 hour, 24 hours, and 7 days.
+    public static final long DEFAULT_RATE_LIMIT_SHORT_WINDOW_DURATION_MS = 60 * 60 * 1000;
+    public static final long DEFAULT_RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS = 24 * 60 * 60 * 1000;
+    public static final long DEFAULT_RATE_LIMIT_LONG_WINDOW_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 
-    private static final int DEFAULT_MAX_COST_SYSTEM_HOUR = 20;
-    private static final int DEFAULT_MAX_COST_PROCESS_HOUR = 10;
-    private static final int DEFAULT_MAX_COST_SYSTEM_DAY = 50;
-    private static final int DEFAULT_MAX_COST_PROCESS_DAY = 20;
-    private static final int DEFAULT_MAX_COST_SYSTEM_WEEK = 150;
-    private static final int DEFAULT_MAX_COST_PROCESS_WEEK = 30;
+    // Default max system and per-process costs for each time window.
+    private static final int DEFAULT_MAX_COST_SYSTEM_SHORT_WINDOW = 20;
+    private static final int DEFAULT_MAX_COST_PROCESS_SHORT_WINDOW = 10;
+    private static final int DEFAULT_MAX_COST_SYSTEM_MEDIUM_WINDOW = 50;
+    private static final int DEFAULT_MAX_COST_PROCESS_MEDIUM_WINDOW = 20;
+    private static final int DEFAULT_MAX_COST_SYSTEM_LONG_WINDOW = 150;
+    private static final int DEFAULT_MAX_COST_PROCESS_LONG_WINDOW = 30;
     private static final int DEFAULT_COST_PER_SESSION = 10;
     private static final int DEFAULT_COST_PER_SYSTEM_TRIGGERED_SESSION = 5;
 
@@ -103,34 +105,67 @@ public class RateLimiter extends RateLimiterBase {
     @Override
     protected List<TimeBucket> getTimeBuckets() {
         DeviceConfig.Properties properties = DeviceConfigHelper.getAllRateLimiterProperties();
+
+        long shortWindowDuration =
+                properties.getLong(
+                        DeviceConfigHelper.RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                        DEFAULT_RATE_LIMIT_SHORT_WINDOW_DURATION_MS);
+        long mediumWindowDuration =
+                properties.getLong(
+                        DeviceConfigHelper.RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                        DEFAULT_RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS);
+        long longWindowDuration =
+                properties.getLong(
+                        DeviceConfigHelper.RATE_LIMIT_LONG_WINDOW_DURATION_MS,
+                        DEFAULT_RATE_LIMIT_LONG_WINDOW_DURATION_MS);
+
+        // Ensure durations are positive and strictly ascending (short < medium < long).
+        // If invalid or misconfigured, fall back to the default window durations.
+        if (shortWindowDuration <= 0
+                || mediumWindowDuration <= shortWindowDuration
+                || longWindowDuration <= mediumWindowDuration) {
+            Log.w(
+                    TAG,
+                    "Invalid rate limiter window durations configured (short="
+                            + shortWindowDuration
+                            + "ms, medium="
+                            + mediumWindowDuration
+                            + "ms, long="
+                            + longWindowDuration
+                            + "ms). Falling back to defaults.");
+            shortWindowDuration = DEFAULT_RATE_LIMIT_SHORT_WINDOW_DURATION_MS;
+            mediumWindowDuration = DEFAULT_RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS;
+            longWindowDuration = DEFAULT_RATE_LIMIT_LONG_WINDOW_DURATION_MS;
+        }
+
         List<TimeBucket> timeBuckets = new ArrayList<TimeBucket>(3);
         timeBuckets.add(
                 new TimeBucket(
-                        TIME_HOUR_MS,
+                        shortWindowDuration,
                         properties.getInt(
-                                DeviceConfigHelper.MAX_COST_SYSTEM_1_HOUR,
-                                DEFAULT_MAX_COST_SYSTEM_HOUR),
+                                DeviceConfigHelper.MAX_COST_SYSTEM_SHORT_WINDOW,
+                                DEFAULT_MAX_COST_SYSTEM_SHORT_WINDOW),
                         properties.getInt(
-                                DeviceConfigHelper.MAX_COST_PROCESS_1_HOUR,
-                                DEFAULT_MAX_COST_PROCESS_HOUR)));
+                                DeviceConfigHelper.MAX_COST_PROCESS_SHORT_WINDOW,
+                                DEFAULT_MAX_COST_PROCESS_SHORT_WINDOW)));
         timeBuckets.add(
                 new TimeBucket(
-                        TIME_DAY_MS,
+                        mediumWindowDuration,
                         properties.getInt(
-                                DeviceConfigHelper.MAX_COST_SYSTEM_24_HOUR,
-                                DEFAULT_MAX_COST_SYSTEM_DAY),
+                                DeviceConfigHelper.MAX_COST_SYSTEM_MEDIUM_WINDOW,
+                                DEFAULT_MAX_COST_SYSTEM_MEDIUM_WINDOW),
                         properties.getInt(
-                                DeviceConfigHelper.MAX_COST_PROCESS_24_HOUR,
-                                DEFAULT_MAX_COST_PROCESS_DAY)));
+                                DeviceConfigHelper.MAX_COST_PROCESS_MEDIUM_WINDOW,
+                                DEFAULT_MAX_COST_PROCESS_MEDIUM_WINDOW)));
         timeBuckets.add(
                 new TimeBucket(
-                        TIME_WEEK_MS,
+                        longWindowDuration,
                         properties.getInt(
-                                DeviceConfigHelper.MAX_COST_SYSTEM_7_DAY,
-                                DEFAULT_MAX_COST_SYSTEM_WEEK),
+                                DeviceConfigHelper.MAX_COST_SYSTEM_LONG_WINDOW,
+                                DEFAULT_MAX_COST_SYSTEM_LONG_WINDOW),
                         properties.getInt(
-                                DeviceConfigHelper.MAX_COST_PROCESS_7_DAY,
-                                DEFAULT_MAX_COST_PROCESS_WEEK)));
+                                DeviceConfigHelper.MAX_COST_PROCESS_LONG_WINDOW,
+                                DEFAULT_MAX_COST_PROCESS_LONG_WINDOW)));
 
         return timeBuckets;
     }
@@ -292,27 +327,62 @@ public class RateLimiter extends RateLimiterBase {
                             mCostSystemTriggeredSystemTrace,
                             DEFAULT_COST_PER_SYSTEM_TRIGGERED_SESSION);
 
-            // For max cost values, set a invalid default value and pass through to {@link
-            // RateLimiterBase} to determine whether to update values.
-
             List<TimeBucket> timeBuckets = new ArrayList<TimeBucket>(3);
-            timeBuckets.add(
-                    new TimeBucket(
-                            TIME_HOUR_MS,
-                            properties.getInt(DeviceConfigHelper.MAX_COST_SYSTEM_1_HOUR, -1),
-                            properties.getInt(DeviceConfigHelper.MAX_COST_PROCESS_1_HOUR, -1)));
-            timeBuckets.add(
-                    new TimeBucket(
-                            TIME_DAY_MS,
-                            properties.getInt(DeviceConfigHelper.MAX_COST_SYSTEM_24_HOUR, -1),
-                            properties.getInt(DeviceConfigHelper.MAX_COST_PROCESS_24_HOUR, -1)));
-            timeBuckets.add(
-                    new TimeBucket(
-                            TIME_WEEK_MS,
-                            properties.getInt(DeviceConfigHelper.MAX_COST_SYSTEM_7_DAY, -1),
-                            properties.getInt(DeviceConfigHelper.MAX_COST_PROCESS_7_DAY, -1)));
+            if (mPastRuns != null && mPastRuns.size() == 3) {
+                timeBuckets.add(
+                        new TimeBucket(
+                                updateLong(
+                                        properties,
+                                        DeviceConfigHelper.RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                                        mPastRuns.get(0).getTimeRangeMs(),
+                                        DEFAULT_RATE_LIMIT_SHORT_WINDOW_DURATION_MS),
+                                updateInt(
+                                        properties,
+                                        DeviceConfigHelper.MAX_COST_SYSTEM_SHORT_WINDOW,
+                                        mPastRuns.get(0).getMaxCost(),
+                                        DEFAULT_MAX_COST_SYSTEM_SHORT_WINDOW),
+                                updateInt(
+                                        properties,
+                                        DeviceConfigHelper.MAX_COST_PROCESS_SHORT_WINDOW,
+                                        mPastRuns.get(0).getMaxCostPerUid(),
+                                        DEFAULT_MAX_COST_PROCESS_SHORT_WINDOW)));
+                timeBuckets.add(
+                        new TimeBucket(
+                                updateLong(
+                                        properties,
+                                        DeviceConfigHelper.RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                                        mPastRuns.get(1).getTimeRangeMs(),
+                                        DEFAULT_RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS),
+                                updateInt(
+                                        properties,
+                                        DeviceConfigHelper.MAX_COST_SYSTEM_MEDIUM_WINDOW,
+                                        mPastRuns.get(1).getMaxCost(),
+                                        DEFAULT_MAX_COST_SYSTEM_MEDIUM_WINDOW),
+                                updateInt(
+                                        properties,
+                                        DeviceConfigHelper.MAX_COST_PROCESS_MEDIUM_WINDOW,
+                                        mPastRuns.get(1).getMaxCostPerUid(),
+                                        DEFAULT_MAX_COST_PROCESS_MEDIUM_WINDOW)));
+                timeBuckets.add(
+                        new TimeBucket(
+                                updateLong(
+                                        properties,
+                                        DeviceConfigHelper.RATE_LIMIT_LONG_WINDOW_DURATION_MS,
+                                        mPastRuns.get(2).getTimeRangeMs(),
+                                        DEFAULT_RATE_LIMIT_LONG_WINDOW_DURATION_MS),
+                                updateInt(
+                                        properties,
+                                        DeviceConfigHelper.MAX_COST_SYSTEM_LONG_WINDOW,
+                                        mPastRuns.get(2).getMaxCost(),
+                                        DEFAULT_MAX_COST_SYSTEM_LONG_WINDOW),
+                                updateInt(
+                                        properties,
+                                        DeviceConfigHelper.MAX_COST_PROCESS_LONG_WINDOW,
+                                        mPastRuns.get(2).getMaxCostPerUid(),
+                                        DEFAULT_MAX_COST_PROCESS_LONG_WINDOW)));
+            }
 
-            maybeUpdateMaxCosts(timeBuckets);
+            maybeUpdateConfigs(timeBuckets);
         }
     }
 

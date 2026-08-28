@@ -89,6 +89,7 @@ import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.profiling.cts.ProfilingTestUtils;
+import android.provider.DeviceConfig;
 import android.util.Log;
 
 import androidx.test.core.app.ApplicationProvider;
@@ -121,7 +122,9 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -163,12 +166,12 @@ public final class ProfilingServiceTests {
 
     private static final int RATE_LIMITING_0_HOURS_BETWEEN = 0;
 
-    private static final int DEFAULT_LIMIT_PROCESS_HOUR = 5;
-    private static final int DEFAULT_LIMIT_PROCESS_DAY = 20;
-    private static final int DEFAULT_LIMIT_PROCESS_WEEK = 50;
-    private static final int DEFAULT_LIMIT_SYSTEM_HOUR = 10;
-    private static final int DEFAULT_LIMIT_SYSTEM_DAY = 50;
-    private static final int DEFAULT_LIMIT_SYSTEM_WEEK = 100;
+    private static final int DEFAULT_LIMIT_PROCESS_SHORT_WINDOW = 5;
+    private static final int DEFAULT_LIMIT_PROCESS_MEDIUM_WINDOW = 20;
+    private static final int DEFAULT_LIMIT_PROCESS_LONG_WINDOW = 50;
+    private static final int DEFAULT_LIMIT_SYSTEM_SHORT_WINDOW = 10;
+    private static final int DEFAULT_LIMIT_SYSTEM_MEDIUM_WINDOW = 50;
+    private static final int DEFAULT_LIMIT_SYSTEM_LONG_WINDOW = 100;
     private static final int DEFAULT_PROFILING_RUN_COST = 1;
     private static final int DEFAULT_PERSIST_TO_DISK_FREQUENCY = 0;
     private static final int MINUTE_MS = 60 * 1000;
@@ -225,9 +228,9 @@ public final class ProfilingServiceTests {
         }
 
         void consumeQuota(int total) {
-            mQuota.mHourly -= total;
-            mQuota.mDaily -= total;
-            mQuota.mWeekly -= total;
+            mQuota.mShort -= total;
+            mQuota.mMedium -= total;
+            mQuota.mLong -= total;
         }
     }
 
@@ -253,7 +256,7 @@ public final class ProfilingServiceTests {
         mRateLimiter =
                 spy(
                         new RateLimiter(
-                                new RateLimiter.HandlerCallback() {
+                                new RateLimiterBase.HandlerCallback() {
                                     @Override
                                     public Handler obtainHandler() {
                                         return null;
@@ -1076,31 +1079,31 @@ public final class ProfilingServiceTests {
 
         // Remove all records
         long currentTimeMillis = System.currentTimeMillis();
-        getRateLimiterPastRunsHour().removeOlderThan(currentTimeMillis);
-        getRateLimiterPastRunsDay().removeOlderThan(currentTimeMillis);
-        getRateLimiterPastRunsWeek().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsShort().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsMedium().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsLong().removeOlderThan(currentTimeMillis);
 
         // Add some records. Since records are being added directly rather than through normal
         // request flow, this will not trigger a persist regardless of persist frequency.
-        getRateLimiterPastRunsHour().add(1, 1, currentTimeMillis - 1000);
-        getRateLimiterPastRunsDay().add(1, 1, currentTimeMillis - 1000);
-        getRateLimiterPastRunsWeek().add(1, 1, currentTimeMillis - 1000);
-        getRateLimiterPastRunsDay().add(2, 1, currentTimeMillis - (60 * 60 * 1000) - 1000);
-        getRateLimiterPastRunsWeek().add(2, 1, currentTimeMillis - (60 * 60 * 1000) - 1000);
-        getRateLimiterPastRunsWeek().add(2, 1, currentTimeMillis - (24 * 60 * 60 * 1000) - 1000);
+        getRateLimiterPastRunsShort().add(1, 1, currentTimeMillis - 1000);
+        getRateLimiterPastRunsMedium().add(1, 1, currentTimeMillis - 1000);
+        getRateLimiterPastRunsLong().add(1, 1, currentTimeMillis - 1000);
+        getRateLimiterPastRunsMedium().add(2, 1, currentTimeMillis - (60 * 60 * 1000) - 1000);
+        getRateLimiterPastRunsLong().add(2, 1, currentTimeMillis - (60 * 60 * 1000) - 1000);
+        getRateLimiterPastRunsLong().add(2, 1, currentTimeMillis - (24 * 60 * 60 * 1000) - 1000);
 
         // Store a copy of the backing data for each type
-        RateLimiterBase.CollectionEntry[] hourEntriesOriginal =
-                getRateLimiterPastRunsHour().getEntriesCopy();
-        RateLimiterBase.CollectionEntry[] dayEntriesOriginal =
-                getRateLimiterPastRunsDay().getEntriesCopy();
-        RateLimiterBase.CollectionEntry[] weekEntriesOriginal =
-                getRateLimiterPastRunsWeek().getEntriesCopy();
+        RateLimiterBase.CollectionEntry[] shortEntriesOriginal =
+                getRateLimiterPastRunsShort().getEntriesCopy();
+        RateLimiterBase.CollectionEntry[] mediumEntriesOriginal =
+                getRateLimiterPastRunsMedium().getEntriesCopy();
+        RateLimiterBase.CollectionEntry[] longEntriesOriginal =
+                getRateLimiterPastRunsLong().getEntriesCopy();
 
         // Confirm collections are correct size.
-        assertEquals(1, hourEntriesOriginal.length);
-        assertEquals(2, dayEntriesOriginal.length);
-        assertEquals(3, weekEntriesOriginal.length);
+        assertEquals(1, shortEntriesOriginal.length);
+        assertEquals(2, mediumEntriesOriginal.length);
+        assertEquals(3, longEntriesOriginal.length);
 
         // Manually set dirty to true because we modified past runs directly.
         mRateLimiter.mNeedsPersistToDisk = true;
@@ -1110,25 +1113,25 @@ public final class ProfilingServiceTests {
 
         // Remove all records again
         currentTimeMillis = System.currentTimeMillis();
-        getRateLimiterPastRunsHour().removeOlderThan(currentTimeMillis);
-        getRateLimiterPastRunsDay().removeOlderThan(currentTimeMillis);
-        getRateLimiterPastRunsWeek().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsShort().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsMedium().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsLong().removeOlderThan(currentTimeMillis);
 
         // Confirm records have been removed
-        assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
-        assertEquals(0, getRateLimiterPastRunsDay().getEntriesCopy().length);
-        assertEquals(0, getRateLimiterPastRunsWeek().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsShort().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsMedium().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsLong().getEntriesCopy().length);
 
         // Now load the persisted records from disk using the overridden files we set up earlier.
         mRateLimiter.setupFromPersistedData();
 
         // Finally, verify the records.
         confirmRateLimiterEntriesEqual(
-                hourEntriesOriginal, getRateLimiterPastRunsHour().getEntriesCopy());
+                shortEntriesOriginal, getRateLimiterPastRunsShort().getEntriesCopy());
         confirmRateLimiterEntriesEqual(
-                dayEntriesOriginal, getRateLimiterPastRunsDay().getEntriesCopy());
+                mediumEntriesOriginal, getRateLimiterPastRunsMedium().getEntriesCopy());
         confirmRateLimiterEntriesEqual(
-                weekEntriesOriginal, getRateLimiterPastRunsWeek().getEntriesCopy());
+                longEntriesOriginal, getRateLimiterPastRunsLong().getEntriesCopy());
     }
 
     /** Test that hasQuota does not record cost. */
@@ -1137,9 +1140,9 @@ public final class ProfilingServiceTests {
         overrideRateLimiterDefaults();
 
         long currentTimeMillis = System.currentTimeMillis();
-        getRateLimiterPastRunsHour().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsShort().removeOlderThan(currentTimeMillis);
 
-        assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsShort().getEntriesCopy().length);
 
         // Check quota with shouldLog = false.
         int status =
@@ -1152,7 +1155,7 @@ public final class ProfilingServiceTests {
         assertEquals(RateLimiter.RATE_LIMIT_RESULT_ALLOWED, status);
 
         // Verify that no record was added.
-        assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsShort().getEntriesCopy().length);
 
         // Verify that no statsd atom was emitted.
         verify(
@@ -1178,7 +1181,7 @@ public final class ProfilingServiceTests {
         overrideRateLimiterDefaults();
 
         long currentTimeMillis = System.currentTimeMillis();
-        getRateLimiterPastRunsHour().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsShort().removeOlderThan(currentTimeMillis);
 
         // Check quota with shouldLog = true.
         int status =
@@ -1289,16 +1292,16 @@ public final class ProfilingServiceTests {
         overrideRateLimiterDefaults();
 
         long currentTimeMillis = System.currentTimeMillis();
-        getRateLimiterPastRunsHour().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsShort().removeOlderThan(currentTimeMillis);
 
-        assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsShort().getEntriesCopy().length);
 
         // Record quota.
         mRateLimiter.recordQuota(FAKE_UID, ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP, false);
 
         // Verify that a record was added.
-        assertEquals(1, getRateLimiterPastRunsHour().getEntriesCopy().length);
-        assertEquals(FAKE_UID, getRateLimiterPastRunsHour().getEntriesCopy()[0].mUid);
+        assertEquals(1, getRateLimiterPastRunsShort().getEntriesCopy().length);
+        assertEquals(FAKE_UID, getRateLimiterPastRunsShort().getEntriesCopy()[0].mUid);
     }
 
     /**
@@ -1317,14 +1320,14 @@ public final class ProfilingServiceTests {
 
         // Remove all records
         long currentTimeMillis = System.currentTimeMillis();
-        getRateLimiterPastRunsHour().removeOlderThan(currentTimeMillis);
-        getRateLimiterPastRunsDay().removeOlderThan(currentTimeMillis);
-        getRateLimiterPastRunsWeek().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsShort().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsMedium().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsLong().removeOlderThan(currentTimeMillis);
 
         // Confirm records have been removed
-        assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
-        assertEquals(0, getRateLimiterPastRunsDay().getEntriesCopy().length);
-        assertEquals(0, getRateLimiterPastRunsWeek().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsShort().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsMedium().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsLong().getEntriesCopy().length);
 
         // Now load the persisted records from disk using the overridden files we set up earlier.
         mRateLimiter.setupFromPersistedData();
@@ -1333,14 +1336,14 @@ public final class ProfilingServiceTests {
         assertTrue(mRateLimiter.mDataLoaded.get());
 
         // Confirm records are still empty
-        expect.withMessage("getRateLimiterPastRunsHour().getEntriesCopy().length")
-                .that(getRateLimiterPastRunsHour().getEntriesCopy().length)
+        expect.withMessage("getRateLimiterPastRunsShort().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsShort().getEntriesCopy().length)
                 .isEqualTo(0);
-        expect.withMessage("getRateLimiterPastRunsDay().getEntriesCopy().length")
-                .that(getRateLimiterPastRunsDay().getEntriesCopy().length)
+        expect.withMessage("getRateLimiterPastRunsMedium().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsMedium().getEntriesCopy().length)
                 .isEqualTo(0);
-        expect.withMessage("getRateLimiterPastRunsWeek().getEntriesCopy().length")
-                .that(getRateLimiterPastRunsWeek().getEntriesCopy().length)
+        expect.withMessage("getRateLimiterPastRunsLong().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsLong().getEntriesCopy().length)
                 .isEqualTo(0);
     }
 
@@ -1364,14 +1367,14 @@ public final class ProfilingServiceTests {
 
         // Remove all records
         long currentTimeMillis = System.currentTimeMillis();
-        getRateLimiterPastRunsHour().removeOlderThan(currentTimeMillis);
-        getRateLimiterPastRunsDay().removeOlderThan(currentTimeMillis);
-        getRateLimiterPastRunsWeek().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsShort().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsMedium().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsLong().removeOlderThan(currentTimeMillis);
 
         // Confirm records have been removed
-        assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
-        assertEquals(0, getRateLimiterPastRunsDay().getEntriesCopy().length);
-        assertEquals(0, getRateLimiterPastRunsWeek().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsShort().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsMedium().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsLong().getEntriesCopy().length);
 
         // Now load the persisted records from disk using the overridden files we set up earlier.
         mRateLimiter.setupFromPersistedData();
@@ -1380,14 +1383,14 @@ public final class ProfilingServiceTests {
         assertTrue(mRateLimiter.mDataLoaded.get());
 
         // Confirm records are still empty
-        expect.withMessage("getRateLimiterPastRunsHour().getEntriesCopy().length")
-                .that(getRateLimiterPastRunsHour().getEntriesCopy().length)
+        expect.withMessage("getRateLimiterPastRunsShort().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsShort().getEntriesCopy().length)
                 .isEqualTo(0);
-        expect.withMessage("getRateLimiterPastRunsDay().getEntriesCopy().length")
-                .that(getRateLimiterPastRunsDay().getEntriesCopy().length)
+        expect.withMessage("getRateLimiterPastRunsMedium().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsMedium().getEntriesCopy().length)
                 .isEqualTo(0);
-        expect.withMessage("getRateLimiterPastRunsWeek().getEntriesCopy().length")
-                .that(getRateLimiterPastRunsWeek().getEntriesCopy().length)
+        expect.withMessage("getRateLimiterPastRunsLong().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsLong().getEntriesCopy().length)
                 .isEqualTo(0);
     }
 
@@ -1415,14 +1418,14 @@ public final class ProfilingServiceTests {
 
         // Remove all records
         long currentTimeMillis = System.currentTimeMillis();
-        getRateLimiterPastRunsHour().removeOlderThan(currentTimeMillis);
-        getRateLimiterPastRunsDay().removeOlderThan(currentTimeMillis);
-        getRateLimiterPastRunsWeek().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsShort().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsMedium().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsLong().removeOlderThan(currentTimeMillis);
 
         // Confirm records have been removed
-        assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
-        assertEquals(0, getRateLimiterPastRunsDay().getEntriesCopy().length);
-        assertEquals(0, getRateLimiterPastRunsWeek().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsShort().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsMedium().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsLong().getEntriesCopy().length);
 
         // Now load the persisted records from disk using the overridden files we set up earlier.
         mRateLimiter.setupFromPersistedData();
@@ -1431,23 +1434,23 @@ public final class ProfilingServiceTests {
         assertTrue(mRateLimiter.mDataLoaded.get());
 
         // Confirm fake records have been added
-        expect.withMessage("getRateLimiterPastRunsHour().getEntriesCopy().length")
-                .that(getRateLimiterPastRunsHour().getEntriesCopy().length)
+        expect.withMessage("getRateLimiterPastRunsShort().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsShort().getEntriesCopy().length)
                 .isEqualTo(1);
-        expect.withMessage("getRateLimiterPastRunsHour().getEntriesCopy()[0].mCost")
-                .that(getRateLimiterPastRunsHour().getEntriesCopy()[0].mCost)
+        expect.withMessage("getRateLimiterPastRunsShort().getEntriesCopy()[0].mCost")
+                .that(getRateLimiterPastRunsShort().getEntriesCopy()[0].mCost)
                 .isEqualTo(Integer.MAX_VALUE);
-        expect.withMessage("getRateLimiterPastRunsDay().getEntriesCopy().length")
-                .that(getRateLimiterPastRunsDay().getEntriesCopy().length)
+        expect.withMessage("getRateLimiterPastRunsMedium().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsMedium().getEntriesCopy().length)
                 .isEqualTo(1);
-        expect.withMessage("getRateLimiterPastRunsDay().getEntriesCopy()[0].mCost")
-                .that(getRateLimiterPastRunsDay().getEntriesCopy()[0].mCost)
+        expect.withMessage("getRateLimiterPastRunsMedium().getEntriesCopy()[0].mCost")
+                .that(getRateLimiterPastRunsMedium().getEntriesCopy()[0].mCost)
                 .isEqualTo(Integer.MAX_VALUE);
-        expect.withMessage("getRateLimiterPastRunsWeek().getEntriesCopy().length")
-                .that(getRateLimiterPastRunsWeek().getEntriesCopy().length)
+        expect.withMessage("getRateLimiterPastRunsLong().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsLong().getEntriesCopy().length)
                 .isEqualTo(1);
-        expect.withMessage("getRateLimiterPastRunsWeek().getEntriesCopy()[0].mCost")
-                .that(getRateLimiterPastRunsWeek().getEntriesCopy()[0].mCost)
+        expect.withMessage("getRateLimiterPastRunsLong().getEntriesCopy()[0].mCost")
+                .that(getRateLimiterPastRunsLong().getEntriesCopy()[0].mCost)
                 .isEqualTo(Integer.MAX_VALUE);
     }
 
@@ -1478,14 +1481,14 @@ public final class ProfilingServiceTests {
 
         // Remove all records
         long currentTimeMillis = System.currentTimeMillis();
-        getRateLimiterPastRunsHour().removeOlderThan(currentTimeMillis);
-        getRateLimiterPastRunsDay().removeOlderThan(currentTimeMillis);
-        getRateLimiterPastRunsWeek().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsShort().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsMedium().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsLong().removeOlderThan(currentTimeMillis);
 
         // Confirm records have been removed
-        assertEquals(0, getRateLimiterPastRunsHour().getEntriesCopy().length);
-        assertEquals(0, getRateLimiterPastRunsDay().getEntriesCopy().length);
-        assertEquals(0, getRateLimiterPastRunsWeek().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsShort().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsMedium().getEntriesCopy().length);
+        assertEquals(0, getRateLimiterPastRunsLong().getEntriesCopy().length);
 
         // Now load the persisted records from disk using the overridden files we set up earlier.
         mRateLimiter.setupFromPersistedData();
@@ -1494,14 +1497,14 @@ public final class ProfilingServiceTests {
         assertFalse(mRateLimiter.mDataLoaded.get());
 
         // Confirm records are still empty
-        expect.withMessage("getRateLimiterPastRunsHour().getEntriesCopy().length")
-                .that(getRateLimiterPastRunsHour().getEntriesCopy().length)
+        expect.withMessage("getRateLimiterPastRunsShort().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsShort().getEntriesCopy().length)
                 .isEqualTo(0);
-        expect.withMessage("getRateLimiterPastRunsDay().getEntriesCopy().length")
-                .that(getRateLimiterPastRunsDay().getEntriesCopy().length)
+        expect.withMessage("getRateLimiterPastRunsMedium().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsMedium().getEntriesCopy().length)
                 .isEqualTo(0);
-        expect.withMessage("getRateLimiterPastRunsWeek().getEntriesCopy().length")
-                .that(getRateLimiterPastRunsWeek().getEntriesCopy().length)
+        expect.withMessage("getRateLimiterPastRunsLong().getEntriesCopy().length")
+                .that(getRateLimiterPastRunsLong().getEntriesCopy().length)
                 .isEqualTo(0);
     }
 
@@ -1539,15 +1542,17 @@ public final class ProfilingServiceTests {
                 times(3));
     }
 
-    /** Test that rate limiter check for request denies for process hour limit as expected. */
+    /**
+     * Test that rate limiter check for request denies for process short window limit as expected.
+     */
     @Test
-    public void testRateLimiter_RequestDeny_ProcessHour() throws Exception {
+    public void testRateLimiter_RequestDeny_ProcessShortWindow() throws Exception {
         overrideRateLimiterDefaults();
 
         // Add a fake run to the same UID with a cost value equal to the process limit but lower
         // than system limit for this time bucket so that it passes system but fails process.
-        getRateLimiterPastRunsHour()
-                .add(FAKE_UID, DEFAULT_LIMIT_PROCESS_HOUR, System.currentTimeMillis());
+        getRateLimiterPastRunsShort()
+                .add(FAKE_UID, DEFAULT_LIMIT_PROCESS_SHORT_WINDOW, System.currentTimeMillis());
 
         // Send a request for profiling.
         int result =
@@ -1558,15 +1563,17 @@ public final class ProfilingServiceTests {
         assertEquals(RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS, result);
     }
 
-    /** Test that rate limiter check for request denies for process day limit as expected. */
+    /**
+     * Test that rate limiter check for request denies for process medium window limit as expected.
+     */
     @Test
-    public void testRateLimiter_RequestDeny_ProcessDay() throws Exception {
+    public void testRateLimiter_RequestDeny_ProcessMediumWindow() throws Exception {
         overrideRateLimiterDefaults();
 
         // Add a fake run to the same UID with a cost value equal to the process limit but lower
         // than system limit for this time bucket so that it passes system but fails process.
-        getRateLimiterPastRunsDay()
-                .add(FAKE_UID, DEFAULT_LIMIT_PROCESS_DAY, System.currentTimeMillis());
+        getRateLimiterPastRunsMedium()
+                .add(FAKE_UID, DEFAULT_LIMIT_PROCESS_MEDIUM_WINDOW, System.currentTimeMillis());
 
         // Send a request for profiling.
         int result =
@@ -1577,15 +1584,17 @@ public final class ProfilingServiceTests {
         assertEquals(RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS, result);
     }
 
-    /** Test that rate limiter check for request denies for process week limit as expected. */
+    /**
+     * Test that rate limiter check for request denies for process long window limit as expected.
+     */
     @Test
-    public void testRateLimiter_RequestDeny_ProcessWeek() throws Exception {
+    public void testRateLimiter_RequestDeny_ProcessLongWindow() throws Exception {
         overrideRateLimiterDefaults();
 
         // Add a fake run to the same UID with a cost value equal to the process limit but lower
         // than system limit for this time bucket so that it passes system but fails process.
-        getRateLimiterPastRunsWeek()
-                .add(FAKE_UID, DEFAULT_LIMIT_PROCESS_WEEK, System.currentTimeMillis());
+        getRateLimiterPastRunsLong()
+                .add(FAKE_UID, DEFAULT_LIMIT_PROCESS_LONG_WINDOW, System.currentTimeMillis());
 
         // Send a request for profiling.
         int result =
@@ -1596,15 +1605,17 @@ public final class ProfilingServiceTests {
         assertEquals(RateLimiter.RATE_LIMIT_RESULT_BLOCKED_PROCESS, result);
     }
 
-    /** Test that rate limiter check for request denies for system hour limit as expected. */
+    /**
+     * Test that rate limiter check for request denies for system short window limit as expected.
+     */
     @Test
-    public void testRateLimiter_RequestDeny_SystemHour() throws Exception {
+    public void testRateLimiter_RequestDeny_SystemShortWindow() throws Exception {
         overrideRateLimiterDefaults();
 
         // Add a fake run to a different UID than will be used for the request, with a cost value
         // equal to the system limit for this time bucket.
-        getRateLimiterPastRunsHour()
-                .add(FAKE_UID_2, DEFAULT_LIMIT_SYSTEM_HOUR, System.currentTimeMillis());
+        getRateLimiterPastRunsShort()
+                .add(FAKE_UID_2, DEFAULT_LIMIT_SYSTEM_SHORT_WINDOW, System.currentTimeMillis());
 
         // Send a request for profiling.
         int result =
@@ -1615,15 +1626,17 @@ public final class ProfilingServiceTests {
         assertEquals(RateLimiter.RATE_LIMIT_RESULT_BLOCKED_SYSTEM, result);
     }
 
-    /** Test that rate limiter check for request denies for system day limit as expected. */
+    /**
+     * Test that rate limiter check for request denies for system medium window limit as expected.
+     */
     @Test
-    public void testRateLimiter_RequestDeny_SystemDay() throws Exception {
+    public void testRateLimiter_RequestDeny_SystemMediumWindow() throws Exception {
         overrideRateLimiterDefaults();
 
         // Add a fake run to a different UID than will be used for the request, with a cost value
         // equal to the system limit for this time bucket.
-        getRateLimiterPastRunsDay()
-                .add(FAKE_UID_2, DEFAULT_LIMIT_SYSTEM_DAY, System.currentTimeMillis());
+        getRateLimiterPastRunsMedium()
+                .add(FAKE_UID_2, DEFAULT_LIMIT_SYSTEM_MEDIUM_WINDOW, System.currentTimeMillis());
 
         // Send a request for profiling.
         int result =
@@ -1634,15 +1647,15 @@ public final class ProfilingServiceTests {
         assertEquals(RateLimiter.RATE_LIMIT_RESULT_BLOCKED_SYSTEM, result);
     }
 
-    /** Test that rate limiter check for request denies for system week limit as expected. */
+    /** Test that rate limiter check for request denies for system long window limit as expected. */
     @Test
-    public void testRateLimiter_RequestDeny_SystemWeek() throws Exception {
+    public void testRateLimiter_RequestDeny_SystemLongWindow() throws Exception {
         overrideRateLimiterDefaults();
 
         // Add a fake run to a different UID than will be used for the request, with a cost value
         // equal to the system limit for this time bucket.
-        getRateLimiterPastRunsWeek()
-                .add(FAKE_UID_2, DEFAULT_LIMIT_SYSTEM_WEEK, System.currentTimeMillis());
+        getRateLimiterPastRunsLong()
+                .add(FAKE_UID_2, DEFAULT_LIMIT_SYSTEM_LONG_WINDOW, System.currentTimeMillis());
 
         // Send a request for profiling.
         int result =
@@ -1673,7 +1686,7 @@ public final class ProfilingServiceTests {
         overrideRateLimiterDefaults();
 
         // Add a fake run with a high cost value.
-        getRateLimiterPastRunsHour().add(FAKE_UID, 1000, System.currentTimeMillis());
+        getRateLimiterPastRunsShort().add(FAKE_UID, 1000, System.currentTimeMillis());
 
         // Send a request for a trigger.
         int result =
@@ -1684,6 +1697,243 @@ public final class ProfilingServiceTests {
         assertNotEquals(RateLimiter.RATE_LIMIT_RESULT_ALLOWED, result);
     }
 
+    /** Test that default time bucket durations match 1 hour, 1 day, and 7 days. */
+    @Test
+    public void testRateLimiter_DefaultTimeBucketDurations() throws Exception {
+        assertEquals(3, mRateLimiter.mPastRuns.size());
+        assertEquals(
+                RateLimiter.DEFAULT_RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                mRateLimiter.mPastRuns.get(0).getTimeRangeMs());
+        assertEquals(
+                RateLimiter.DEFAULT_RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                mRateLimiter.mPastRuns.get(1).getTimeRangeMs());
+        assertEquals(
+                RateLimiter.DEFAULT_RATE_LIMIT_LONG_WINDOW_DURATION_MS,
+                mRateLimiter.mPastRuns.get(2).getTimeRangeMs());
+    }
+
+    /** Test that custom time bucket durations are applied on initialization. */
+    @Test
+    public void testRateLimiter_Initialization_CustomProperties() throws Exception {
+        long customShort = 7 * 24 * 60 * 60 * 1000L; // 1 week
+        long customMedium = 14 * 24 * 60 * 60 * 1000L; // 2 weeks
+        long customLong = 28 * 24 * 60 * 60 * 1000L; // 4 weeks
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                String.valueOf(customShort));
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                String.valueOf(customMedium));
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.RATE_LIMIT_LONG_WINDOW_DURATION_MS,
+                String.valueOf(customLong));
+
+        RateLimiter customRateLimiter =
+                new RateLimiter(
+                        new RateLimiterBase.HandlerCallback() {
+                            @Override
+                            public Handler obtainHandler() {
+                                return null;
+                            }
+                        });
+        customRateLimiter.initialize();
+
+        assertEquals(3, customRateLimiter.mPastRuns.size());
+        assertEquals(customShort, customRateLimiter.mPastRuns.get(0).getTimeRangeMs());
+        assertEquals(customMedium, customRateLimiter.mPastRuns.get(1).getTimeRangeMs());
+        assertEquals(customLong, customRateLimiter.mPastRuns.get(2).getTimeRangeMs());
+    }
+
+    /** Test that invalid non-ascending durations on initialization fall back to defaults. */
+    @Test
+    public void testRateLimiter_Initialization_InvalidDurationsFallbackToDefaults()
+            throws Exception {
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                String.valueOf(5000L));
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                String.valueOf(2000L));
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.RATE_LIMIT_LONG_WINDOW_DURATION_MS,
+                String.valueOf(1000L));
+
+        RateLimiter customRateLimiter =
+                new RateLimiter(
+                        new RateLimiterBase.HandlerCallback() {
+                            @Override
+                            public Handler obtainHandler() {
+                                return null;
+                            }
+                        });
+        customRateLimiter.initialize();
+
+        assertEquals(3, customRateLimiter.mPastRuns.size());
+        assertEquals(
+                RateLimiter.DEFAULT_RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                customRateLimiter.mPastRuns.get(0).getTimeRangeMs());
+        assertEquals(
+                RateLimiter.DEFAULT_RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                customRateLimiter.mPastRuns.get(1).getTimeRangeMs());
+        assertEquals(
+                RateLimiter.DEFAULT_RATE_LIMIT_LONG_WINDOW_DURATION_MS,
+                customRateLimiter.mPastRuns.get(2).getTimeRangeMs());
+    }
+
+    /** Test that window-based max costs are properly configured on initialization. */
+    @Test
+    public void testRateLimiter_Initialization_CustomMaxCosts() throws Exception {
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_SHORT_WINDOW, 25);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_PROCESS_SHORT_WINDOW, 15);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_MEDIUM_WINDOW, 65);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE,
+                DeviceConfigHelper.MAX_COST_PROCESS_MEDIUM_WINDOW,
+                35);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_SYSTEM_LONG_WINDOW, 180);
+        overrideDeviceConfig(
+                DeviceConfigHelper.NAMESPACE, DeviceConfigHelper.MAX_COST_PROCESS_LONG_WINDOW, 45);
+
+        RateLimiter customRateLimiter =
+                new RateLimiter(
+                        new RateLimiterBase.HandlerCallback() {
+                            @Override
+                            public Handler obtainHandler() {
+                                return null;
+                            }
+                        });
+        customRateLimiter.initialize();
+
+        assertEquals(25, customRateLimiter.mPastRuns.get(0).getMaxCost());
+        assertEquals(15, customRateLimiter.mPastRuns.get(0).getMaxCostPerUid());
+        assertEquals(65, customRateLimiter.mPastRuns.get(1).getMaxCost());
+        assertEquals(35, customRateLimiter.mPastRuns.get(1).getMaxCostPerUid());
+        assertEquals(180, customRateLimiter.mPastRuns.get(2).getMaxCost());
+        assertEquals(45, customRateLimiter.mPastRuns.get(2).getMaxCostPerUid());
+    }
+
+    /** Test that time bucket durations can be dynamically updated via maybeUpdateConfigs. */
+    @Test
+    public void testRateLimiter_DynamicTimeBucketDurationUpdate() throws Exception {
+        Map<String, String> propertiesMap = new HashMap<>();
+        long newBucket1Duration = 2 * 60 * 60 * 1000L; // 2 hours
+        long newBucket2Duration = 48 * 60 * 60 * 1000L; // 2 days
+        long newBucket3Duration = 14 * 24 * 60 * 60 * 1000L; // 14 days
+        propertiesMap.put(
+                DeviceConfigHelper.RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                String.valueOf(newBucket1Duration));
+        propertiesMap.put(
+                DeviceConfigHelper.RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                String.valueOf(newBucket2Duration));
+        propertiesMap.put(
+                DeviceConfigHelper.RATE_LIMIT_LONG_WINDOW_DURATION_MS,
+                String.valueOf(newBucket3Duration));
+        DeviceConfig.Properties properties =
+                new DeviceConfig.Properties(DeviceConfigHelper.NAMESPACE, propertiesMap);
+
+        mRateLimiter.maybeUpdateConfigs(properties);
+
+        assertEquals(newBucket1Duration, mRateLimiter.mPastRuns.get(0).getTimeRangeMs());
+        assertEquals(newBucket2Duration, mRateLimiter.mPastRuns.get(1).getTimeRangeMs());
+        assertEquals(newBucket3Duration, mRateLimiter.mPastRuns.get(2).getTimeRangeMs());
+    }
+
+    /** Test that out-of-order time bucket duration updates are rejected. */
+    @Test
+    public void testRateLimiter_DynamicTimeBucketDurationUpdate_InvalidOrderIgnored()
+            throws Exception {
+        long originalBucket1 = mRateLimiter.mPastRuns.get(0).getTimeRangeMs();
+        long originalBucket2 = mRateLimiter.mPastRuns.get(1).getTimeRangeMs();
+        long originalBucket3 = mRateLimiter.mPastRuns.get(2).getTimeRangeMs();
+
+        Map<String, String> propertiesMap = new HashMap<>();
+        // Bucket 1 duration longer than Bucket 2
+        propertiesMap.put(
+                DeviceConfigHelper.RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                String.valueOf(10 * 24 * 60 * 60 * 1000L));
+        DeviceConfig.Properties properties =
+                new DeviceConfig.Properties(DeviceConfigHelper.NAMESPACE, propertiesMap);
+
+        mRateLimiter.maybeUpdateConfigs(properties);
+
+        // Durations should remain unchanged
+        assertEquals(originalBucket1, mRateLimiter.mPastRuns.get(0).getTimeRangeMs());
+        assertEquals(originalBucket2, mRateLimiter.mPastRuns.get(1).getTimeRangeMs());
+        assertEquals(originalBucket3, mRateLimiter.mPastRuns.get(2).getTimeRangeMs());
+    }
+
+    /** Test that reducing time bucket duration via maybeUpdateConfigs cleans up older records. */
+    @Test
+    public void testRateLimiter_DynamicDurationUpdate_CleansUpOldRecords() throws Exception {
+        long currentTimeMillis = System.currentTimeMillis();
+        getRateLimiterPastRunsShort().removeOlderThan(currentTimeMillis);
+
+        // Add a record from 30 minutes ago
+        getRateLimiterPastRunsShort().add(FAKE_UID, 1, currentTimeMillis - (30 * 60 * 1000L));
+        assertEquals(1, getRateLimiterPastRunsShort().getEntriesCopy().length);
+
+        // Update bucket 1 duration to 15 minutes
+        Map<String, String> propertiesMap = new HashMap<>();
+        propertiesMap.put(
+                DeviceConfigHelper.RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                String.valueOf(15 * 60 * 1000L));
+        DeviceConfig.Properties properties =
+                new DeviceConfig.Properties(DeviceConfigHelper.NAMESPACE, propertiesMap);
+
+        mRateLimiter.maybeUpdateConfigs(properties);
+
+        assertEquals(15 * 60 * 1000L, mRateLimiter.mPastRuns.get(0).getTimeRangeMs());
+        // Record older than 15 minutes should be pruned
+        assertEquals(0, getRateLimiterPastRunsShort().getEntriesCopy().length);
+    }
+
+    /**
+     * Test that expanding time bucket duration repopulates historical records from longest bucket.
+     */
+    @Test
+    public void testRateLimiter_DynamicDurationUpdate_ExpandingBucketRepopulatesRecords()
+            throws Exception {
+        long currentTimeMillis = System.currentTimeMillis();
+        getRateLimiterPastRunsShort().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsMedium().removeOlderThan(currentTimeMillis);
+        getRateLimiterPastRunsLong().removeOlderThan(currentTimeMillis);
+
+        // Add an entry from 2 days ago to the week bucket (longest bucket)
+        long twoDaysAgo = currentTimeMillis - (2 * 24 * 60 * 60 * 1000L);
+        getRateLimiterPastRunsLong().add(FAKE_UID, 5, twoDaysAgo);
+
+        assertEquals(0, getRateLimiterPastRunsShort().getEntriesCopy().length);
+        assertEquals(1, getRateLimiterPastRunsLong().getEntriesCopy().length);
+
+        // Expand short bucket from 1 hour to 3 days
+        Map<String, String> propertiesMap = new HashMap<>();
+        propertiesMap.put(
+                DeviceConfigHelper.RATE_LIMIT_SHORT_WINDOW_DURATION_MS,
+                String.valueOf(3 * 24 * 60 * 60 * 1000L));
+        propertiesMap.put(
+                DeviceConfigHelper.RATE_LIMIT_MEDIUM_WINDOW_DURATION_MS,
+                String.valueOf(5 * 24 * 60 * 60 * 1000L));
+        DeviceConfig.Properties properties =
+                new DeviceConfig.Properties(DeviceConfigHelper.NAMESPACE, propertiesMap);
+
+        mRateLimiter.maybeUpdateConfigs(properties);
+
+        // Short bucket was expanded to 3 days, so it should receive the 2-day-old record from week
+        // bucket.
+        assertEquals(1, getRateLimiterPastRunsShort().getEntriesCopy().length);
+        assertEquals(5, getRateLimiterPastRunsShort().getTotalCost());
+    }
+
     @Test
     public void testRateLimiter_ExhaustQuotaAndRefresh() throws Exception {
         // Let's start with a new persist file.
@@ -1692,19 +1942,19 @@ public final class ProfilingServiceTests {
 
         TestInjector injector = new TestInjector();
         mRateLimiter.mInjector = injector;
-        final int hourlyQuotaMax = 6;
-        final int dailyQuotaMax = 9;
-        final int weeklyQuotaMax = 14;
+        final int shortQuotaMax = 6;
+        final int mediumQuotaMax = 9;
+        final int longQuotaMax = 14;
         Runnable overrideRateLimiterDefaults =
                 () -> {
                     mRateLimiter.initialize();
                     overrideRateLimiterDefaults(
-                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_HOUR,
-                            hourlyQuotaMax,
-                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_DAY,
-                            dailyQuotaMax,
-                            Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_WEEK,
-                            weeklyQuotaMax,
+                            Integer.MAX_VALUE,
+                            shortQuotaMax,
+                            Integer.MAX_VALUE,
+                            mediumQuotaMax,
+                            Integer.MAX_VALUE,
+                            longQuotaMax,
                             1, // costHeapDump
                             1, // costHeapProfile
                             1, // costStackSampling
@@ -1712,9 +1962,9 @@ public final class ProfilingServiceTests {
                             1, // costSystemTriggeredSystemProfiling
                             0); // persistToDiskFrequency
                 };
-        injector.mQuota.mHourly = hourlyQuotaMax;
-        injector.mQuota.mDaily = dailyQuotaMax;
-        injector.mQuota.mWeekly = weeklyQuotaMax;
+        injector.mQuota.mShort = shortQuotaMax;
+        injector.mQuota.mMedium = mediumQuotaMax;
+        injector.mQuota.mLong = longQuotaMax;
         int totalSuccessRequests = 0;
 
         assertEquals(0, injector.getCurrentTimeMillis());
@@ -1734,21 +1984,21 @@ public final class ProfilingServiceTests {
 
         assertEquals(6, totalSuccessRequests);
 
-        // We should have consumed all the quota for this hour
-        assertEquals(0, injector.mQuota.mHourly);
+        // We should have consumed all the quota for this short window
+        assertEquals(0, injector.mQuota.mShort);
 
         // Track and assert quotas for simplicity to reason about the test.
         // The source of truth will mostly come from checking the actual successful
         // requests which are the ground truth of what the rate limiter influences.
-        assertEquals(3, injector.mQuota.mDaily);
-        assertEquals(8, injector.mQuota.mWeekly);
+        assertEquals(3, injector.mQuota.mMedium);
+        assertEquals(8, injector.mQuota.mLong);
 
         injector.advanceTime(1);
 
         assertEquals(HOUR_MS + 1, injector.getCurrentTimeMillis()); // 1h 1ms
 
-        // Refresh hourly quota for R1
-        ++injector.mQuota.mHourly;
+        // Refresh short window quota for R1
+        ++injector.mQuota.mShort;
 
         // Requests times: R7=(1h 1ms)
         requestsResult = performRequests(2, 1, injector, overrideRateLimiterDefaults);
@@ -1756,55 +2006,55 @@ public final class ProfilingServiceTests {
         // only 1 request should have succeeded due to R1 refresh
         assertEquals(1, requestsResult.mSuccessRequests);
         assertEquals(7, totalSuccessRequests);
-        assertEquals(2, injector.mQuota.mDaily);
+        assertEquals(2, injector.mQuota.mMedium);
 
         injector.advanceTime(MINUTE_MS * 25);
         // ----- Elapsed time so far. 1h 25m 3ms.
         assertEquals(HOUR_MS + 25 * MINUTE_MS + 3, injector.getCurrentTimeMillis());
 
-        // we should have refreshed for R2,R3,R4,R5,R6 on the hourly.
-        injector.mQuota.mHourly += 5;
+        // we should have refreshed for R2,R3,R4,R5,R6 on the short window.
+        injector.mQuota.mShort += 5;
 
         // Requests times: R8=(1h 25m 1ms) R9=(1h 25m 2ms)
         requestsResult = performRequests(2, MINUTE_MS, injector, overrideRateLimiterDefaults);
         totalSuccessRequests += requestsResult.mSuccessRequests;
-        assertEquals(9, totalSuccessRequests); // We now covered the daily quota
-        assertEquals(3, injector.mQuota.mHourly);
-        assertEquals(0, injector.mQuota.mDaily);
+        assertEquals(9, totalSuccessRequests); // We now covered the medium window quota
+        assertEquals(3, injector.mQuota.mShort);
+        assertEquals(0, injector.mQuota.mMedium);
 
         requestsResult =
                 performRequests(10, HOUR_MS, injector, overrideRateLimiterDefaults); // 1h 27m 3ms
         totalSuccessRequests += requestsResult.mSuccessRequests;
 
-        // We elapsed several hours. Refresh hourly quota.
-        injector.mQuota.mHourly = hourlyQuotaMax;
+        // We elapsed several hours. Refresh short window quota.
+        injector.mQuota.mShort = shortQuotaMax;
 
-        // We shouldn't have had any successful request as daily quota is used
+        // We shouldn't have had any successful request as medium window quota is used
         assertEquals(9, totalSuccessRequests);
 
         // 11h 27m 3ms.
         assertEquals(11 * HOUR_MS + 27 * MINUTE_MS + 3, injector.getCurrentTimeMillis());
 
-        // We exhausted daily quota but we still have weekly quota
-        assertEquals(0, injector.mQuota.mDaily);
-        assertEquals(5, injector.mQuota.mWeekly);
+        // We exhausted medium window quota but we still have long window quota
+        assertEquals(0, injector.mQuota.mMedium);
+        assertEquals(5, injector.mQuota.mLong);
 
         injector.advanceTime(injector.getTimeToNextHourMs());
         injector.advanceTime(DAY_MS);
 
         // We advanced a full day, so refresh quotas accordingly
-        injector.mQuota.mHourly = hourlyQuotaMax;
-        injector.mQuota.mDaily = dailyQuotaMax;
+        injector.mQuota.mShort = shortQuotaMax;
+        injector.mQuota.mMedium = mediumQuotaMax;
 
         assertEquals(DAY_MS + 12 * HOUR_MS, injector.getCurrentTimeMillis()); // 1d 12h
 
         // R10=(1d 12h), R11=(1d 13h), R12=(1d 14h), R13=(1d 15h), R14=(1d 16h)
         requestsResult = performRequests(5, HOUR_MS, injector, overrideRateLimiterDefaults);
         totalSuccessRequests += requestsResult.mSuccessRequests;
-        // We advanced 1 hour between each request, we should have refreshed the hourly quota.
-        injector.mQuota.mHourly = hourlyQuotaMax;
+        // We advanced 1 hour between each request, we should have refreshed the short window quota.
+        injector.mQuota.mShort = shortQuotaMax;
 
-        // We should have succeeded and consumed the rest of the weekly quota
+        // We should have succeeded and consumed the rest of the long window quota
         assertEquals(14, totalSuccessRequests);
         assertEquals(DAY_MS + 17 * HOUR_MS, injector.getCurrentTimeMillis()); // 1d 17h
 
@@ -1818,42 +2068,43 @@ public final class ProfilingServiceTests {
         assertEquals(14, totalSuccessRequests);
         assertEquals(6 * DAY_MS + 17 * HOUR_MS, injector.getCurrentTimeMillis()); // 6d 17h
 
-        // Next weekly quota refresh occurs until the 7 day mark.
+        // Next long window quota refresh occurs until the 7 day mark.
         // So we should fail the rest of the attempts for the week.
         // lets make requests every 10 mins for the next 6 hours to verify.
         requestsResult =
                 performRequests(6 * 6, 10 * MINUTE_MS, injector, overrideRateLimiterDefaults);
         totalSuccessRequests += requestsResult.mSuccessRequests;
 
-        // Weekly quota has not yet refreshed, so no new successes expected.
+        // Long window quota has not yet refreshed, so no new successes expected.
         assertEquals(14, totalSuccessRequests);
         assertEquals(6 * DAY_MS + 23 * HOUR_MS, injector.getCurrentTimeMillis()); // 6d 23h
 
         injector.advanceTime(HOUR_MS + DAY_MS);
 
-        // Weekly refreshes will happen according to the following schedule:
-        // R1-R6 weekly refresh at 7d 25m
-        // R7 weekly refresh at 7d 1h 1ms
-        // R8-R9 weekly refresh at 7d 1h 25m 2ms
-        // R10-R14 weekly refresh at 8d 16h
+        // Long window refreshes will happen according to the following schedule:
+        // R1-R6 long window refresh at 7d 25m
+        // R7 long window refresh at 7d 1h 1ms
+        // R8-R9 long window refresh at 7d 1h 25m 2ms
+        // R10-R14 long window refresh at 8d 16h
 
         assertEquals(WEEK_MS + DAY_MS, injector.getCurrentTimeMillis()); // 8d
-        injector.mQuota.mHourly = hourlyQuotaMax;
-        injector.mQuota.mDaily = dailyQuotaMax;
-        // We should have now refreshed R1-R9 for weekly quota
-        injector.mQuota.mWeekly += 9;
+        injector.mQuota.mShort = shortQuotaMax;
+        injector.mQuota.mMedium = mediumQuotaMax;
+        // We should have now refreshed R1-R9 for long window quota
+        injector.mQuota.mLong += 9;
 
         // R15=(8d), R16=(8d 10m), R17=(8d 20m), R18=(8d 30m), R19=(8d 40m), R20=(8d 50m)
         requestsResult = performRequests(6, 10 * MINUTE_MS, injector, overrideRateLimiterDefaults);
         totalSuccessRequests += requestsResult.mSuccessRequests;
 
-        // We should be able to spend the entire hourly quota given there's weekly and daily quota.
+        // We should be able to spend the entire short window quota given there's long and medium
+        // window quota.
         assertEquals(20, totalSuccessRequests);
-        assertEquals(3, injector.mQuota.mDaily);
-        assertEquals(3, injector.mQuota.mWeekly);
+        assertEquals(3, injector.mQuota.mMedium);
+        assertEquals(3, injector.mQuota.mLong);
 
-        injector.advanceTime(HOUR_MS); // refresh hourly quota entirely
-        injector.mQuota.mHourly = hourlyQuotaMax;
+        injector.advanceTime(HOUR_MS); // refresh short window quota entirely
+        injector.mQuota.mShort = shortQuotaMax;
 
         // 8d 2h
         assertEquals(WEEK_MS + DAY_MS + 2 * HOUR_MS, injector.getCurrentTimeMillis());
@@ -1862,21 +2113,21 @@ public final class ProfilingServiceTests {
         requestsResult = performRequests(6, 10 * MINUTE_MS, injector, overrideRateLimiterDefaults);
         totalSuccessRequests += requestsResult.mSuccessRequests;
 
-        // R1-R9 were refreshed so we should be able to spend the entire hourly quota.
+        // R1-R9 were refreshed so we should be able to spend the entire short window quota.
         assertEquals(WEEK_MS + DAY_MS + 3 * HOUR_MS, injector.getCurrentTimeMillis()); // 8d 3h
         assertEquals(23, totalSuccessRequests);
-        assertEquals(0, injector.mQuota.mDaily);
-        assertEquals(0, injector.mQuota.mWeekly);
+        assertEquals(0, injector.mQuota.mMedium);
+        assertEquals(0, injector.mQuota.mLong);
 
-        // Next weekly refresh will be R10-R14 with R10 refreshed at 8d 12h and R14 refreshed at 8d
-        // 16h
+        // Next long window refresh will be R10-R14 with R10 refreshed at 8d 12h and R14 refreshed
+        // at 8d 16h
         requestsResult = performRequests(3, HOUR_MS, injector, overrideRateLimiterDefaults);
         totalSuccessRequests += requestsResult.mSuccessRequests;
 
-        // No daily nor weekly quotas.
+        // No medium nor long window quotas.
         assertEquals(23, totalSuccessRequests);
-        assertEquals(0, injector.mQuota.mDaily);
-        assertEquals(0, injector.mQuota.mWeekly);
+        assertEquals(0, injector.mQuota.mMedium);
+        assertEquals(0, injector.mQuota.mLong);
 
         // 8d 6h
         assertEquals(WEEK_MS + DAY_MS + 6 * HOUR_MS, injector.getCurrentTimeMillis());
@@ -1887,7 +2138,7 @@ public final class ProfilingServiceTests {
         // 8d 7h
         assertEquals(WEEK_MS + DAY_MS + 7 * HOUR_MS, injector.getCurrentTimeMillis());
 
-        // No daily nor weekly quotas.
+        // No medium nor long window quotas.
         assertEquals(23, totalSuccessRequests);
 
         injector.advanceTime(DAY_MS);
@@ -1896,29 +2147,30 @@ public final class ProfilingServiceTests {
         assertEquals(WEEK_MS + 2 * DAY_MS + 7 * HOUR_MS, injector.getCurrentTimeMillis());
 
         // R10-R14 fully refreshed at 8d 16h
-        injector.mQuota.mWeekly = 5;
-        injector.mQuota.mDaily = dailyQuotaMax; // We progressed a full day, so this quota refreshed
-        injector.mQuota.mHourly = hourlyQuotaMax;
+        injector.mQuota.mLong = 5;
+        // We progressed a full day, so this quota refreshed
+        injector.mQuota.mMedium = mediumQuotaMax;
+        injector.mQuota.mShort = shortQuotaMax;
         requestsResult = performRequests(60, MINUTE_MS, injector, overrideRateLimiterDefaults);
         totalSuccessRequests += requestsResult.mSuccessRequests;
 
         // 9d 8h
         assertEquals(WEEK_MS + 2 * DAY_MS + 8 * HOUR_MS, injector.getCurrentTimeMillis());
 
-        // Verify the weekly quota was consumed as there was both daily and hourly
+        // Verify the long window quota was consumed as there was both medium and short window quota
         assertEquals(28, totalSuccessRequests);
-        assertEquals(1, injector.mQuota.mHourly);
-        assertEquals(4, injector.mQuota.mDaily);
-        assertEquals(0, injector.mQuota.mWeekly);
+        assertEquals(1, injector.mQuota.mShort);
+        assertEquals(4, injector.mQuota.mMedium);
+        assertEquals(0, injector.mQuota.mLong);
     }
 
     @Test
-    public void testRateLimiter_verifyWeeklyQuota() throws Exception {
+    public void testRateLimiter_verifyLongWindowQuota() throws Exception {
         TestInjector injector = new TestInjector();
         mRateLimiter.mInjector = injector;
-        final int hourlyQuotaMax = 2;
-        final int dailyQuotaMax = 3;
-        final int weeklyQuotaMax = 5;
+        final int shortQuotaMax = 2;
+        final int mediumQuotaMax = 3;
+        final int longQuotaMax = 5;
 
         // Avoid writing to disk, otherwise this test would overwhelm the storage system
         // which can cause flakiness due a large amount of read/writes as each rate limiter query
@@ -1926,12 +2178,12 @@ public final class ProfilingServiceTests {
         doNothing().when(mRateLimiter).maybePersistToDisk();
 
         overrideRateLimiterDefaults(
-                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_HOUR,
-                hourlyQuotaMax,
-                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_DAY,
-                dailyQuotaMax,
-                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_WEEK,
-                weeklyQuotaMax,
+                Integer.MAX_VALUE,
+                shortQuotaMax,
+                Integer.MAX_VALUE,
+                mediumQuotaMax,
+                Integer.MAX_VALUE,
+                longQuotaMax,
                 1, // costHeapDump
                 1, // costHeapProfile
                 1, // costStackSampling
@@ -1939,19 +2191,19 @@ public final class ProfilingServiceTests {
                 1, // costSystemTriggeredSystemProfiling
                 0); // persistToDiskFrequency
 
-        // 3 weeks worth of requests, verify we were capped by weekly quota
+        // 3 weeks worth of requests, verify we were capped by long window quota
         TestRequestsResult requestsResult =
                 performRequests(6 * 24 * 21, 10 * MINUTE_MS, injector, null);
-        assertEquals(weeklyQuotaMax * 3, requestsResult.mSuccessRequests);
+        assertEquals(longQuotaMax * 3, requestsResult.mSuccessRequests);
     }
 
     @Test
-    public void testRateLimiter_verifyDailyQuota() throws Exception {
+    public void testRateLimiter_verifyMediumWindowQuota() throws Exception {
         TestInjector injector = new TestInjector();
         mRateLimiter.mInjector = injector;
-        final int hourlyQuotaMax = 2;
-        final int dailyQuotaMax = 3;
-        final int weeklyQuotaMax = Integer.MAX_VALUE;
+        final int shortQuotaMax = 2;
+        final int mediumQuotaMax = 3;
+        final int longQuotaMax = Integer.MAX_VALUE;
 
         // Avoid writing to disk, otherwise this test would overwhelm the storage system
         // which can cause flakiness due a large amount of read/writes as each rate limiter query
@@ -1959,47 +2211,12 @@ public final class ProfilingServiceTests {
         doNothing().when(mRateLimiter).maybePersistToDisk();
 
         overrideRateLimiterDefaults(
-                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_HOUR,
-                hourlyQuotaMax,
-                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_DAY,
-                dailyQuotaMax,
-                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_WEEK,
-                weeklyQuotaMax,
-                1, // costHeapDump
-                1, // costHeapProfile
-                1, // costStackSampling
-                1, // costSystemTrace
-                1, // costSystemTriggeredSystemProfiling
-                0); // persistToDiskFrequency
-
-        // Requests every 10 minutes throughout the day for 21 days
-        TestRequestsResult requestsResult =
-                performRequests(6 * 24 * 21, 10 * MINUTE_MS, injector, null);
-
-        // Given no weekly quota, we should have spent the entire daily quota each day.
-        assertEquals(dailyQuotaMax * 21, requestsResult.mSuccessRequests);
-    }
-
-    @Test
-    public void testRateLimiter_verifyHourlyQuota() throws Exception {
-        TestInjector injector = new TestInjector();
-        mRateLimiter.mInjector = injector;
-
-        // Avoid writing to disk, otherwise this test would overwhelm the storage system
-        // which can cause flakiness due a large amount of read/writes as each rate limiter query
-        // would trigger a read and write and our goal is to test the rate limiter algorithm.
-        doNothing().when(mRateLimiter).maybePersistToDisk();
-
-        final int hourlyQuotaMax = 2;
-        final int dailyQuotaMax = Integer.MAX_VALUE;
-        final int weeklyQuotaMax = Integer.MAX_VALUE;
-        overrideRateLimiterDefaults(
-                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_HOUR,
-                hourlyQuotaMax,
-                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_DAY,
-                dailyQuotaMax,
-                Integer.MAX_VALUE, // DEFAULT_LIMIT_SYSTEM_WEEK,
-                weeklyQuotaMax,
+                Integer.MAX_VALUE,
+                shortQuotaMax,
+                Integer.MAX_VALUE,
+                mediumQuotaMax,
+                Integer.MAX_VALUE,
+                longQuotaMax,
                 1, // costHeapDump
                 1, // costHeapProfile
                 1, // costStackSampling
@@ -2011,8 +2228,43 @@ public final class ProfilingServiceTests {
         TestRequestsResult requestsResult =
                 performRequests(6 * 24 * 21, 10 * MINUTE_MS, injector, null);
 
-        // Given no weekly quota, we should have spent the entire daily quota each day.
-        assertEquals(hourlyQuotaMax * 24 * 21, requestsResult.mSuccessRequests);
+        // Given no long window quota, we should have spent the entire medium window quota each day.
+        assertEquals(mediumQuotaMax * 21, requestsResult.mSuccessRequests);
+    }
+
+    @Test
+    public void testRateLimiter_verifyShortWindowQuota() throws Exception {
+        TestInjector injector = new TestInjector();
+        mRateLimiter.mInjector = injector;
+
+        // Avoid writing to disk, otherwise this test would overwhelm the storage system
+        // which can cause flakiness due a large amount of read/writes as each rate limiter query
+        // would trigger a read and write and our goal is to test the rate limiter algorithm.
+        doNothing().when(mRateLimiter).maybePersistToDisk();
+
+        final int shortQuotaMax = 2;
+        final int mediumQuotaMax = Integer.MAX_VALUE;
+        final int longQuotaMax = Integer.MAX_VALUE;
+        overrideRateLimiterDefaults(
+                Integer.MAX_VALUE,
+                shortQuotaMax,
+                Integer.MAX_VALUE,
+                mediumQuotaMax,
+                Integer.MAX_VALUE,
+                longQuotaMax,
+                1, // costHeapDump
+                1, // costHeapProfile
+                1, // costStackSampling
+                1, // costSystemTrace
+                1, // costSystemTriggeredSystemProfiling
+                0); // persistToDiskFrequency
+
+        // Requests every 10 minutes throughout the day for 21 days
+        TestRequestsResult requestsResult =
+                performRequests(6 * 24 * 21, 10 * MINUTE_MS, injector, null);
+
+        // Given no long window quota, we should have spent the entire medium window quota each day.
+        assertEquals(shortQuotaMax * 24 * 21, requestsResult.mSuccessRequests);
     }
 
     /**
@@ -2063,9 +2315,9 @@ public final class ProfilingServiceTests {
     }
 
     private static final class TestQuota {
-        int mHourly;
-        int mDaily;
-        int mWeekly;
+        int mShort;
+        int mMedium;
+        int mLong;
     }
 
     private static final class TestRequestsResult {
@@ -3560,7 +3812,7 @@ public final class ProfilingServiceTests {
         mSpyProfilingService.mSystemTriggeredTraceProcess = mActiveTrace;
 
         // Add record with high cost to rate limiter so that it won't allow future runs.
-        getRateLimiterPastRunsHour().add(FAKE_UID, 1000, System.currentTimeMillis());
+        getRateLimiterPastRunsShort().add(FAKE_UID, 1000, System.currentTimeMillis());
 
         // Wait 1 ms to ensure time has ticked and avoid potential flake.
         sleep(1);
@@ -4867,12 +5119,12 @@ public final class ProfilingServiceTests {
         // Update DeviceConfig defaults to general high enough limits, cost of 1, and persist
         // frequency 0.
         overrideRateLimiterDefaults(
-                DEFAULT_LIMIT_SYSTEM_HOUR,
-                DEFAULT_LIMIT_PROCESS_HOUR,
-                DEFAULT_LIMIT_SYSTEM_DAY,
-                DEFAULT_LIMIT_PROCESS_DAY,
-                DEFAULT_LIMIT_SYSTEM_WEEK,
-                DEFAULT_LIMIT_PROCESS_WEEK,
+                DEFAULT_LIMIT_SYSTEM_SHORT_WINDOW,
+                DEFAULT_LIMIT_PROCESS_SHORT_WINDOW,
+                DEFAULT_LIMIT_SYSTEM_MEDIUM_WINDOW,
+                DEFAULT_LIMIT_PROCESS_MEDIUM_WINDOW,
+                DEFAULT_LIMIT_SYSTEM_LONG_WINDOW,
+                DEFAULT_LIMIT_PROCESS_LONG_WINDOW,
                 DEFAULT_PROFILING_RUN_COST,
                 DEFAULT_PROFILING_RUN_COST,
                 DEFAULT_PROFILING_RUN_COST,
@@ -4882,21 +5134,21 @@ public final class ProfilingServiceTests {
     }
 
     private void overrideRateLimiterDefaults(
-            int systemHour,
-            int processHour,
-            int systemDay,
-            int processDay,
-            int systemWeek,
-            int processWeek,
+            int systemShort,
+            int processShort,
+            int systemMedium,
+            int processMedium,
+            int systemLong,
+            int processLong,
             int costHeapDump,
             int costHeapProfile,
             int costStackSampling,
             int costSystemTrace,
             int costSystemTriggeredSystemProfiling,
             int persistToDiskFrequency) {
-        getRateLimiterPastRunsHour().maybeUpdateMaxCosts(systemHour, processHour);
-        getRateLimiterPastRunsDay().maybeUpdateMaxCosts(systemDay, processDay);
-        getRateLimiterPastRunsWeek().maybeUpdateMaxCosts(systemWeek, processWeek);
+        getRateLimiterPastRunsShort().maybeUpdateMaxCosts(systemShort, processShort);
+        getRateLimiterPastRunsMedium().maybeUpdateMaxCosts(systemMedium, processMedium);
+        getRateLimiterPastRunsLong().maybeUpdateMaxCosts(systemLong, processLong);
         mRateLimiter.mCostJavaHeapDump = costHeapDump;
         mRateLimiter.mCostHeapProfile = costHeapProfile;
         mRateLimiter.mCostStackSampling = costStackSampling;
@@ -5361,15 +5613,15 @@ public final class ProfilingServiceTests {
                 .stopProfiling(eq(session), eq(LoggingHelper.PROFILING_STOPPED_REASON_APP_DIED));
     }
 
-    private RateLimiter.EntryGroupWrapper getRateLimiterPastRunsHour() {
+    private RateLimiterBase.EntryGroupWrapper getRateLimiterPastRunsShort() {
         return mRateLimiter.mPastRuns.get(0);
     }
 
-    private RateLimiter.EntryGroupWrapper getRateLimiterPastRunsDay() {
+    private RateLimiterBase.EntryGroupWrapper getRateLimiterPastRunsMedium() {
         return mRateLimiter.mPastRuns.get(1);
     }
 
-    private RateLimiter.EntryGroupWrapper getRateLimiterPastRunsWeek() {
+    private RateLimiterBase.EntryGroupWrapper getRateLimiterPastRunsLong() {
         return mRateLimiter.mPastRuns.get(2);
     }
 
