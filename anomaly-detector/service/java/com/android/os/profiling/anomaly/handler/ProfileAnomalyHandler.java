@@ -150,7 +150,8 @@ public final class ProfileAnomalyHandler implements AnomalyHandler {
                     signature,
                     mProfilingConcurrencyConfig,
                     anomalyDetails,
-                    durationMillis);
+                    durationMillis,
+                    report.getRule().getName());
         } finally {
             if (fromStatsdCollector) {
                 mInjector.restoreCallingIdentity(token);

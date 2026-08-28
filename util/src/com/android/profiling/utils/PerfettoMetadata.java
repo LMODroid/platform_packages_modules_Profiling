@@ -365,12 +365,21 @@ public final class PerfettoMetadata {
         private AnomalyDetails() {}
 
         /**
+         * Creates an empty AnomalyDetails object.
+         *
+         * @return An empty AnomalyDetails object.
+         */
+        public static AnomalyDetails ofEmpty() {
+            return new AnomalyDetails();
+        }
+
+        /**
          * Creates an AnomalyDetails object for a memory limit anomaly.
          *
          * @return An AnomalyDetails object with the memory limit details.
          */
         public static AnomalyDetails ofMemoryLimit() {
-            return new AnomalyDetails();
+            return ofEmpty();
         }
 
         /**
