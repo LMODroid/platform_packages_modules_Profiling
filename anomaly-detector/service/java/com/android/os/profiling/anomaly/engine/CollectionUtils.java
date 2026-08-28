@@ -18,7 +18,9 @@ package com.android.os.profiling.anomaly.engine;
 
 import android.annotation.Hide;
 import android.annotation.Nullable;
+import android.text.TextUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Iterator;
@@ -208,23 +210,79 @@ final class CollectionUtils {
     }
 
     /**
-     * Safely compares two objects, preserving 64-bit precision for integral numbers, and coercing
-     * to double for floating point comparisons.
+     * Safely compares two objects across supported data types (numbers, strings, byte arrays, and
+     * booleans).
+     *
+     * <pre>
+     * Operand A  | Operand B  | Coercion / Comparison Rule
+     * -----------+------------+--------------------------------------------------
+     * Boolean    | Boolean    | Canonical match: true, 1.0, 1, "true", byte[]("true")
+     * Integral   | Integral   | Preserves 64-bit precision (longValue() equality)
+     * Number     | Float/Dbl  | Floating-point equality (doubleValue() == doubleValue())
+     * byte[]     | Text       | Decodes byte[] as UTF-8, checks contentEquals()
+     * Text       | Text       | Compares character sequences via TextUtils.equals()
+     * byte[]     | byte[]     | Compares exact byte arrays via Arrays.equals()
+     * Any        | null       | true only if both operands are null
+     * Other      | Other      | Fallback to Objects.deepEquals()
+     * </pre>
      */
     public static boolean safeEquals(@Nullable Object a, @Nullable Object b) {
-        if (a instanceof Number aNum && b instanceof Number bNum) {
-            if ((a instanceof Integer
-                            || a instanceof Long
-                            || a instanceof Byte
-                            || a instanceof Short)
-                    && (b instanceof Integer
-                            || b instanceof Long
-                            || b instanceof Byte
-                            || b instanceof Short)) {
+        if (a == null && b == null) {
+            return true;
+        }
+        if (a == null || b == null) {
+            return false;
+        }
+
+        // 1. Canonicalize boolean states (booleans, 1.0/0.0 flags, "true"/"false" text, byte[])
+        Object oA = normalizeBoolean(a);
+        Object oB = normalizeBoolean(b);
+
+        // 2. Numeric comparisons: preserving 64-bit precision for integrals, double for floats
+        if (oA instanceof Number aNum && oB instanceof Number bNum) {
+            if ((oA instanceof Integer
+                            || oA instanceof Long
+                            || oA instanceof Byte
+                            || oA instanceof Short)
+                    && (oB instanceof Integer
+                            || oB instanceof Long
+                            || oB instanceof Byte
+                            || oB instanceof Short)) {
                 return aNum.longValue() == bNum.longValue();
             }
             return aNum.doubleValue() == bNum.doubleValue();
         }
-        return Objects.deepEquals(a, b);
+
+        // 3. String & byte[] comparisons
+        if (oA instanceof byte[] aBytes && oB instanceof byte[] bBytes) {
+            return Arrays.equals(aBytes, bBytes);
+        }
+        if (oA instanceof byte[] aBytes && oB instanceof CharSequence bSeq) {
+            return new String(aBytes, StandardCharsets.UTF_8).contentEquals(bSeq);
+        }
+        if (oA instanceof CharSequence aSeq && oB instanceof byte[] bBytes) {
+            return new String(bBytes, StandardCharsets.UTF_8).contentEquals(aSeq);
+        }
+        if (oA instanceof CharSequence aSeq && oB instanceof CharSequence bSeq) {
+            return TextUtils.equals(aSeq, bSeq);
+        }
+
+        return Objects.deepEquals(oA, oB);
+    }
+
+    @Nullable
+    private static Object normalizeBoolean(@Nullable Object obj) {
+        if (obj instanceof Number num) {
+            double d = num.doubleValue();
+            if (d == 1.0) return Boolean.TRUE;
+            if (d == 0.0) return Boolean.FALSE;
+        }
+        String s =
+                (obj instanceof byte[] b)
+                        ? new String(b, StandardCharsets.UTF_8)
+                        : (obj instanceof CharSequence cs ? cs.toString() : null);
+        if ("true".equalsIgnoreCase(s)) return Boolean.TRUE;
+        if ("false".equalsIgnoreCase(s)) return Boolean.FALSE;
+        return obj;
     }
 }

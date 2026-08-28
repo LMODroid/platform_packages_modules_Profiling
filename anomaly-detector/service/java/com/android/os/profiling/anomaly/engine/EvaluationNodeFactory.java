@@ -22,6 +22,7 @@ import android.annotation.Nullable;
 import android.os.PersistableBundle;
 
 import com.android.os.profiling.anomaly.core.AstNode;
+import com.android.os.profiling.anomaly.util.BundleUtils;
 import com.android.os.profiling.anomaly.util.LogUtil;
 
 import java.util.ArrayList;
@@ -150,9 +151,9 @@ public final class EvaluationNodeFactory {
     }
 
     /** Extracts the defaulted bucket size from the parameters or computes one dynamically. */
-    public static long getDefaultedBucketSizeMs(@NonNull android.os.PersistableBundle bundle) {
-        long duration = bundle.getLong(PARAM_KEY_DURATION_MS);
-        long bucket = bundle.getLong(PARAM_KEY_BUCKET_SIZE_MS);
+    public static long getDefaultedBucketSizeMs(@NonNull PersistableBundle bundle) {
+        long duration = BundleUtils.getAsLong(bundle, PARAM_KEY_DURATION_MS, 0L);
+        long bucket = BundleUtils.getAsLong(bundle, PARAM_KEY_BUCKET_SIZE_MS, 0L);
         return Math.max(bucket > 0 ? bucket : Math.max(1000L, duration / 10), duration / 1000);
     }
 

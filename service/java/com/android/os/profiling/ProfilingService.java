@@ -24,6 +24,7 @@ import static com.android.profiling.utils.DeviceConfigHelper.updateInt;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.app.ActivityManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -1407,6 +1408,7 @@ public class ProfilingService extends IProfilingService.Stub {
         enforceCallerMatchesPackageName(packageName);
 
         int uid = Binder.getCallingUid();
+        int callingPid = Binder.getCallingPid();
 
         requestProfilingInternal(
                 profilingType,
@@ -1416,9 +1418,17 @@ public class ProfilingService extends IProfilingService.Stub {
                 keyLeastSigBits,
                 packageName,
                 uid,
+                callingPid,
                 profilingRequestTimeMs);
     }
 
+    /**
+     * Internal handler for profiling requests without a specified target PID.
+     *
+     * <p>Note: For {@link ProfilingManager#PROFILING_TYPE_JAVA_HEAP_DUMP} and {@link
+     * ProfilingManager#PROFILING_TYPE_HEAP_PROFILE}, a running process matching the target package
+     * and UID is resolved automatically, or an error is thrown if no running process is found.
+     */
     @VisibleForTesting
     public void requestProfilingInternal(
             int profilingType,
@@ -1428,6 +1438,38 @@ public class ProfilingService extends IProfilingService.Stub {
             long keyLeastSigBits,
             String packageName,
             int uid,
+            long profilingRequestTimeMs) {
+        requestProfilingInternal(
+                profilingType,
+                params,
+                tag,
+                keyMostSigBits,
+                keyLeastSigBits,
+                packageName,
+                uid,
+                0,
+                profilingRequestTimeMs);
+    }
+
+    /**
+     * Internal handler for profiling requests with an explicitly supplied target PID.
+     *
+     * <p>A valid target PID is required for point-in-time profiling requests such as {@link
+     * ProfilingManager#PROFILING_TYPE_JAVA_HEAP_DUMP} and {@link
+     * ProfilingManager#PROFILING_TYPE_HEAP_PROFILE}. For duration-based profiling (system trace and
+     * stack sampling), target PID is optional and scopes collection to that specific process if
+     * provided.
+     */
+    @VisibleForTesting
+    public void requestProfilingInternal(
+            int profilingType,
+            Bundle params,
+            String tag,
+            long keyMostSigBits,
+            long keyLeastSigBits,
+            String packageName,
+            int uid,
+            int targetPid,
             long profilingRequestTimeMs) {
 
         if (!ProfilingManager.isValidProfilingType(profilingType)) {
@@ -1528,6 +1570,7 @@ public class ProfilingService extends IProfilingService.Stub {
                                 keyLeastSigBits,
                                 getTriggerTypeNone(),
                                 profilingRequestTimeMs);
+                session.setTargetPid(targetPid);
                 if (getRateLimiter().isRateLimiterDisabled()) {
                     session.setErrorMessage(RATE_LIMITER_DISABLED_ERROR_MESSAGE);
                 }
@@ -2169,6 +2212,54 @@ public class ProfilingService extends IProfilingService.Stub {
         return succeeded;
     }
 
+    /**
+     * Resolves a running PID for the given package name and UID. Prioritizes a process where
+     * processName matches packageName, and falls back to any process in pkgList matching UID.
+     * Returns 0 if none found or on error.
+     */
+    @VisibleForTesting
+    public int getRunningPidForPackageAndUid(int uid, String packageName) {
+        if (packageName == null) {
+            return 0;
+        }
+        final long token = Binder.clearCallingIdentity();
+        try {
+            ActivityManager activityManager = mContext.getSystemService(ActivityManager.class);
+            if (activityManager == null) {
+                return 0;
+            }
+            List<ActivityManager.RunningAppProcessInfo> runningProcesses =
+                    activityManager.getRunningAppProcesses();
+            if (runningProcesses == null) {
+                return 0;
+            }
+            int fallbackPid = 0;
+            for (ActivityManager.RunningAppProcessInfo info : runningProcesses) {
+                if (info != null && info.uid == uid) {
+                    if (packageName.equals(info.processName)) {
+                        return info.pid;
+                    }
+                    if (fallbackPid == 0 && info.pkgList != null) {
+                        for (String pkg : info.pkgList) {
+                            if (packageName.equals(pkg)) {
+                                fallbackPid = info.pid;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            return fallbackPid;
+        } catch (Exception e) {
+            if (debugLogsEnabled()) {
+                Log.d(TAG, "Error getting running processes", e);
+            }
+            return 0;
+        } finally {
+            Binder.restoreCallingIdentity(token);
+        }
+    }
+
     private void startProfiling(final TracingSession session) throws RuntimeException {
         // Parse config and post processing delay out of request first, if we can't get these
         // we can't start the trace.
@@ -2176,8 +2267,23 @@ public class ProfilingService extends IProfilingService.Stub {
         byte[] config;
         String suffix;
         try {
+            int targetPid = session.getTargetPid();
+            if (targetPid <= 0) {
+                targetPid =
+                        getRunningPidForPackageAndUid(session.getUid(), session.getPackageName());
+                if (targetPid > 0) {
+                    session.setTargetPid(targetPid);
+                }
+            }
+            if (targetPid <= 0
+                    && (session.getProfilingType() == ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP
+                            || session.getProfilingType()
+                                    == ProfilingManager.PROFILING_TYPE_HEAP_PROFILE)) {
+                throw new IllegalArgumentException(
+                        "No running process found for " + session.getPackageName());
+            }
             postProcessingInitialDelayMs = session.getPostProcessingScheduleDelayMs();
-            config = session.getConfigBytes();
+            config = session.getConfigBytes(targetPid);
             suffix = getFileSuffixForRequest(session.getProfilingType());
         } catch (IllegalArgumentException e) {
             // Request couldn't be processed. This shouldn't happen.
@@ -2439,6 +2545,9 @@ public class ProfilingService extends IProfilingService.Stub {
             enforceSystemCaller();
         }
 
+        final int callingPid =
+                (triggerType == ProfilingTrigger.TRIGGER_TYPE_OOM) ? Binder.getCallingPid() : 0;
+
         // Don't block the calling thread.
         getHandler()
                 .post(
@@ -2446,7 +2555,7 @@ public class ProfilingService extends IProfilingService.Stub {
                             @Override
                             public void run() {
                                 processTriggerInternal(
-                                        uid, packageName, triggerType, tag, callback);
+                                        uid, packageName, triggerType, tag, callingPid, callback);
                             }
                         });
     }
@@ -2519,6 +2628,20 @@ public class ProfilingService extends IProfilingService.Stub {
             int triggerType,
             @Nullable String tag,
             @Nullable IProfilingTriggerCallback callback) {
+        processTriggerInternal(uid, packageName, triggerType, tag, 0, callback);
+    }
+
+    /**
+     * Internal call to process trigger, not to be called on the thread that passed the trigger in.
+     */
+    @VisibleForTesting
+    public void processTriggerInternal(
+            int uid,
+            @NonNull String packageName,
+            int triggerType,
+            @Nullable String tag,
+            int targetPid,
+            @Nullable IProfilingTriggerCallback callback) {
         try {
             Trace.beginSection("profiling-processTriggerInternal");
             int profilingType = getProfilingTypeForTrigger(triggerType);
@@ -2588,6 +2711,7 @@ public class ProfilingService extends IProfilingService.Stub {
                         keyLeastSigBits,
                         false, /* returnToAnomalyDetectorOnly */
                         getParamsForTriggerType(triggerType),
+                        targetPid,
                         callback);
             }
         } finally {
@@ -2610,6 +2734,7 @@ public class ProfilingService extends IProfilingService.Stub {
             long keyLeastSigBits,
             boolean returnToAnomalyDetectorOnly,
             @Nullable Bundle params,
+            int targetPid,
             @Nullable IProfilingTriggerCallback callback) {
         try {
             Trace.beginSection("profiling-processTriggerInternalNewProfiling");
@@ -2650,6 +2775,7 @@ public class ProfilingService extends IProfilingService.Stub {
                                 keyMostSigBits,
                                 keyLeastSigBits,
                                 triggerType);
+                session.setTargetPid(targetPid);
                 session.setProfilingTriggerCallback(callback);
                 session.setReturnToAnomalyDetectorOnly(returnToAnomalyDetectorOnly);
 
@@ -3316,6 +3442,7 @@ public class ProfilingService extends IProfilingService.Stub {
                                             keyLeastSigBits,
                                             returnToAnomalyDetectorOnly,
                                             params,
+                                            0,
                                             null);
                                 }
                             }

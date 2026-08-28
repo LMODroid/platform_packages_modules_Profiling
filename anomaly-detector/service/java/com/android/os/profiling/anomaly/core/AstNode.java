@@ -24,6 +24,8 @@ import android.annotation.SuppressLint;
 import android.os.Bundle;
 import android.os.PersistableBundle;
 
+import com.android.os.profiling.anomaly.util.BundleUtils;
+
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.ArrayList;
@@ -425,7 +427,7 @@ public final class AstNode {
      * @return the double value
      */
     public double getDoubleParameter(@NonNull String key, double defaultValue) {
-        return mParams.getDouble(key, defaultValue);
+        return BundleUtils.getAsDouble(mParams, key, defaultValue);
     }
 
     /**
@@ -447,7 +449,18 @@ public final class AstNode {
      * @return the int value
      */
     public int getIntParameter(@NonNull String key, int defaultValue) {
-        return mParams.getInt(key, defaultValue);
+        return BundleUtils.getAsInt(mParams, key, defaultValue);
+    }
+
+    /**
+     * Returns the long parameter associated with the given key.
+     *
+     * @param key the parameter key to look up
+     * @param defaultValue the value to return if the key does not exist or is not a long
+     * @return the long value
+     */
+    public long getLongParameter(@NonNull String key, long defaultValue) {
+        return BundleUtils.getAsLong(mParams, key, defaultValue);
     }
 
     /**
@@ -493,8 +506,8 @@ public final class AstNode {
 
     /** Helper method to perform a deep equality check on PersistableBundles. */
     @Hide
-    public static boolean persistableBundleEquals(
-            android.os.PersistableBundle a, android.os.PersistableBundle b) {
+    @SuppressWarnings("deprecation")
+    public static boolean persistableBundleEquals(PersistableBundle a, PersistableBundle b) {
         if (a == b) return true;
         if (a == null || b == null) return false;
         if (a.size() != b.size()) return false;
@@ -502,10 +515,8 @@ public final class AstNode {
             if (!b.containsKey(key)) return false;
             Object valA = a.get(key);
             Object valB = b.get(key);
-            if (valA instanceof android.os.PersistableBundle
-                    && valB instanceof android.os.PersistableBundle) {
-                if (!persistableBundleEquals(
-                        (android.os.PersistableBundle) valA, (android.os.PersistableBundle) valB)) {
+            if (valA instanceof PersistableBundle && valB instanceof PersistableBundle) {
+                if (!persistableBundleEquals((PersistableBundle) valA, (PersistableBundle) valB)) {
                     return false;
                 }
             } else if (!java.util.Objects.deepEquals(valA, valB)) {
@@ -517,7 +528,8 @@ public final class AstNode {
 
     /** Helper method to perform a deep hash code calculation on PersistableBundles. */
     @Hide
-    public static int persistableBundleHashCode(android.os.PersistableBundle b) {
+    @SuppressWarnings("deprecation")
+    public static int persistableBundleHashCode(PersistableBundle b) {
         if (b == null) return 0;
         int hash = 0;
         for (String key : b.keySet()) {

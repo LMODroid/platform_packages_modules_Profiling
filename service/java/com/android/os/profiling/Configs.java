@@ -575,9 +575,16 @@ public final class Configs {
         }
     }
 
-    /** This method transforms a request into a useable config for perfetto. */
+    /**
+     * Transforms a request into a usable config for perfetto, targeting a specific PID.
+     *
+     * <p>A positive PID is required for {@link ProfilingManager#PROFILING_TYPE_JAVA_HEAP_DUMP} and
+     * {@link ProfilingManager#PROFILING_TYPE_HEAP_PROFILE}. For stack sampling and system trace, a
+     * positive PID scopes collection to that specific process, while a non-positive PID falls back
+     * to targeting by package name.
+     */
     public static byte[] generateConfigForRequest(
-            int profilingType, final @Nullable Bundle params, String packageName)
+            int profilingType, final @Nullable Bundle params, String packageName, int pid)
             throws IllegalArgumentException {
         // Create a copy to modify. Entries will be removed from the copy as they're accessed to
         // ensure that no invalid parameters are present.
@@ -586,24 +593,37 @@ public final class Configs {
         switch (profilingType) {
             // Java heap dump
             case ProfilingManager.PROFILING_TYPE_JAVA_HEAP_DUMP:
-                return generateJavaHeapDumpConfig(packageName, paramsCopy);
+                return generateJavaHeapDumpConfig(paramsCopy, pid);
 
             // Heap profile
             case ProfilingManager.PROFILING_TYPE_HEAP_PROFILE:
-                return generateHeapProfileConfig(packageName, paramsCopy);
+                return generateHeapProfileConfig(paramsCopy, pid);
 
             // Stack sampling
             case ProfilingManager.PROFILING_TYPE_STACK_SAMPLING:
-                return generateStackSamplingConfig(packageName, paramsCopy);
+                return generateStackSamplingConfig(packageName, paramsCopy, pid);
 
             // System trace
             case ProfilingManager.PROFILING_TYPE_SYSTEM_TRACE:
-                return generateSystemTraceConfig(packageName, paramsCopy);
+                return generateSystemTraceConfig(packageName, paramsCopy, pid);
 
             // Invalid type
             default:
                 throw new IllegalArgumentException("Invalid profiling type");
         }
+    }
+
+    /**
+     * Transforms a request into a usable config for perfetto without a specific target PID.
+     *
+     * <p>Equivalent to calling {@link #generateConfigForRequest(int, Bundle, String, int)} with
+     * {@code pid = 0}. Should only be used for redacted profiling types (e.g., system trace and
+     * stack sampling).
+     */
+    public static byte[] generateConfigForRequest(
+            int profilingType, final @Nullable Bundle params, String packageName)
+            throws IllegalArgumentException {
+        return generateConfigForRequest(profilingType, params, packageName, 0);
     }
 
     /**
@@ -841,12 +861,16 @@ public final class Configs {
         }
     }
 
-    private static byte[] generateJavaHeapDumpConfig(String packageName, Bundle params) {
+    private static byte[] generateJavaHeapDumpConfig(Bundle params, int pid) {
         // This should be unnecessary, but make sure configs are initialized just in case.
         initializeJavaHeapDumpConfigsIfNecessary();
 
         if (sKillswitchJavaHeapDump) {
             throw new IllegalArgumentException("Java heap dump is disabled");
+        }
+
+        if (pid <= 0) {
+            throw new IllegalArgumentException("Target PID required for Java heap dump");
         }
 
         int bufferSizeKb =
@@ -872,10 +896,7 @@ public final class Configs {
 
         // Add data source
         JavaHprofConfig javaHprofConfig =
-                JavaHprofConfig.newBuilder()
-                        .addProcessCmdline(packageName)
-                        .setDumpSmaps(true)
-                        .build();
+                JavaHprofConfig.newBuilder().addPid(pid).setDumpSmaps(true).build();
         DataSourceConfig dataSourceConfig =
                 DataSourceConfig.newBuilder()
                         .setName("android.java_hprof")
@@ -892,12 +913,16 @@ public final class Configs {
         return builder.build().toByteArray();
     }
 
-    private static byte[] generateHeapProfileConfig(String packageName, Bundle params) {
+    private static byte[] generateHeapProfileConfig(Bundle params, int pid) {
         // This should be unnecessary, but make sure configs are initialized just in case.
         initializeHeapProfileConfigsIfNecessary();
 
         if (sKillswitchHeapProfile) {
             throw new IllegalArgumentException("Heap profile is disabled");
+        }
+
+        if (pid <= 0) {
+            throw new IllegalArgumentException("Target PID required for Heap profile");
         }
 
         boolean trackJavaAllocations =
@@ -945,7 +970,7 @@ public final class Configs {
                 HeapprofdConfig.newBuilder()
                         .setShmemSizeBytes(8388608) // 8MB
                         .setSamplingIntervalBytes(samplingIntervalBytes)
-                        .addProcessCmdline(packageName);
+                        .addPid(pid);
         if (trackJavaAllocations) {
             heapprofdConfigBuilder.addHeaps("com.android.art");
         }
@@ -965,7 +990,7 @@ public final class Configs {
         return builder.build().toByteArray();
     }
 
-    private static byte[] generateStackSamplingConfig(String packageName, Bundle params) {
+    private static byte[] generateStackSamplingConfig(String packageName, Bundle params, int pid) {
 
         // This should be unnecessary, but make sure configs are initialized just in case.
         initializeStackSamplingConfigsIfNecessary();
@@ -1064,7 +1089,7 @@ public final class Configs {
 
         // Use target buffer 1 which is the stack sampling data buffer
         addStackSamplingGeneralConfigs(
-                builder, 1 /* targetBuffer */, packageName, stackSamplingParams);
+                builder, 1 /* targetBuffer */, packageName, pid, stackSamplingParams);
 
         // Add duration
         builder.setDurationMs(durationMs);
@@ -1093,6 +1118,7 @@ public final class Configs {
             TraceConfig.Builder builder,
             int targetBuffer,
             String packageName,
+            int pid,
             StackSamplingParams stackSamplingParams) {
 
         // Create appropriate timebase based on parameters.
@@ -1117,9 +1143,13 @@ public final class Configs {
         }
 
         // Add data sources which apply for all current stack sampling configs.
-        // Create a scope limited to the supplied package name only.
-        PerfEventConfig.Scope scope =
-                PerfEventConfig.Scope.newBuilder().addTargetCmdline(packageName).build();
+        PerfEventConfig.Scope.Builder scopeBuilder = PerfEventConfig.Scope.newBuilder();
+        if (pid > 0) {
+            scopeBuilder.addTargetPid(pid);
+        } else {
+            scopeBuilder.addTargetCmdline(packageName);
+        }
+        PerfEventConfig.Scope scope = scopeBuilder.build();
         PerfEventConfig.CallstackSampling callstackSampling =
                 PerfEventConfig.CallstackSampling.newBuilder().setScope(scope).build();
         // Configuration for the traced_perf profiler which interacts with linux.perf, the source
@@ -1143,7 +1173,7 @@ public final class Configs {
         builder.setFlushTimeoutMs(sStackSamplingFlushTimeoutMsDefault);
     }
 
-    private static byte[] generateSystemTraceConfig(String packageName, Bundle params) {
+    private static byte[] generateSystemTraceConfig(String packageName, Bundle params, int pid) {
         // This should be unnecessary, but make sure configs are initialized just in case.
         initializeSystemTraceConfigsIfNecessary();
 
@@ -1186,7 +1216,7 @@ public final class Configs {
             // Use target buffer 1 as addSystemTraceGeneralConfigs will create 2 buffers: buffer 0
             // for one time collections on start, and buffer 1 for everything else.
             addStackSamplingGeneralConfigs(
-                    builder, 1 /* targetBuffer */, packageName, stackSamplingParams);
+                    builder, 1 /* targetBuffer */, packageName, pid, stackSamplingParams);
         }
 
         if (Flags.improveCallstackStateInvalidation()) {

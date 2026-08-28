@@ -28,6 +28,7 @@ import com.android.os.profiling.anomaly.collector.SubscriptionId;
 import com.android.os.profiling.anomaly.engine.EvaluationContext;
 import com.android.os.profiling.anomaly.util.LogUtil;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 /** Implementation of EvaluationContext for flexible rule evaluation. */
@@ -93,7 +94,9 @@ final class EvaluationContextImpl implements EvaluationContext {
         }
 
         try {
-            return collector.getData(subId, effectiveQueryParams);
+            FlexibleData data = collector.getData(subId, effectiveQueryParams);
+            sLog.d("Pulled data for alias '" + sourceAlias + "': " + data);
+            return data;
         } catch (Exception e) {
             sLog.e("Error pulling data from collector for alias: " + sourceAlias, e);
             return null;
@@ -138,6 +141,8 @@ final class EvaluationContextImpl implements EvaluationContext {
             b.putBoolean(k, bool);
         } else if (v instanceof String s) {
             b.putString(k, s);
+        } else if (v instanceof byte[] arr) {
+            b.putByteArray(k, arr);
         } else {
             sLog.w(
                     "Skipping unsupported value type for bundle key '"
@@ -147,6 +152,27 @@ final class EvaluationContextImpl implements EvaluationContext {
         }
     }
 
+    /**
+     * Interpolates a template expression containing placeholder variables enclosed in braces
+     * (e.g. {@code "UID {trigger_alias.uid} has excessive memory {trigger_alias.mem_kb} KB"}).
+     *
+     * <p>The interpolation operates in three modes:
+     * <ul>
+     *   <li><b>Single Placeholder:</b> If the template is exactly a single placeholder without
+     *       surrounding padding (e.g. {@code "{trigger_alias.field}"}), the resolved object is
+     *       returned directly (with {@code byte[]} decoded to {@link String}).
+     *   <li><b>Literal String:</b> If the template contains no braces, the original string is
+     *       returned as-is.
+     *   <li><b>Mixed Template:</b> If the template contains surrounding text and one or more
+     *       placeholders, all placeholders are resolved, decoded, and concatenated into a
+     *       formatted {@link String}.
+     * </ul>
+     *
+     * @param template The template expression to interpolate.
+     * @return The interpolated string, raw object (for single placeholder), original template (for
+     *     literals), or {@code null} if the template is malformed (unbalanced or invalid braces)
+     *     or if any referenced path fails to resolve.
+     */
     @Override
     @Nullable
     public Object interpolate(@NonNull String template) {
@@ -192,11 +218,10 @@ final class EvaluationContextImpl implements EvaluationContext {
             String path = template.substring(start + 1, end);
             Object resolvedValue = validateAndResolvePath(path);
 
-            if (resolvedValue != null) {
-                interpolatedStr.append(resolvedValue.toString());
-            } else {
+            if (resolvedValue == null) {
                 return null;
             }
+            interpolatedStr.append(resolvedValue);
             currentPos = end + 1;
         }
 
@@ -204,6 +229,19 @@ final class EvaluationContextImpl implements EvaluationContext {
         return interpolatedStr.toString();
     }
 
+    /**
+     * Validates and resolves a placeholder path expression during template interpolation, decoding
+     * byte array payloads into UTF-8 strings.
+     *
+     * <p>This helper validates that the path is syntactically well-formed (no nested braces, not
+     * empty, no trailing dot) and resolves it against the active signal sources via {@link
+     * #resolvePath(String)}. If the resolved value is a {@code byte[]}, it is decoded into a {@link
+     * String} using UTF-8 to ensure proper text representation in template outputs.
+     *
+     * @param path The placeholder path to validate and resolve (e.g. "trigger_alias.field_name").
+     * @return The resolved object value (with {@code byte[]} decoded to {@link String}), or {@code
+     *     null} if the path is invalid or unresolvable.
+     */
     @Nullable
     private Object validateAndResolvePath(@NonNull String path) {
         String trimmed = path.trim();
@@ -213,7 +251,15 @@ final class EvaluationContextImpl implements EvaluationContext {
         if (trimmed.isEmpty() || trimmed.endsWith(".")) {
             return null;
         }
-        return resolvePath(trimmed);
+        Object resolved = resolvePath(trimmed);
+        // Decode byte arrays into UTF-8 strings so that template interpolation renders
+        // the underlying text value instead of the array object's memory address (e.g. "[B@...").
+        // For example: if we are resolving a path that is a byte array, we want to render the
+        // string value of the byte array instead of the byte array object itself.
+        if (resolved instanceof byte[] bytes) {
+            return new String(bytes, StandardCharsets.UTF_8);
+        }
+        return resolved;
     }
 
     /**

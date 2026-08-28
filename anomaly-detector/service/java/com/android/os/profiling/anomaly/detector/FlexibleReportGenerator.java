@@ -35,6 +35,7 @@ import com.android.os.profiling.anomaly.core.AnomalyReport;
 import com.android.os.profiling.anomaly.engine.EvaluationContext;
 import com.android.os.profiling.anomaly.internal.AnomalyReportImpl;
 
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -120,7 +121,11 @@ public final class FlexibleReportGenerator {
             }
             Object resolvedValue = context.resolvePath(field);
             if (resolvedValue != null) {
-                signature.put(field, resolvedValue.toString());
+                if (resolvedValue instanceof byte[] bytes) {
+                    signature.put(field, new String(bytes, StandardCharsets.UTF_8));
+                } else {
+                    signature.put(field, resolvedValue.toString());
+                }
             }
         }
         if (!signature.isEmpty()) {

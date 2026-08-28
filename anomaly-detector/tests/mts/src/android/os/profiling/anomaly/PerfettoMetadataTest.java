@@ -126,6 +126,13 @@ public class PerfettoMetadataTest {
     }
 
     @Test
+    public void ofEmpty_createEmptyAnomalyDetails() throws Exception {
+        PerfettoMetadata.AnomalyDetails details = PerfettoMetadata.AnomalyDetails.ofEmpty();
+        JSONObject json = new JSONObject(details.toString());
+        assertThat(json.length()).isEqualTo(0);
+    }
+
+    @Test
     public void ofMemoryLimit_createAnomalyDetailsOfMemoryLimit() throws Exception {
         PerfettoMetadata.AnomalyDetails details = PerfettoMetadata.AnomalyDetails.ofMemoryLimit();
         JSONObject json = new JSONObject(details.toString());

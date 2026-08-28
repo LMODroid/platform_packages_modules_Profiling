@@ -331,6 +331,7 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
             @Override
             public void onResult(FlexibleData data) {
                 if (data == null) {
+                    sLog.d("Received null trigger data for rule ID " + ruleId + ", alias " + alias);
                     return;
                 }
                 try {
@@ -391,11 +392,23 @@ public final class FlexibleRuleDetector extends AnomalyDetector {
         // !isActive() if it was deactivated in unsubscribeState() but the listener
         // was not yet fully unsubscribed. Both are benign edge-cases.
         if (state == null || !state.isActive()) {
+            sLog.d("Ignoring trigger data for inactive rule ID " + ruleId);
             return;
         }
 
         EvaluationContext context = new EvaluationContextImpl(triggerAlias, triggerData, state);
         Object result = state.evaluationRoot().evaluate(context);
+        sLog.d(
+                "Trigger data pushed for rule ID "
+                        + ruleId
+                        + " ("
+                        + state.rule().getName()
+                        + "), alias: "
+                        + triggerAlias
+                        + ", triggerData: "
+                        + triggerData
+                        + ", evaluation decision: "
+                        + result);
 
         if (Boolean.TRUE.equals(result)) {
             // Log that we reported the anomaly.
