@@ -90,6 +90,7 @@ public class ProfileAnomalyHandlerTests {
                     /* fromStatsdCollector= */ false);
 
     private static final long ANOMALY_DURATION_MS = 1000L;
+    private static final String RULE_NAME = "TestRule";
 
     @org.junit.Rule public MockitoRule mMockitoRule = MockitoJUnit.rule();
 
@@ -131,6 +132,7 @@ public class ProfileAnomalyHandlerTests {
                 new AnomalyDetailsAttribute(mMockAnomalyDetails, ANOMALY_DURATION_MS);
         when(mSystemServiceFetcher.getPackageManager()).thenReturn(mPackageManager);
         when(mMockReport.get(ProfilingParamsAttribute.class)).thenReturn(PROFILING_PARAMS);
+        when(mMockRule.getName()).thenReturn(RULE_NAME);
     }
 
     @Test
@@ -158,7 +160,8 @@ public class ProfileAnomalyHandlerTests {
                         eq(null),
                         eq(mProfilingConcurrencyConfig),
                         eq(mMockAnomalyDetails),
-                        eq(ANOMALY_DURATION_MS));
+                        eq(ANOMALY_DURATION_MS),
+                        eq(RULE_NAME));
     }
 
     @Test
@@ -189,7 +192,8 @@ public class ProfileAnomalyHandlerTests {
                         eq(testSignature), // Verify the signature is passed correctly
                         eq(mProfilingConcurrencyConfig),
                         any(),
-                        anyLong());
+                        anyLong(),
+                        any());
     }
 
     @Test
@@ -220,7 +224,8 @@ public class ProfileAnomalyHandlerTests {
                         any(),
                         any(),
                         any(),
-                        anyLong());
+                        anyLong(),
+                        any());
     }
 
     @Test
@@ -251,7 +256,8 @@ public class ProfileAnomalyHandlerTests {
                         any(),
                         any(),
                         any(),
-                        anyLong());
+                        anyLong(),
+                        any());
     }
 
     @Test
@@ -276,7 +282,8 @@ public class ProfileAnomalyHandlerTests {
                         any(),
                         any(),
                         any(),
-                        anyLong());
+                        anyLong(),
+                        any());
     }
 
     @Test
@@ -301,7 +308,8 @@ public class ProfileAnomalyHandlerTests {
                         any(),
                         any(),
                         any(),
-                        anyLong());
+                        anyLong(),
+                        any());
     }
 
     @Test
@@ -329,7 +337,8 @@ public class ProfileAnomalyHandlerTests {
                         isNull(),
                         eq(mProfilingConcurrencyConfig),
                         isNull(),
-                        eq(0L));
+                        eq(0L),
+                        eq(RULE_NAME));
     }
 
     @Test
@@ -366,7 +375,8 @@ public class ProfileAnomalyHandlerTests {
                         any(),
                         any(),
                         any(),
-                        anyLong());
+                        anyLong(),
+                        any());
     }
 
     @Test
@@ -392,7 +402,8 @@ public class ProfileAnomalyHandlerTests {
                         any(),
                         any(),
                         any(),
-                        anyLong());
+                        anyLong(),
+                        any());
     }
 
     @Test
@@ -432,7 +443,8 @@ public class ProfileAnomalyHandlerTests {
                         isNull(),
                         eq(mProfilingConcurrencyConfig),
                         eq(mMockAnomalyDetails),
-                        eq(ANOMALY_DURATION_MS));
+                        eq(ANOMALY_DURATION_MS),
+                        eq(RULE_NAME));
 
         verify(mMockInjector).clearCallingIdentity();
         verify(mMockInjector).restoreCallingIdentity(token);
@@ -472,9 +484,39 @@ public class ProfileAnomalyHandlerTests {
                         isNull(),
                         eq(mProfilingConcurrencyConfig),
                         eq(mMockAnomalyDetails),
-                        eq(ANOMALY_DURATION_MS));
+                        eq(ANOMALY_DURATION_MS),
+                        eq(RULE_NAME));
 
         verify(mMockInjector, never()).clearCallingIdentity();
         verify(mMockInjector, never()).restoreCallingIdentity(anyLong());
+    }
+
+    @Test
+    public void execute_flexibleRule_passesRuleNameToProfilingSessionHelper() {
+        when(mMockReport.get(AnomalyDetailsAttribute.class)).thenReturn(mAnomalyDetailsAttribute);
+        when(mMockReport.get(UidAttribute.class)).thenReturn(new UidAttribute(UID));
+        when(mMockRule.getConditionType()).thenReturn(Rule.CONDITION_TYPE_FLEXIBLE_RULE);
+        when(mMockRule.getName()).thenReturn("CustomFlexibleRuleName");
+        when(mMockReport.getRule()).thenReturn(mMockRule);
+        when(mPackageManager.getPackagesForUid(UID)).thenReturn(SINGLE_PACKAGE_NAME_ARRAY);
+        when(mAnomalyProfilingManager.isTriggerRegistered(UID, PACKAGE_NAME, TRIGGER_TYPE_ANOMALY))
+                .thenReturn(true);
+
+        mHandler.execute(mMockReport);
+
+        verify(mProfilingSessionHelper)
+                .requestProfiling(
+                        eq(UID),
+                        eq(PACKAGE_NAME),
+                        eq(MAX_SESSION_DURATION_MS),
+                        eq(sSessionParams),
+                        eq(PROFILING_TYPE_STACK_SAMPLING),
+                        eq(Rule.CONDITION_TYPE_FLEXIBLE_RULE),
+                        eq(mProfilingRateLimiter),
+                        isNull(),
+                        eq(mProfilingConcurrencyConfig),
+                        eq(mMockAnomalyDetails),
+                        eq(ANOMALY_DURATION_MS),
+                        eq("CustomFlexibleRuleName"));
     }
 }

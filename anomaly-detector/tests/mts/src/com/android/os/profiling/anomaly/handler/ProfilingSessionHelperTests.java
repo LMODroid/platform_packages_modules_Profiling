@@ -144,7 +144,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         verify(mAnomalyProfilingManager)
                 .collectAnomalyProfile(
@@ -175,7 +176,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         assertThat(mProfilingSessionHelper.mUidSessionInfoSparseArray.get(UID).shouldAccept())
                 .isFalse();
@@ -191,7 +193,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         verify(mAnomalyProfilingManager, times(1))
                 .collectAnomalyProfile(
@@ -223,7 +226,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
         mProfilingSessionHelper.requestProfiling(
                 UID,
                 PACKAGE_NAME,
@@ -235,7 +239,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         ProfilingSessionHelper.SessionInfo sessionInfo =
                 mProfilingSessionHelper.mUidSessionInfoSparseArray.get(UID);
@@ -265,7 +270,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 /* anomalyDetails= */ null,
-                /* anomalyDurationMillis= */ 0L);
+                /* anomalyDurationMillis= */ 0L,
+                /* ruleName= */ null);
 
         verify(mAnomalyProfilingManager)
                 .collectAnomalyProfile(
@@ -295,7 +301,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         verify(mAnomalyProfilingManager, times(1))
                 .collectAnomalyProfile(
@@ -332,7 +339,8 @@ public class ProfilingSessionHelperTests {
                 Rule.CONDITION_TYPE_BINDER_SPAM,
                 PACKAGE_NAME,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         ProfilingSessionHelper.SessionInfo updatedSessionInfo =
                 mProfilingSessionHelper.mUidSessionInfoSparseArray.get(UID);
@@ -367,7 +375,8 @@ public class ProfilingSessionHelperTests {
                 FAKE_CONDITION_TYPE,
                 PACKAGE_NAME,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         ProfilingSessionHelper.SessionInfo updatedSessionInfo =
                 mProfilingSessionHelper.mUidSessionInfoSparseArray.get(UID);
@@ -387,7 +396,8 @@ public class ProfilingSessionHelperTests {
                 Rule.CONDITION_TYPE_BINDER_SPAM,
                 PACKAGE_NAME,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         assertThat(mProfilingSessionHelper.mUidSessionInfoSparseArray.get(UID)).isNull();
     }
@@ -408,7 +418,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
         mProfilingSessionHelper.handleSessionResult(
                 new AnomalyRequestResult(
                         new UUID(789L, 456L),
@@ -446,7 +457,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
         mProfilingSessionHelper.requestProfiling(
                 UID,
                 PACKAGE_NAME,
@@ -458,7 +470,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
         mProfilingSessionHelper.handleSessionResult(
                 new AnomalyRequestResult(
                         new UUID(789L, 456L),
@@ -499,7 +512,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         verify(mAnomalyProfilingManager, never())
                 .collectAnomalyProfile(anyInt(), any(), anyInt(), anyInt(), any(), any());
@@ -522,7 +536,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         verify(mAnomalyProfilingManager, times(1))
                 .collectAnomalyProfile(anyInt(), any(), anyInt(), anyInt(), any(), any());
@@ -539,7 +554,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         // Verify that collectAnomalyProfile was not called a second time.
         verify(mAnomalyProfilingManager, times(1))
@@ -585,7 +601,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         AnomalyRequestResult errorResult = new AnomalyRequestResult(
                 UUID.randomUUID(),
@@ -621,7 +638,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         AnomalyRequestResult result = new AnomalyRequestResult(
                 UUID.randomUUID(),
@@ -658,7 +676,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         // Verify session was NOT added to the map
         assertThat(mProfilingSessionHelper.mUidSessionInfoSparseArray.contains(UID)).isFalse();
@@ -692,7 +711,8 @@ public class ProfilingSessionHelperTests {
                 Rule.CONDITION_TYPE_BINDER_SPAM,
                 PACKAGE_NAME,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         ProfilingSessionHelper.SessionInfo updatedSessionInfo =
                 mProfilingSessionHelper.mUidSessionInfoSparseArray.get(UID);
@@ -716,7 +736,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         verify(mAnomalyProfilingManager)
                 .collectAnomalyProfile(
@@ -749,7 +770,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         verify(mAnomalyProfilingManager)
                 .collectAnomalyProfile(
@@ -779,7 +801,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         verify(mAnomalyProfilingManager)
                 .collectAnomalyProfile(
@@ -807,7 +830,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         verify(mAnomalyProfilingManager)
                 .collectAnomalyProfile(
@@ -838,7 +862,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         verify(mAnomalyProfilingManager)
                 .collectAnomalyProfile(
@@ -869,7 +894,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         verify(mAnomalyProfilingManager)
                 .collectAnomalyProfile(
@@ -900,7 +926,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         verify(mAnomalyProfilingManager)
                 .collectAnomalyProfile(
@@ -929,7 +956,8 @@ public class ProfilingSessionHelperTests {
                 /* signature= */ null,
                 mMockProfilingConcurrencyConfig,
                 mAnomalyDetails,
-                ANOMALY_DURATION_MS);
+                ANOMALY_DURATION_MS,
+                /* ruleName= */ null);
 
         verify(mAnomalyProfilingManager)
                 .collectAnomalyProfile(
@@ -941,5 +969,91 @@ public class ProfilingSessionHelperTests {
                         bundleArgumentCaptor.capture());
         Bundle capturedBundle = bundleArgumentCaptor.getValue();
         assertThat(capturedBundle.getInt(KEY_DURATION_MS)).isEqualTo(Integer.MAX_VALUE);
+    }
+
+    @Test
+    public void updateOngoingSessionInfo_flexibleRule_usesRuleName() {
+        ProfilingSessionHelper.SessionInfo sessionInfo =
+                new ProfilingSessionHelper.SessionInfo(
+                        UUID.randomUUID(),
+                        UID,
+                        PACKAGE_NAME,
+                        Rule.CONDITION_TYPE_FLEXIBLE_RULE,
+                        Instant.ofEpochMilli(System.currentTimeMillis()),
+                        /* result= */ null,
+                        /* shouldAccept= */ false,
+                        new PerfettoMetadata());
+        mProfilingSessionHelper.mUidSessionInfoSparseArray.put(UID, sessionInfo);
+
+        mProfilingSessionHelper.updateOngoingSessionInfo(
+                UID,
+                Rule.CONDITION_TYPE_FLEXIBLE_RULE,
+                PACKAGE_NAME,
+                mAnomalyDetails,
+                ANOMALY_DURATION_MS,
+                "BroadcastSpamDetection");
+
+        assertThat(sessionInfo.perfettoMetadata().toString())
+                .contains("\"highlight_reason\":\"BroadcastSpamDetection\"");
+    }
+
+    @Test
+    public void updateOngoingSessionInfo_flexibleRule_emptyOrNullRuleName_defaultsToAnomaly() {
+        for (String ruleName : new String[] {null, "", "   "}) {
+            ProfilingSessionHelper.SessionInfo sessionInfo =
+                    new ProfilingSessionHelper.SessionInfo(
+                            UUID.randomUUID(),
+                            UID,
+                            PACKAGE_NAME,
+                            Rule.CONDITION_TYPE_FLEXIBLE_RULE,
+                            Instant.ofEpochMilli(System.currentTimeMillis()),
+                            /* result= */ null,
+                            /* shouldAccept= */ false,
+                            new PerfettoMetadata());
+            mProfilingSessionHelper.mUidSessionInfoSparseArray.put(UID, sessionInfo);
+
+            mProfilingSessionHelper.updateOngoingSessionInfo(
+                    UID,
+                    Rule.CONDITION_TYPE_FLEXIBLE_RULE,
+                    PACKAGE_NAME,
+                    mAnomalyDetails,
+                    ANOMALY_DURATION_MS,
+                    ruleName);
+
+            assertThat(sessionInfo.perfettoMetadata().toString())
+                    .contains(
+                            "\"highlight_reason\":\""
+                                    + ProfilingSessionHelper
+                                            .DEFAULT_FLEXIBLE_RULE_HIGHLIGHT_REASON
+                                    + "\"");
+        }
+    }
+
+    @Test
+    public void updateOngoingSessionInfo_nullAnomalyDetails_recordsEmptyDetailsInMetadata() {
+        ProfilingSessionHelper.SessionInfo sessionInfo =
+                new ProfilingSessionHelper.SessionInfo(
+                        UUID.randomUUID(),
+                        UID,
+                        PACKAGE_NAME,
+                        Rule.CONDITION_TYPE_FLEXIBLE_RULE,
+                        Instant.ofEpochMilli(System.currentTimeMillis()),
+                        /* result= */ null,
+                        /* shouldAccept= */ false,
+                        new PerfettoMetadata());
+        mProfilingSessionHelper.mUidSessionInfoSparseArray.put(UID, sessionInfo);
+
+        mProfilingSessionHelper.updateOngoingSessionInfo(
+                UID,
+                Rule.CONDITION_TYPE_FLEXIBLE_RULE,
+                PACKAGE_NAME,
+                /* anomalyDetails= */ null,
+                ANOMALY_DURATION_MS,
+                "PendingBroadcastSpamDetection");
+
+        assertThat(sessionInfo.perfettoMetadata().toString())
+                .contains("\"highlight_reason\":\"PendingBroadcastSpamDetection\"");
+        assertThat(sessionInfo.perfettoMetadata().toString())
+                .contains("\"anomaly_details\":{}");
     }
 }

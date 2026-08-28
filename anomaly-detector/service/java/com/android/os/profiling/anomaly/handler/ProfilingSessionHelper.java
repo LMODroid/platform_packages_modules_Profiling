@@ -57,6 +57,9 @@ public class ProfilingSessionHelper {
 
     private static final String JSON_ROOT_KEY = "perfetto_metadata";
 
+    @VisibleForTesting
+    static final String DEFAULT_FLEXIBLE_RULE_HIGHLIGHT_REASON = "Anomaly";
+
     private final Object mLock = new Object();
 
     private final AnomalyProfilingClient mAnomalyProfilingManager;
@@ -158,6 +161,7 @@ public class ProfilingSessionHelper {
      *     for fine-grained rate-limiting. May be {@code null}.
      * @param anomalyDetails The anomaly details to be written to the trace metadata
      * @param anomalyDurationMillis The duration of the anomaly in milliseconds
+     * @param ruleName The name of the rule that triggered the profiling, if available
      */
     public void requestProfiling(
             int uid,
@@ -170,11 +174,17 @@ public class ProfilingSessionHelper {
             @Nullable Map<String, String> signature,
             ProfilingConcurrencyConfig profilingConcurrencyConfig,
             @Nullable PerfettoMetadata.AnomalyDetails anomalyDetails,
-            long anomalyDurationMillis) {
+            long anomalyDurationMillis,
+            @Nullable String ruleName) {
         synchronized (mLock) {
             if (mUidSessionInfoSparseArray.contains(uid)) {
                 updateOngoingSessionInfo(
-                        uid, conditionType, packageName, anomalyDetails, anomalyDurationMillis);
+                        uid,
+                        conditionType,
+                        packageName,
+                        anomalyDetails,
+                        anomalyDurationMillis,
+                        ruleName);
                 // If the incoming request has a UID that is already in the ongoing session list,
                 // a new session should not be started.
                 return;
@@ -305,6 +315,7 @@ public class ProfilingSessionHelper {
      * @param packageName The package name of the session
      * @param anomalyDetails The anomaly details to be written to the trace metadata
      * @param anomalyDurationMillis The duration of the anomaly in milliseconds
+     * @param ruleName The name of the rule that triggered the profiling, if available
      */
     @VisibleForTesting
     void updateOngoingSessionInfo(
@@ -312,27 +323,32 @@ public class ProfilingSessionHelper {
             @Rule.ConditionType String conditionType,
             String packageName,
             @Nullable PerfettoMetadata.AnomalyDetails anomalyDetails,
-            long anomalyDurationMillis) {
+            long anomalyDurationMillis,
+            @Nullable String ruleName) {
         SessionInfo ongoingSessionInfo = mUidSessionInfoSparseArray.get(uid);
         // Mark the ongoing session as acceptable, if the ongoing session and the incoming
         // request both have the same condition type.
         if (ongoingSessionInfo != null && ongoingSessionInfo.conditionType.equals(conditionType)) {
             long currentTimeRelativeToSessionStart =
                     System.currentTimeMillis() - ongoingSessionInfo.startTime.toEpochMilli();
-            int anomalyTypeIndex = conditionType.lastIndexOf('.') + 1;
-            String anomalyType = conditionType.substring(anomalyTypeIndex);
-            if (anomalyDetails != null) {
-                try {
-                    ongoingSessionInfo.perfettoMetadata.addAnomaly(
-                            uid,
-                            packageName,
-                            currentTimeRelativeToSessionStart - anomalyDurationMillis,
-                            currentTimeRelativeToSessionStart,
-                            anomalyType,
-                            anomalyDetails);
-                } catch (JSONException e) {
-                    sLog.e("Failed to add anomaly details to metadata", e);
-                }
+            String highlightReason = Rule.CONDITION_TYPE_FLEXIBLE_RULE.equals(conditionType)
+                    ? (ruleName == null || ruleName.trim().isEmpty()
+                            ? DEFAULT_FLEXIBLE_RULE_HIGHLIGHT_REASON
+                            : ruleName)
+                    : conditionType.substring(conditionType.lastIndexOf('.') + 1);
+            PerfettoMetadata.AnomalyDetails details = (anomalyDetails != null)
+                    ? anomalyDetails
+                    : PerfettoMetadata.AnomalyDetails.ofEmpty();
+            try {
+                ongoingSessionInfo.perfettoMetadata.addAnomaly(
+                        uid,
+                        packageName,
+                        currentTimeRelativeToSessionStart - anomalyDurationMillis,
+                        currentTimeRelativeToSessionStart,
+                        highlightReason,
+                        details);
+            } catch (JSONException e) {
+                sLog.e("Failed to add anomaly details to metadata", e);
             }
 
             SessionInfo sessionInfoAcceptingResult =
